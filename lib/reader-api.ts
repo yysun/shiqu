@@ -31,14 +31,15 @@ import {checkedRevision,revisionChangesSchema,reviewSuggestionSchema,type Review
 import {intakeActionSchema} from './reader-intake.ts';
 import {recoveryRequestSchema,reviewOverrideSchema} from './reader-recovery.ts';
 import {bookContents} from '../server/local-book-contents.ts';
-import {createIntake,changeIntake} from '../server/reader-intake.ts';
+import {createIntake,createManuscriptIntake,changeIntake} from '../server/reader-intake.ts';
 import {forkRevision,previewDagRevision,revisionCoverMaxBytes,revisionSnapshot} from '../server/reader-revisions.ts';
 import {prepareReviewSuggestion} from '../server/dag-revisions.ts';
 import {executeWork} from '../server/dag-executor.ts';
 import {openReselection,commitReselection,cancelReselection} from '../server/reader-reselection.ts';
 import {replacementChoiceSchema} from './reader-reselection.ts';
 import {summarizeShelfSession,type ShelfChanges} from './reader-shelf.ts';
-import {readerBooks} from './reader-books.ts';
+import {isManuscriptBookId,readerBooks} from './reader-books.ts';
+import {manuscriptSchema} from './reader-source-types.ts';
 import {localSourceSchema} from './reader-local-contract.ts';
 import {themeStoryId} from '../server/story-theme-matching.ts';
 import {ImportedBookCards} from '../server/imported-book-cards.ts';
@@ -47,6 +48,11 @@ import {importSourceLimit} from '../server/book-import-fetch.ts';
 import {isImportedBookId} from './reader-books.ts';
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const uuid=z.string().uuid();
+const manuscriptCreateSchema=z.object({
+ requestId:uuid,original:manuscriptSchema,
+ settings:selectionSchema.pick({theme:true,artStylePrompt:true,productionPrompt:true,acceptancePrompt:true,narrativeDetail:true}).partial()
+  .extend({artStyle:z.enum(artStyleIds).optional()}).strict().optional(),
+}).strict();
 const lifecycleMutations=new Set(['setup','reselection','recover','image-health','landscape','revisions','review-override','production-control']);
 export function shelfView(session:SessionView):SessionView{
  if(!session.story)return session;
@@ -353,7 +359,17 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     return json(sessions.map(shelfView));
    }
    if(req.method==='POST'){
-    const b=z.object({requestId:uuid,selection:selectionSchema.omit({displayTitle:true}),intake:z.boolean().optional()}).parse(await body(req,32768));
+    const input=await body(req,32768);
+    if(input&&typeof input==='object'&&'original' in input){
+     if(!cli)throw new ReaderError(403,'请通过拾趣 CLI 从独立底稿新建故事。');
+     const parsed=manuscriptCreateSchema.safeParse(input);
+     if(!parsed.success)throw new ReaderError(400,'底稿或制作设置无效：'+parsed.error.issues[0].message);
+     const {requestId,original,settings}=parsed.data;
+     const row=await saveStory(requestId,requestId,()=>createManuscriptIntake(repo,requestId,uid,original,settings));
+     return json(await sessionView(row),201);
+    }
+    const b=z.object({requestId:uuid,selection:selectionSchema.omit({displayTitle:true}),intake:z.boolean().optional()}).parse(input);
+    if(isManuscriptBookId(b.selection.bookId))throw new ReaderError(400,'创建独立底稿故事时请提交 original。');
     if((b.selection.discoverySources||b.selection.discovery?.mode==='title')&&b.intake!==true)throw new ReaderError(400,'章节或标题提取必须通过选题流程创建。');
     if(!await requestRecorded(b.requestId))await requireProvider();
     const row=await saveStory(b.requestId,b.requestId,()=>b.intake?createIntake(repo,b.requestId,uid,b.selection,services.localBooks):repo.create(b.requestId,uid,b.selection));

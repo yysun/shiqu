@@ -54,7 +54,7 @@ const commands=[
  ['books index-import','Install one book’s offline search index in the selected library directory.','books index-import 搜神记 FILE --data-dir /private/library'],
  ['books search','Search bundled story cards or installed indexes offline. Specify the book for bundled cards. Returns ranked original excerpts and source references without inference.','books search 种梨 聊斋志异 --limit 5 --brief'],
  ['stories list|get|current','Inspect saved stories and current-family versions.','stories get STORY_ID'],
- ['stories create','Save intake intent; input is a selection or {selection,intake:true,requestId}. Set discovery.themeInput to preset to use the selected theme’s full definition.','stories create --input selection.json --request-id UUID'],
+ ['stories create','Save intake intent. Supply a book selection or {original,settings?} to start paused from a web or original manuscript without importing a book. Set discovery.themeInput to preset to use the selected theme’s full definition.','stories create --input selection.json --request-id UUID'],
  ['stories setup|search|choose|confirm','Persist intake actions with explicit --generation or input.generation. For draft, recommend and confirm, pass the previously read intake.draftToken in the input. Mark intentionally blank requirement fields with requirementsEdited. Inference requires run.','stories choose ID --batch 0 --index 0 --generation N'],
  ['run / stories run','Run only one current story to candidates, prepared, reviewed or completed; never resumes a pause/fault implicitly. Text uses live settings and drawing uses the version’s saved image provider and model.','run ID --until reviewed --timeout 900'],
  ['stories copy','Copy saved text and review from another library without inference. --draft explicitly preserves unreviewed text as a paused copy without images; default requires passed review.','stories copy ID --from-data-dir SOURCE --request-id UUID'],
@@ -83,6 +83,8 @@ export class CliCommandError extends Error{
 function need(ok:unknown,code:string,message:string):asserts ok{if(!ok)throw new CliCommandError(code,message);}
 const uuid=(s:string)=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const inputs={
+ manuscript:{original:{kind:'original',title:'雨夜的纸灯',text:'完整底稿正文',author:'原作者'},settings:{artStyle:'ink-pencil'}},
+ webManuscript:{original:{kind:'web',title:'原文标题',text:'完整网页正文',url:'https://example.org/story',license:'可转载授权'}},
  hostLandscape:{command:'api POST reader/sessions/ID/landscape --input refresh.json',input:{startToken:'from api GET reader/sessions/ID/landscape',drawBy:'host',refresh:{setId:'from api GET reader/sessions/ID/landscape/sets',page:5}},next:'Use stories work to read the prompt and stories submit --image to submit the replacement.'},
  themeSearch:{bookId:'liaozhai',theme:'复仇始末',discovery:{mode:'auto',themeInput:'preset',vectorFirst:true}},
  copy:{copyImages:false,draft:false,artStyle:'clay',note:'CLI never prompts. Default requires passed review. --draft or draft:true preserves unreviewed text and audit checkpoints as a paused independent copy, without images. Use stories copy-images only for reviewed copies in the same style.'},
@@ -453,7 +455,13 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   need(command==='stories','UNKNOWN_COMMAND','Use help --json for available commands.');
   if(action==='list')return await api(app,'GET','sessions');
   if(action==='create'){
-   const data=input as any,selection=selectionSchema.parse(data.selection||data);return {requestId,session:await api(app,'POST','sessions',{requestId,selection,intake:data.intake??!v['no-intake']})};
+   const data=input as any;
+   if(Object.hasOwn(data,'original')){
+    need(!v['no-intake'],'INVALID_INPUT','Manuscript stories use the preparation and confirmation flow.');
+    return {requestId,session:await api(app,'POST','sessions',{...data,requestId})};
+   }
+   const selection=selectionSchema.parse(data.selection||data);
+   return {requestId,session:await api(app,'POST','sessions',{requestId,selection,intake:data.intake??!v['no-intake']})};
   }
   need(id&&uuid(id),'STORY_ID_REQUIRED','Specify a story UUID.');
   if(action==='copy'||action==='copy-images'){

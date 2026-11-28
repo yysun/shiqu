@@ -897,4 +897,6 @@ pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.j
 
 ## CLI 宿主生成（试验）
 
+使用 `stories create --input manuscript.json --data-dir <书库>` 可把网络文本或原创底稿建成一篇新作品。创作材料、原作者和可用的出处随作品保存，独立底稿确认制作后保持暂停。网络材料由宿主选取并在输入中附出处与授权依据，公开 ZIP 保留这些信息。[独立底稿用例](use-as-skill.md#用宿主完成已暂停的故事)
+
 暂停故事后，使用 `stories work ID` 获取可提交的正式请求。使用 `stories submit ID --work STEP_ID --hash HASH --model MODEL --request-id UUID --input result.json` 提交文字，绘图用 `--image FILE`。在新会话执行审片，拾趣负责应用审核判定。修订等待时使用 `stories continue ID --paused`。横图发起和单幅替换使用本机 CLI 的 `api POST …/landscape`，增加 `"drawBy":"host"`，随后用相同的工作和提交命令。

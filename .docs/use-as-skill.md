@@ -403,14 +403,33 @@ $shiqu 使用文稿目录下的“拾趣书库”，沿用已经保存的生成�
 
 ## 用宿主完成已暂停的故事
 
-以下命令使用源码入口。已从离线书库选好原文，并已保存为故事。
+以下命令使用源码入口。已有书库选题可以沿用。宿主自己找到或撰写的故事可从底稿直接新建，为 `manuscript.json` 保存以下结构并换成实际底稿。
 
-```bash
-pnpm cli stories pause STORY_ID
-pnpm cli stories work STORY_ID
-pnpm cli stories submit STORY_ID --work STEP_ID --hash HASH --model CODEX --request-id UUID --input result.json
+```json
+{
+  "original": {
+    "kind": "original",
+    "title": "雨夜的纸灯",
+    "text": "傍晚下起大雨，修伞匠和脚夫合力点亮桥头的纸灯，引行人绕过漫水处。",
+    "author": "原作者"
+  }
+}
 ```
 
-宿主按步骤的内置提示词和 schema 生成，并在新会话执行审片。图像步骤传 `--image FILE`。每次提交后重新列出步骤，沿用当前的参考图和哈希。需要继续已保存的修订时，先执行 `stories continue REVISION_ID --paused`。
+网络底稿使用 `kind: "web"`，并在 `original` 中附上原文的网址 `url` 和可使用的依据 `license`。
+
+```bash
+pnpm cli stories create --input manuscript.json --request-id UUID --data-dir /private/shiqu-library
+pnpm cli stories source STORY_ID --data-dir /private/shiqu-library
+```
+
+使用回执中的故事 ID，后续命令沿用同一数据目录。独立底稿已暂停，可直接运行 `stories work`。用 `stories work` 和 `stories submit` 完成准备后，读取 `stories get` 的 `intake.generation` 与 `intake.draftToken`，按已确认的设置执行 `stories confirm`。独立底稿确认后仍暂停，继续由宿主提交。
+
+```bash
+pnpm cli stories work STORY_ID --data-dir /private/shiqu-library
+pnpm cli stories submit STORY_ID --work STEP_ID --hash HASH --model CODEX --request-id UUID --input result.json --data-dir /private/shiqu-library
+```
+
+已有故事若还在进行，先执行 `stories pause STORY_ID`。宿主按步骤的内置提示词和 schema 生成，并在新会话执行审片。图像步骤传 `--image FILE`。每次提交后重新列出步骤，沿用当前的参考图和哈希。需要继续已保存的修订时，先执行 `stories continue REVISION_ID --paused`。
 
 暂停失败时先读取当前版本与 `lifecycle.control`。宿主操作结束后保留控制；若仍需队列制作，由读者明确恢复。

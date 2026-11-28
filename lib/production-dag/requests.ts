@@ -3,7 +3,7 @@
 // 因此登记表、指纹与发出的请求只有一份输入定义。审片的绑定输入是本次允许结论各自的硬输入之并，
 // 允许清单之外的画幅只提供叙事与画面上下文。
 import type {Selection} from '../reader-model.ts';
-import {readerBooks} from '../reader-books.ts';
+import {isManuscriptBookId,readerBooks,selectionBookTitle} from '../reader-books.ts';
 import {normalizeProductionPrompt} from '../reader-prompts.ts';
 import {readerStoryboardBatchSize} from '../reader-limits.ts';
 import type {ReviewIssue} from '../reader-review.ts';
@@ -16,6 +16,7 @@ import type {DagStory,Work} from './runner.ts';
 type RequestInputs=Omit<Work,'instances'>&{instances:Pick<Instance,'key'|'node'>[]};
 
 export function bookLabel(selection:Selection){
+ if(isManuscriptBookId(selection.bookId))return selectionBookTitle(selection);
  return ((selection.bookId==='other'?selection.customBook:readerBooks.find(b=>b.id===selection.bookId)?.title||selection.bookId)||'').trim();
 }
 export const styleOf=(selection:Selection):StyleInput=>({artStyle:selection.artStyle,artStylePrompt:selection.artStylePrompt??null});

@@ -2,13 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdir,symlink,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,symlink,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createCanvas} from '@napi-rs/canvas';
+import {strFromU8,unzipSync} from 'fflate';
 import {productionFixture,selection,until} from './fixtures/production.mjs';
 import {saved} from './fixtures/production-dag-story.mjs';
 import {withLocalOriginal} from '../server/local-generation.ts';
 import {executeHeadless} from '../server/headless-cli.ts';
+import {emptyPublication} from '../lib/story-publication.ts';
+import {zipMetadataStory} from '../lib/reader-zip-content.ts';
+import {assertStoryWebp} from '../lib/story-webp-metadata.ts';
 
 const repository=process.cwd();
 const source={edition:'534f63d1b695bb00458836d43873a19eb3e72d9ca890945ea4afcf395df5af4d',sectionId:'zhuangzi-02',firstUnit:'zhuangzi-02-070',lastUnit:'zhuangzi-02-070'};
@@ -33,6 +37,124 @@ function submitArgs(id,step,requestId=randomUUID()){
 }
 
 const jobs=async(f,id)=> (await f.app.services.database.prepare('SELECT * FROM production_jobs WHERE session_id=?').bind(id).all()).results;
+
+test('standalone web and original manuscripts complete through host CLI and retain provenance in the public ZIP',async t=>{
+ const f=await setup(t);
+ f.app.startGeneration();
+ const publication={...emptyPublication,author:'连环画制作署名'};
+ await f.cli(['api','POST','reader/publication-defaults'],{publication,expected:null});
+ const initialBooks=await f.cli(['books','imported']);
+ const text='庄周在柳下睡着，梦见自己化为蝴蝶。\n醒来后，他记得梦里的自在，心中仍有疑问。\n';
+ // 标题与内置书籍相同，流程仍须使用提交的底稿。
+ const original={kind:'original',title:'庄子',text,author:'原创底稿作者'};
+ const web={kind:'web',title:'梦蝶小记',text,author:'网页原作者',url:'https://example.invalid/story',license:'作者明确授权改编和转载'};
+ const create=(manuscript,requestId=randomUUID())=>f.cli(['stories','create','--request-id',requestId],{original:manuscript,settings:{artStyle:'watercolor'}});
+ for(const malformed of [{...web,url:undefined},{...web,url:'file:///tmp/story'},{...web,url:'https://user:pass@example.invalid/story'},{...web,license:''},{...original,url:web.url},{...original,text:' \n '},{...original,title:'庖丁\0解牛'}])
+  await assert.rejects(create(malformed),/底稿或制作设置无效/);
+ assert.deepEqual(await f.cli(['stories','list']),[]);
+ const webRequest=new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:randomUUID(),original})});
+ assert.equal((await f.app.handle(webRequest)).status,403);
+
+ const image=path.join(f.root,'standalone-portrait.png');
+ await writeFile(image,createCanvas(54,96).toBuffer('image/png'));
+ const completed=[];
+ for(const manuscript of [original,web]){
+  const id=randomUUID(),get=()=>f.cli(['stories','get',id]),sourceInfo=()=>f.cli(['stories','source',id]);
+  const {session}=await create(manuscript,id);
+  assert.equal(session.id,id);
+  assert.equal(session.lifecycle.control,'paused');
+  assert.equal(session.intake.phase,'preparing');
+  assert.equal((await create(manuscript,id)).session.id,id);
+  const {source}=await sourceInfo();
+  assert.equal(source.text,manuscript.text);
+  assert.equal(source.url,manuscript.url??'');
+  assert.deepEqual(source.manuscript,{kind:manuscript.kind,author:manuscript.author,...(manuscript.license?{license:manuscript.license}:{})});
+  const resets=[
+   {action:'conditions',conditions:{bookId:'zhuangzi',theme:'原典故事',productionPrompt:''}},
+   {action:'search',title:'其他故事'},
+   {action:'more'},
+   {action:'choose',batch:0,index:0},
+  ];
+  for(const action of resets){
+   assert(!session.lifecycle.actions.some(entry=>entry.event===action.action));
+   await assert.rejects(f.cli(['stories','setup',id],{...action,generation:session.intake.generation}),/已保存的独立底稿/);
+  }
+  assert.deepEqual((await sourceInfo()).source,source);
+  assert.deepEqual((await get()).intake,session.intake);
+  assert(!session.lifecycle.actions.some(entry=>entry.event==='open-reselection'));
+  await assert.rejects(f.cli(['stories','reselect',id]),/已保存的独立底稿/);
+  assert.equal((await f.cli(['stories','current',id])).id,id);
+  assert.deepEqual(await jobs(f,id),[]);
+
+  const call=()=>f.cli(['stories','work',id]);
+  const {steps:[prepare]}=await call();
+  assert.equal(prepare.call,'prepareSuggestions');
+  assert.equal(prepare.input.verifiedOriginal.text,text);
+  await f.cli(submitArgs(id,prepare),await f.planned(JSON.stringify(prepare.input),prepare.schema));
+  const ready=await get();
+  assert.equal(ready.intake.phase,'confirming');
+  assert.equal(ready.selection.artStyle,'watercolor');
+  const confirmation=await f.cli(['stories','confirm',id],{generation:ready.intake.generation,draftToken:ready.intake.draftToken,settings:{length:4}});
+  assert.equal(confirmation.session.lifecycle.control,'paused');
+  assert.equal((await create(manuscript,id)).session.intake.phase,'confirmed');
+  await assert.rejects(create({...manuscript,text:text+'换一份底稿。'},id),/创建编号已用于其他内容/);
+  await assert.rejects(create({...manuscript,author:'另一位作者'},id),/创建编号已用于其他内容/);
+  assert.deepEqual(await jobs(f,id),[]);
+
+  let audited=false;
+  for(let round=0;round<22;round++){
+   const {steps:[step]}=await call();
+   if(!step)break;
+   const args=submitArgs(id,step);
+   if(step.call==='draw'){
+    assert.equal(step.referenceFiles.length,step.page===1?0:1);
+    await f.cli([...args,'--image',image]);
+   }
+   else{
+    if(step.call==='review'){
+     assert.equal(step.input.verifiedOriginal.text,text);
+     assert.equal(step.input.verifiedOriginal.url,manuscript.url??'');
+     audited=true;
+    }
+    await f.cli(args,await f.planned(JSON.stringify(step.input),step.schema));
+   }
+  }
+  const complete=await get();
+  assert(audited);
+  assert.equal(complete.lifecycle.phase,'completed');
+  assert.equal(complete.lifecycle.control,'paused');
+  assert.equal(complete.lifecycle.review,'approved');
+  assert.deepEqual(await jobs(f,id),[]);
+  const output=path.join(f.root,manuscript.kind+'.zip');
+  await f.cli(['export',id,'--format','zip','--output',output]);
+  const files=unzipSync(await readFile(output)),story=JSON.parse(strFromU8(files['故事.json']));
+  assert.equal(story.sourceText,text);
+  assert.equal(story.sourceReference,manuscript.title);
+  assert.equal(story.bookId,manuscript.title);
+  assert.equal(story.sourceUrl,manuscript.url??'');
+  assert.equal(story.author,publication.author);
+  const disclosure=story.importedSourceDisclosure;
+  assert(disclosure.sourceNote.includes(manuscript.author));
+  assert.equal(disclosure.license,manuscript.license??'');
+  assert.deepEqual(disclosure.sources,[{originalName:manuscript.title,...(manuscript.url?{sourceUrl:manuscript.url}:{})}]);
+  assert(strFromU8(files['署名与转载.txt']).includes('原作者：'+manuscript.author));
+  assert.equal(story.pages.length,4);
+  for(const [index,page] of story.pages.entries())assertStoryWebp(files[page.image],zipMetadataStory(story),index,page);
+  await f.cli(['stories','reference',id],{page:0,starred:true});
+  completed.push(complete);
+ }
+ assert.deepEqual(await f.cli(['books','imported']),initialBooks);
+ assert.equal(f.control.textVia.size,0);
+ assert.equal(f.control.calls.length,0);
+
+ const destination=await setup(t),sourceId=completed[0].id;
+ const copy=async()=> (await destination.cli(['stories','copy',sourceId,'--from-data-dir',f.dataDirectory,'--copy-images'])).session;
+ const first=await copy(),second=await copy();
+ assert.notEqual(first.selection.bookId,second.selection.bookId);
+ assert.notEqual(first.selection.bookId,completed[0].selection.bookId);
+ assert.equal(first.lifecycle.phase,'completed');
+ assert.equal(second.lifecycle.phase,'completed');
+});
 
 test('host and queue use the same contracts and adopt the same caption repair through completion',async t=>{
  const f=await setup(t);

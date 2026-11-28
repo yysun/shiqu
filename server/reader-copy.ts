@@ -22,6 +22,7 @@ import {readableImage} from './reader-image-health.ts';
 import {textOnlyDag,attachImages,portraitDocument} from '../lib/production-dag/copy.ts';
 import {authorizeProductionCommand} from '../lib/production-lifecycle.ts';
 import {copyAvailability,currentFamilyVersion} from './reader-revisions.ts';
+import {manuscriptBookId} from '../lib/reader-books.ts';
 
 type StoryCopyOptions={images?:boolean;existing?:boolean;draft?:boolean};
 
@@ -62,7 +63,7 @@ export async function copySavedStory(target:ReturnType<typeof createApplication>
    delete beforePrint.landscapePrints;
    if(prior.hash===digest(sourceDoc)||prior.hash===digest(beforePrint))contentHash=prior.hash;
   }
-  const selected=selectionSchema.parse({...sourceSelection,...(artStyle===undefined?{}:{artStyle})});
+  const selected=selectionSchema.parse({...sourceSelection,...(saved.original?.manuscript?{bookId:manuscriptBookId(requestId)}:{}),...(artStyle===undefined?{}:{artStyle})});
   const selection={...selected,...artStyleSettings(sourceSelection,{artStyle:selected.artStyle})};
   const styleChanged=!sameArtDirection(selection,sourceSelection);
   if(options.images&&styleChanged)throw new ReaderError(400,'更改画风时不能复制旧图片，请选择不复制图片，后续按新画风绘制。');

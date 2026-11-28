@@ -30,7 +30,7 @@ const savedFrameCount=(doc:Document)=>doc.draft?.pages.length??doc.storyboard?.o
 export function revisionAvailability(row:SessionRow,doc:Document){
  const unconfirmed=doc.intake?.phase!=='confirmed'?doc.intake:undefined;
  const control=row.generation_control??'active';
- return {control,unconfirmed,open:!doc.reselection&&(!unconfirmed||!!unconfirmed.selected),
+ return {control,unconfirmed,open:!doc.original?.manuscript&&!doc.reselection&&(!unconfirmed||!!unconfirmed.selected),
   edit:!doc.reselection&&!doc.dag?.repreparing&&!unconfirmed&&(!!doc.plan||control!=='active')};
 }
 /** known 是调用方已按同一稿件推导出的审片状态，可省去再次推导。 */
@@ -43,6 +43,7 @@ export function copyAvailability(saved:Document,selection:Selection,busy:boolean
 }
 export async function revisionBasis(repo:ReaderRepository,row:SessionRow,forReselection=false){
  const doc=decodeDocument(row);
+ if(forReselection&&doc.original?.manuscript)throw new ReaderError(409,'这篇故事使用已保存的独立底稿；更换底稿请新建故事。');
  if(!forReselection&&doc.dag?.repreparing)throw new ReaderError(409,'这篇故事正在重新准备，请等新的制作建议保存后再修改。');
  const current=!doc.reselection&&!await repo.superseded(row.id,row.user_id);
  const {unconfirmed,control,open,edit}=revisionAvailability(row,doc);

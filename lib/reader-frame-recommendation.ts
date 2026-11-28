@@ -22,7 +22,7 @@ export type FrameRecommendation=z.infer<typeof frameRecommendationSchema>;
 export const frameRecommendationJson={type:'object',properties:{count:{type:'integer',minimum:readerMinFrames,maximum:readerMaxFrames},reason:{type:'string',minLength:1,maxLength:180}},required:['count','reason'],additionalProperties:false};
 export function preparesSelectedStory(selection:Selection,original:OriginalSource){
  const titled=!!selection.storyTitle?.trim()&&selection.storyTitle!=='待拟标题';
- return !!original.storyBrief&&(selection.discovery?.mode==='auto'&&selection.discovery.combine===true||
+ return !!original.storyBrief&&(!!original.manuscript||selection.discovery?.mode==='auto'&&selection.discovery.combine===true||
   titled&&isDirectSourceSelection(selection));
 }
 export function frameRecommendationOutputSchema(original:OriginalSource,prepareRequirements=false,selectedStory=false){

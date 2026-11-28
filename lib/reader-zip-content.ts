@@ -36,12 +36,19 @@ export function zipMetadataStory(data:StoryZipData){
 }
 export function storyZipData(story:Story,images:string[],hashes:StoryImageHashes[],history:StoryPromptHistory|null,importedSourceDisclosure?:ImportedSourceDisclosure):StoryZipData{
  const generated='generated'in story&&story.generated===true?story as GeneratedStory:null;
+ const original=generated?.original,manuscript=original?.manuscript;
+ // 底稿出处沿用公开包的原文来源说明，原作者与连环画制作署名分别保存。
+ const disclosure=importedSourceDisclosure??original?.importedSourceDisclosure??(original&&manuscript?{
+  sourceNote:[original.provider,manuscript.author&&'原作者：'+manuscript.author].filter(Boolean).join(' · '),
+  license:manuscript.license??'',
+  sources:[{originalName:original.title,...(original.url?{sourceUrl:original.url}:{})}],
+ }:undefined);
  return {
-  id:story.id,title:story.title,summary:story.summary,bookId:story.bookId,theme:story.theme,
+  id:story.id,title:story.title,summary:story.summary,bookId:manuscript&&original?original.title:story.bookId,theme:story.theme,
   sourceReference:storySourceReference(story),sourceText:story.sourceText,sourceUrl:story.sourceUrl,
   artStyleLabel:generated?.artStyleLabel??null,author:story.publication?.author||'',publication:story.publication||null,
   aiGenerated:generated?true:null,aiDisclosure:aiDisclosure(story),generationModels:generated?.generationModels??[],
-  productionPrompt:history?.productionPrompt??null,acceptancePrompt:history?.acceptancePrompt??null,promptHistoryFile:'提示词.json',...((importedSourceDisclosure||generated?.original?.importedSourceDisclosure)?{importedSourceDisclosure:importedSourceDisclosure||generated!.original!.importedSourceDisclosure}:{}),
+  productionPrompt:history?.productionPrompt??null,acceptancePrompt:history?.acceptancePrompt??null,promptHistoryFile:'提示词.json',...(disclosure?{importedSourceDisclosure:disclosure}:{}),
   pages:story.pages.map((page,index)=>({caption:page.caption,prompt:page.prompt||null,image:images[index],...hashes[index]})),
   reflection:story.reflection,adaptationNote:story.adaptationNote,revision:story.revision,createdAt:story.createdAt,updatedAt:story.updatedAt,
  };

@@ -22,7 +22,9 @@ import {artStyleSettings,sameArtDirection} from '../lib/reader-styles.ts';
 import {invalidateStoryBrief,storyBriefVerified} from '../lib/reader-story-brief.ts';
 import {commandReceipt,recordNoop} from './reader-commands.ts';
 import {authorizeSetup,type SetupState} from '../lib/production-lifecycle.ts';
-import {isImportedBookId} from '../lib/reader-books.ts';
+import {isImportedBookId,manuscriptBookId} from '../lib/reader-books.ts';
+import type {Manuscript,OriginalSource} from '../lib/reader-source-types.ts';
+import {preparationOriginal} from '../lib/reader-preparation.ts';
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const currentStory=`NOT ${supersededSql()} AND NOT EXISTS(SELECT 1 FROM library_deletions WHERE story_id=stories.id AND user_id=stories.user_id)`;
 async function intakeSelection(input:Selection,books?:LocalBooks){
@@ -47,21 +49,38 @@ async function intakeSelection(input:Selection,books?:LocalBooks){
  return {selection,choice};
 }
 // 直接选中的原文和已有简介可以在制作建议生成前显示。
-function selectSourceCard(doc:Document,choice:NonNullable<Awaited<ReturnType<typeof intakeSelection>>['choice']>,round:number){
+type SourceChoice={original:OriginalSource;entry:{title:string;excerpt:string;source?:OriginalSource['localSource']};manualArt?:boolean};
+function selectSourceCard(doc:Document,choice:SourceChoice,round:number){
  doc.original=choice.original;
  Object.assign(doc.intake!,{phase:'preparing',search:{round,state:'idle'},selected:{batch:0,index:0},
   batches:[{stories:[{title:choice.entry.title,description:choice.entry.excerpt,source:choice.entry.source,sourceLabel:choice.original.title.slice(0,150)}],note:''}],
  });
 }
-export async function createIntake(repo:ReaderRepository,id:string,uid:string,input:Selection,books?:LocalBooks,replacement?:{
+type ReplacementIntake={
  draft:ReselectionDraft;setup:RequirementsSetup;beforeInsert:(db:SyncStatements)=>void;
-}){
+};
+export async function createIntake(repo:ReaderRepository,id:string,uid:string,input:Selection,books?:LocalBooks,replacement?:ReplacementIntake){
  const {selection,choice}=await intakeSelection(input,books);
+ return saveIntake(repo,id,uid,selection,choice,replacement);
+}
+export async function createManuscriptIntake(repo:ReaderRepository,id:string,uid:string,source:Manuscript,settings:Partial<Selection>={}){
+ const selection=selectionSchema.parse({theme:'原典故事',...settings,bookId:manuscriptBookId(id),customBook:source.title,storyTitle:source.title,
+  length:'auto',narrativeDetail:settings.narrativeDetail||'balanced'});
+ const original:OriginalSource={title:source.title,text:source.text,url:source.kind==='web'?source.url:'',kind:'passage',
+  provider:source.kind==='web'?'网络底稿':'原创底稿',retrievedAt:new Date().toISOString(),
+  manuscript:{kind:source.kind,author:source.author,...(source.kind==='web'?{license:source.license}:{})}};
+ return saveIntake(repo,id,uid,selection,{original,entry:{title:source.title,excerpt:'故事梗概准备中'},manualArt:settings.artStyle!==undefined});
+}
+async function saveIntake(repo:ReaderRepository,id:string,uid:string,selection:Selection,choice:SourceChoice|null,replacement?:ReplacementIntake){
  const edited=requirementEdits({...selection,productionPrompt:normalizeProductionPrompt(selection.productionPrompt,selection.theme)});
- const creationHash=hash(selection),doc:Document={...emptyDocument(),setupRequirements:replacement?.setup??{edited},intake:{phase:'choosing',generation:0,creationHash,batches:[],briefRequired:true,search:{round:0,state:'idle'}}};
- if(input.discovery&&!choice&&!replacement){doc.intake!.phase='discovering';doc.intake!.search={round:1,state:'searching',cycleId:id};}
+ const original=choice?.original;
+ // 创建回执绑定用户提交的事实，与服务时间戳和准备生成的摘要无关。
+ const creationHash=hash(original?.manuscript?[selection,original.text,original.url,original.manuscript,choice?.manualArt]:selection);
+ const doc:Document={...emptyDocument(),setupRequirements:replacement?.setup??{edited},intake:{phase:'choosing',generation:0,creationHash,batches:[],briefRequired:true,search:{round:0,state:'idle'}}};
+ if(selection.discovery&&!choice&&!replacement){doc.intake!.phase='discovering';doc.intake!.search={round:1,state:'searching',cycleId:id};}
  if(choice)selectSourceCard(doc,choice,0);
- if(selection.artStylePrompt||replacement)doc.intake!.manualArt=true;
+ if(original?.manuscript)doc.original=preparationOriginal(doc,selection,original);
+ if(selection.artStylePrompt||choice?.manualArt||replacement)doc.intake!.manualArt=true;
  if(replacement)doc.reselection=replacement.draft;
  const row=await repo.create(id,uid,selection,doc,replacement?.beforeInsert);
  if((decodeDocument(row)).intake?.creationHash!==creationHash)throw new ReaderError(409,'此创建编号已用于其他内容，请重新创建。');
@@ -79,7 +98,7 @@ async function requestSearch(repo:ReaderRepository,row:SessionRow,search:IntakeS
 export function setupState(doc:Document,selection:Selection,superseded:boolean):SetupState{
  const intake=doc.intake,chosen=intake?.selected;
  const requiresBrief=intake?.briefRequired||chosen&&intake.batches[chosen.batch]?.stories[chosen.index]?.storyBrief||doc.original?.storyBrief;
- return {phase:effectiveIntakePhase(doc,selection),superseded,replacement:!!doc.reselection,confirmed:!!doc.plan,
+ return {phase:effectiveIntakePhase(doc,selection),superseded,replacement:!!doc.reselection,confirmed:!!doc.plan,fixedSource:!!doc.original?.manuscript,
   generationCurrent:true,draftCurrent:true,selected:!!chosen,
   candidateExists:intake?.batches.some(batch=>batch.stories.length>0)??false,search:intake?intakeSearch(intake):{state:'idle'},
   sameSearch:false,automatic:false,hasCandidates:!!intake?.batches.at(-1)?.stories.length,
@@ -211,7 +230,7 @@ export async function changeIntake(repo:ReaderRepository,id:string,uid:string,ac
  }
  if(action.action!=='recommend'){delete intake.draft;delete intake.draftEdited;}
  intake.generation++;intake.lastAction={id:action.requestId,hash:fingerprint};
- const result={meta:{changes:writeStory(repo.db,id,uid,`UPDATE stories SET selection=?,document=?,production_complete=0,updated_at=?${action.action==='confirm'?",generation_control='active'":''}
+ const result={meta:{changes:writeStory(repo.db,id,uid,`UPDATE stories SET selection=?,document=?,production_complete=0,updated_at=?${action.action==='confirm'&&!doc.original?.manuscript?",generation_control='active'":''}
   WHERE id=? AND user_id=? AND document=? AND selection=? AND ${currentStory}`,[JSON.stringify(selection),null,new Date().toISOString(),id,uid,row.document,row.selection],{value:doc,parameter:1})}};
  if(!result.meta.changes){
   const current=await repo.get(id,uid),saved=(decodeDocument(current)).intake;

@@ -7,6 +7,7 @@ import type {RepairBudget} from './review.ts';
 import type {Product,Fault,VersionState} from './engine.ts';
 import type {AcceptanceResult} from '../reader-acceptance.ts';
 import {fingerprint} from './fingerprint.ts';
+import {isManuscriptBookId,selectionBookTitle} from '../reader-books.ts';
 
 export function landscapeSourceReady(doc:Document){
  const dag=doc.dag;
@@ -95,8 +96,10 @@ export function rootProducts(selection:Selection,dag:Pick<DagDocument,'modelSnap
  const root=(value:unknown,parts?:Record<string,string>):Product=>({hash:fingerprint(value),inputs:{},...(parts?{parts}:{})});
  const {displayTitle:_display,artStyle,artStylePrompt,productionPrompt,acceptancePrompt,narrativeDetail,length,voice:_voice,...source}=selection;
  void _display;void _voice;
+ // 底稿的家族标识隔离参考图。复制时只变标识，书名与底稿内容的输入保持一致。
+ const sourceSelection=isManuscriptBookId(source.bookId)?{...source,bookId:selectionBookTitle(selection)}:source;
  const products:Record<string,Product>={
-  'selection:':root(source),
+  'selection:':root(sourceSelection),
   'seed:':root(extra.seed??null),
   // 制作要求按主题规范化后的实际值计算指纹，与请求中发送的文字一致。
   'productionReq:':root(normalizeProductionPrompt(productionPrompt??'',source.theme||'')),

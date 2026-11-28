@@ -302,6 +302,7 @@ export type SetupState={
  generationCurrent:boolean;draftCurrent:boolean;selected:boolean;candidateExists:boolean;
  search:Pick<IntakeSearch,'state'>;sameSearch:boolean;automatic:boolean;hasCandidates:boolean;searchLimit:boolean;
  combined:boolean;preparationReady:boolean;briefReady:boolean;
+ fixedSource?:boolean;
 };
 type SetupDecision={effect:'apply'|'noop'}|{effect:'reject';status:400|409;message:string};
 const applySetup={effect:'apply'} as const;
@@ -327,6 +328,7 @@ const setupClauses:GuardedClause<SetupInput,SetupDecision>[]=[
  {id:'replacement',when:({event,state})=>state.replacement&&!browsing(event),decision:rejectSetup('请在替换选题窗口提交选择；草稿不能开始制作。')},
  {id:'legacy',when:({state})=>!state.phase,decision:rejectSetup('这篇故事使用旧制作流程，请继续原来的步骤。')},
  {id:'superseded',when:({state})=>state.superseded,decision:rejectSetup('这篇故事已被替换，请打开书架当前版本。')},
+ {id:'fixed-source',when:({event,state})=>!!state.fixedSource&&(browsing(event)||event==='choose'),decision:rejectSetup('这篇故事使用已保存的独立底稿；更换底稿请新建故事。')},
  {id:'combined-source',when:({event,state})=>event==='more'&&state.selected&&state.combined,decision:rejectSetup('原文已选定，请继续准备故事。')},
  {id:'search-already-handled',when:({event,state})=>event==='more'&&(state.search.state==='searching'||state.search.state==='idle'&&state.sameSearch||
   state.automatic&&(state.selected||state.phase!=='choosing'||state.search.state!=='idle'||!state.hasCandidates)),decision:noSetupChange},

@@ -867,8 +867,8 @@ function checkRules(inputs,rules,authorize){
  assert.deepEqual([...reached].sort(),rules.map(rule=>rule.id).sort());
 }
 
-test('setup rules select one result over phase, token, lease and search equivalence classes',()=>{
- const common=['superseded','replacement','confirmed'];
+test('setup rules select one result over phase, fixed source, token and search equivalence classes',()=>{
+ const common=['superseded','replacement','confirmed','fixedSource'];
  const extra={
   conditions:['generationCurrent','selected','locked'],
   search:['generationCurrent','selected','locked'],

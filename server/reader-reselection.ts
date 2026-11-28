@@ -12,7 +12,7 @@ import type {ReplacementChoice} from '../lib/reader-reselection.ts';
 import {localSourceKey} from '../lib/reader-source-key.ts';
 import {isDirectSourceSelection} from '../lib/reader-discovery-themes.ts';
 import {createIntake} from './reader-intake.ts';
-import {revisionBasis,replacementToken,familyEpoch,currentFamilyVersion} from './reader-revisions.ts';
+import {revisionAvailability,revisionBasis,replacementToken,familyEpoch,currentFamilyVersion} from './reader-revisions.ts';
 import {commandFingerprint,commandReceipt} from './reader-commands.ts';
 import {authorizeProductionCommand,authorizeReselectionCancel,authorizeReselectionCommit} from '../lib/production-lifecycle.ts';
 
@@ -64,7 +64,7 @@ export async function openReselection(repo:ReaderRepository,parentId:string,owne
    &&(!draft.requirementsToken||draft.requirementsToken===inheritedRequirementsToken(inheritedRequirements(current,currentDoc!,intake?.generation)));
   const authorization=authorizeProductionCommand('open-reselection',{
    version:current?'current':'superseded',control:current?.generation_control??'active',continuation:!!currentDoc?.dag?.continuation,
-   targetCurrent:basisCurrent,targetReady:!intake||!!intake.selected,stopping:false,
+   targetCurrent:basisCurrent,targetReady:!!current&&revisionAvailability(current,currentDoc!).open,stopping:false,
   });
   if(!authorization.allowed)throw new ReaderError(authorization.status,authorization.message);
  }});
