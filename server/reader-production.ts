@@ -314,7 +314,8 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   for await(const source of landscapeVersions(this.database,row)){
    sets.push(...await this.prints.sets(source,doc,story));
   }
-  return sets.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const replaced=new Set(sets.flatMap(set=>set.state==='completed'&&set.replaces?[set.replaces]:[]));
+  return sets.filter(set=>!replaced.has(set.id)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
  }
  private searchCurrent(row:SessionRow,round:number|undefined){
   const doc=decodeDocument(row);

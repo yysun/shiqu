@@ -13,6 +13,7 @@ import {createStoryPdf} from '../lib/reader-pdf.ts';
 import {copySavedStory} from '../server/reader-copy.ts';
 import {emptyPublication} from '../lib/story-publication.ts';
 import {nativeExportRuntime} from '../server/story-export.ts';
+import {createCanvas} from '@napi-rs/canvas';
 
 const legacyFrameSuggestion=/画幅建议|上次估算|初步估计/;
 
@@ -579,6 +580,74 @@ test('a completed landscape set is printable from a revised story in the origina
  assert.deepEqual(selected.images,original);
  assert.equal((await f.json(`sessions/${child}/landscape`)).ready,0);
  assert.equal(f.control.calls.filter(call=>call.landscape).length,4);
+});
+
+test('refreshing one frame in each landscape set preserves its own style and the other saved images',async t=>{
+ const custom='受控画风：淡墨，用线刻画神情。';
+ const f=await productionFixture(t),{id}=await completedStory(f,{length:4,selection:{artStyle:'watercolor',artStylePrompt:custom}});
+ const oldRoute=`sessions/${id}/landscape`;
+ f.control.hold=false;
+ const source=[];
+ for(const artStyle of ['watercolor','ink-wash']){
+  const {startToken}=await f.json(oldRoute);
+  const set=await f.json(oldRoute,'POST',{startToken,artStyle});
+  await until(async()=>(await f.json(oldRoute)).state==='completed');
+  source.push({id:set.printId,artStyle,images:(await f.json(oldRoute)).images});
+ }
+
+ const canvas=createCanvas(90,160);
+ canvas.getContext('2d').fillRect(20,20,30,30);
+ const changedPortrait=canvas.toBuffer('image/png').toString('base64');
+ f.control.beforeImage=call=>{if(!call.landscape)call.bytes=changedPortrait;};
+ const child=await fork(f,id,{redrawPages:[3],redrawNotes:{3:'核对第三幅人物。'}});
+ await control(f,child,'continue');
+ await until(async()=>(await f.read(child)).state==='completed');
+ const route=`sessions/${child}/landscape`,exportRoute=`sessions/${child}/export?layout=landscape`;
+ const portrait=(await f.read(child)).story.pages.map(page=>page.image);
+ const original=await f.json(exportRoute);
+ assert.deepEqual(original.images,source[1].images);
+ const other=(await completedStory(f,{length:4})).id;
+ const otherRoute=`sessions/${other}/landscape`,otherToken=(await f.json(otherRoute)).startToken;
+ assert.equal((await f.request(otherRoute,'POST',{startToken:otherToken,refresh:{setId:source[0].id,page:3}})).status,404);
+
+ let fail=true;
+ f.control.beforeImage=call=>{if(call.landscape&&fail)throw Error('受控横图更新失败');};
+ const updated=[];
+ for(const [index,old] of source.entries()){
+  const before=f.control.calls.length;
+  const {startToken}=await f.json(route),request={startToken,refresh:{setId:old.id,page:3}};
+  const next=await f.json(route,'POST',request);
+  assert.equal((await f.request(route,'POST',request)).status,409);
+  if(index===0){
+   await until(async()=>!!(await f.json(route)).retryToken);
+   assert.equal((await f.json(route)).ready,3);
+   assert.deepEqual((await f.json(exportRoute)).images,original.images);
+   assert.ok((await f.json(route+'/sets')).some(set=>set.id===old.id));
+   assert.deepEqual(f.control.calls.slice(before).map(call=>call.page),[2]);
+   fail=false;
+   await f.json(route,'POST',{retryToken:(await f.json(route)).retryToken});
+  }
+  await until(async()=>(await f.json(route)).state==='completed');
+  const calls=f.control.calls.slice(before);
+  assert.deepEqual(calls.map(call=>[call.page,call.reference]),Array(index===0?2:1).fill([2,changedPortrait]));
+  assert.ok(calls.every(call=>call.prompt.includes(index===0?custom:'Traditional Chinese ink-wash')));
+  const sets=await f.json(route+'/sets'),set=sets.find(set=>set.id===next.printId);
+  assert.equal(set.artStyle,old.artStyle);
+  assert.equal(set.replaces,old.id);
+  assert.equal(set.ready,4);
+  assert.ok(!sets.some(set=>set.id===old.id));
+  assert.notEqual(set.images[2],old.images[2]);
+  for(const page of [0,1,3]){
+   const oldImage=await f.app.services.media.get(referenceImageKey(id,old.images[page]));
+   const newImage=await f.app.services.media.get(referenceImageKey(child,set.images[page]));
+   assert.deepEqual(newImage.body,oldImage.body);
+  }
+  assert.deepEqual((await f.json(exportRoute+`&setId=${old.id}`)).images,old.images);
+  assert.deepEqual((await f.json(exportRoute+`&setId=${set.id}`)).images,set.images);
+  updated.push(set.id);
+ }
+ assert.deepEqual((await f.json(route+'/sets')).map(set=>set.id).sort(),updated.sort());
+ assert.deepEqual((await f.read(child)).story.pages.map(page=>page.image),portrait);
 });
 
 

@@ -449,7 +449,8 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     if(req.method==='GET')return json(await production.landscapeStatus(uid,id));
     if(commandOnly)throw new ReaderError(409,'请在拾趣阅读器中启动横版绘图。');
     const token=z.string().regex(/^[a-f0-9]{64}$/);
-    const command=z.union([z.object({startToken:token,artStyle:z.enum(artStyleIds).optional()}).strict(),z.object({retryToken:token}).strict(),
+    const command=z.union([z.object({startToken:token,artStyle:z.enum(artStyleIds).optional()}).strict(),
+     z.object({startToken:token,refresh:z.object({setId:uuid,page:z.number().int().min(1).max(readerMaxFrames)}).strict()}).strict(),z.object({retryToken:token}).strict(),
      z.object({modelToken:token}).strict(),z.object({control:z.enum(['pause','resume']),printId:uuid.optional()}).strict(),
      z.object({discardPrintId:uuid}).strict()]).parse(await body(req));
     return json(await production.startLandscape(uid,id,command),202);
