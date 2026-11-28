@@ -10,6 +10,7 @@ const compiled=build({stdin:{contents:`
  import StoryGenerationControl from './client/ui/StoryGenerationControl.tsx';import StoryRetry from './client/ui/StoryRetry.tsx';
  import StoryGenerationStatus from './client/ui/StoryGenerationStatus.tsx';import ReaderShelf from './client/ui/ReaderShelf.tsx';
  import StoryCreationSetup from './client/ui/StoryCreationSetup.tsx';import {retain,clearRetained} from './client/ui/useRetainedState.ts';
+ export {landscapeStepCompleted} from './client/ui/StoryLandscapeStep.tsx';
  const noop=()=>{},async=async()=>{};
  const progress={busy:false,controlBusy:false,error:'',onControl:async,onRetry:noop,onBack:noop,hideBack:true,showSummary:false};
  export const controls=session=>renderToStaticMarkup(createElement('div',null,

@@ -43,6 +43,10 @@ function landscapeSetLabel({style,setNumber,progress,revision}:ReturnType<typeof
 export function landscapeSetOptions(sets:LandscapePrintSetInfo[]){
  return landscapeSetRows(sets).map(row=>({id:row.set.id,label:landscapeSetLabel(row)}));
 }
+/** 当前版没有横图任务时，仍可使用同分镜的已完成套图。 */
+export function landscapeStepCompleted(status:LandscapeStatus|null,sets:LandscapePrintSetInfo[]){
+ return status?.state==='completed'||status?.state==='idle'&&sets.some(set=>set.state==='completed'&&set.matchesSavedPages);
+}
 
 type Props={storyId:string;savedPages:string;onActivityChange?:()=>void;exportMissing?:{total:number;ready:number;missingPages:number[]};tone?:'dark'};
 export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,exportMissing,tone}:Props){
@@ -59,6 +63,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  const submitLock=useRef(false);
  const wasRunning=useRef(false);
  const selectedStyle=setup&&getArtStyle(setup.artStyle);
+ const completed=landscapeStepCompleted(status,exportMissing?[]:sets);
  const activityChanged=useEffectEvent(()=>onActivityChange?.());
  const pending=status?.state==='running';
  useEffect(()=>{
@@ -122,7 +127,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
   const earlierPages='matchesSavedPages' in work&&work.matchesSavedPages===false;
   if(!startToken||readError||work.retryToken&&!earlierPages||exportMissing&&work.state==='completed'&&!earlierPages)return null;
   if(id!==storyId)return <StoryFlowAction tone={tone} disabled={submitting} onClick={()=>void updatePrint(id,{startToken},work.printId)}>继续绘制旧版横图</StoryFlowAction>;
-  const label=exportMissing?'开始制作横图':earlierPages?'按当前分镜绘制横图':work.state==='completed'?'另绘一套横版插图':'生成横版插图';
+  const label=exportMissing?'开始制作横图':earlierPages?'按当前分镜绘制横图':completed?'另绘一套横版插图':'生成横版插图';
   return <StoryFlowAction tone={tone} disabled={submitting} onClick={()=>setSetup({startToken,artStyle:status?.defaultArtStyle??getArtStyle(null).id,label})}>{label}</StoryFlowAction>;
  }
  function closeSetup(){
@@ -137,13 +142,13 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  const stepReferenceError=nextSetReferenceError||(!currentInList&&status?.referenceError);
  const manual=status?.state==='running'&&status.control&&status.control!=='active';
  const partial=status?.state==='partial';
- const serviceBlocked=status&&status.state!=='completed'&&status.service&&status.service!=='available'?status.service:null;
+ const serviceBlocked=status&&!completed&&status.service&&status.service!=='available'?status.service:null;
  const canSubmit=status?.available&&!!(status.startToken||status.retryToken);
  const showExportMissing=exportMissing&&(!status||status.state==='idle'||status.matchesSavedPages===false);
  const startInHeading=!!exportMissing&&status?.state==='idle'&&!!status.startToken&&!readError;
  // 可以启动或重试却没有令牌（旧版本、服务停止等）时说明原因，不只隐藏操作。
- const withheld=!!status?.available&&!canSubmit&&(status.state==='idle'||status.state==='partial'&&status.failed.length>0);
- const detail=serviceBlocked&&status?.retryToken?'可先核对已保存的横图。重新绘制需要可用的绘图服务。':serviceBlocked?printServiceMessages[serviceBlocked]:withheld&&!manual?'当前没有可执行的横图操作。':manual?'横版制作等待恢复，已保存的画幅会保留。':status?.state==='completed'?(status.matchesSavedPages===false?'这套横图已完成，对应先前保存的分镜。':exportMissing?'横图已齐全，可以导出打印 PDF。':'横图已齐全，打印时按当前分镜顺序排版。'):
+ const withheld=!!status?.available&&!completed&&!canSubmit&&(status.state==='idle'||status.state==='partial'&&status.failed.length>0);
+ const detail=serviceBlocked&&status?.retryToken?'可先核对已保存的横图。重新绘制需要可用的绘图服务。':serviceBlocked?printServiceMessages[serviceBlocked]:withheld&&!manual?'当前没有可执行的横图操作。':manual?'横版制作等待恢复，已保存的画幅会保留。':completed?(status?.matchesSavedPages===false?'这套横图已完成，对应先前保存的分镜。':exportMissing?'横图已齐全，可以导出打印 PDF。':'横图已齐全，打印时按当前分镜顺序排版。'):
   status?.state==='running'? `正在生成，已保存 ${status.ready} / ${status.total} 幅。`:
   status?.readUnavailable?`已核对 ${status.ready} / ${status.total} 幅。`:
   partial?`${status.matchesSavedPages===false?'先前分镜已保存':'已保存'} ${status.ready} / ${status.total} 幅${status.failed.length?'，待重试第 '+status.failed.join('、')+' 幅':''}。`:
@@ -151,7 +156,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  const setupError=setup&&(readError||(!actionError?.printId&&actionError?.message));
  const error=readError||(!setupError&&!hasSet(actionError?.printId)&&actionError?.message)||(!currentInList&&status?.error);
  const running=status?.state==='running'&&!serviceBlocked&&!manual;
- const state:ProductionStageState=readError?'failed':serviceBlocked||manual?'paused':running?'current':status?.state==='completed'?'done':partial||actionError?'failed':status&&!status.available?'unavailable':'pending';
+ const state:ProductionStageState=readError?'failed':serviceBlocked||manual?'paused':running?'current':completed?'done':partial||actionError?'failed':status&&!status.available?'unavailable':'pending';
  const runningInList=state==='current'&&!exportMissing&&sets.some(set=>set.id===status?.printId&&set.state==='running');
  const stateLabel={paused:serviceBlocked?'等待服务':'等待恢复',failed:readError||status?.readUnavailable?'读取失败':partial?'待重试':'提交失败',current:'',done:'已完成',unavailable:'暂不可用',pending:status?'未生成':'读取中'}[state];
  const start=status&&startAction(storyId,status);

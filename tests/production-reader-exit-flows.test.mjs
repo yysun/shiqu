@@ -578,7 +578,9 @@ test('a completed landscape set is printable from a revised story in the origina
  assert.equal(selected.mark.revision,1);
  assert.deepEqual(selected.story.pages,print.story.pages);
  assert.deepEqual(selected.images,original);
- assert.equal((await f.json(`sessions/${child}/landscape`)).ready,0);
+ const status=await f.json(`sessions/${child}/landscape`);
+ assert.equal(status.ready,0);
+ assert.equal((await surfaces()).landscapeStepCompleted(status,[print]),false);
  assert.equal(f.control.calls.filter(call=>call.landscape).length,4);
 });
 
@@ -606,6 +608,11 @@ test('refreshing one frame in each landscape set preserves its own style and the
  const portrait=(await f.read(child)).story.pages.map(page=>page.image);
  const original=await f.json(exportRoute);
  assert.deepEqual(original.images,source[1].images);
+ const idle=await f.json(route),carried=await f.json(route+'/sets');
+ const {landscapeStepCompleted}=await surfaces();
+ assert.equal(idle.state,'idle');
+ assert.equal(landscapeStepCompleted(idle,carried),true);
+ assert.equal(landscapeStepCompleted(idle,[]),false);
  const other=(await completedStory(f,{length:4})).id;
  const otherRoute=`sessions/${other}/landscape`,otherToken=(await f.json(otherRoute)).startToken;
  assert.equal((await f.request(otherRoute,'POST',{startToken:otherToken,refresh:{setId:source[0].id,page:3}})).status,404);
@@ -621,6 +628,7 @@ test('refreshing one frame in each landscape set preserves its own style and the
   if(index===0){
    await until(async()=>!!(await f.json(route)).retryToken);
    assert.equal((await f.json(route)).ready,3);
+   assert.equal(landscapeStepCompleted(await f.json(route),carried),false);
    assert.deepEqual((await f.json(exportRoute)).images,original.images);
    assert.ok((await f.json(route+'/sets')).some(set=>set.id===old.id));
    assert.deepEqual(f.control.calls.slice(before).map(call=>call.page),[2]);
