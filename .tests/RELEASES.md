@@ -6,7 +6,7 @@ schema: test-manager/releases/v1
 
 ## 0.19.0
 
-- Candidate: 06ee54c7daa12a2aafaca5b671370d0ca8893dd2
+- Candidate: 786619e5b9c17e879c61871b2bd2587d3abc6b62
 - Decision owner: Yiyi Sun
 - Decision: UNDECIDED
 - Decided at: —
@@ -42,6 +42,7 @@ schema: test-manager/releases/v1
 
 - 故事文档格式仍为 4。旧版读取独立底稿时缺少对应的制作控制和新增出处导出。
 - 宿主生成仍为试验功能。Windows 控制台人工交互和实体打印未纳入签核范围。
+- 真实短篇在修订后共有五幅，生成的改编说明仍写六幅。读者画幅、分镜与导出均为五幅。macOS 锁屏阻塞桌面控制台首次启动和退出重开手测，包内运行时重启已在隔离库验证。
 
 ## 0.18.0
 

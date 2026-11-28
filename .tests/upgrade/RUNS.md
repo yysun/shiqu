@@ -5,3 +5,4 @@ Append one immutable row per run. A retest receives a new Run ID.
 | Run ID | Case ID | Environment | Build | Data | Result | Evidence | Defect / Blocker | Executed At | Executor |
 | ------ | ------- | ----------- | ----- | ---- | ------ | -------- | ---------------- | ----------- | -------- |
 | 20261127T221307Z-UPGRADE-C001-R1 | UPGRADE-C001 | macOS arm64 / 候选 DMG 内置运行时 / Chrome | 676a5335 | 格式 4、v0.17.0 的三作品隔离书库副本 | PASS | evidence/20261127-676a5335/previous-library.md, evidence/20261127-676a5335/upgrade-c001-shelf.jpg, evidence/20261127-676a5335/upgrade-c001-completed.jpg, evidence/20261127-676a5335/upgrade-c001-revision.jpg, evidence/20261127-676a5335/upgrade-c001-paused.jpg | — | 2026-11-27T22:13:07.895Z | Codex |
+| 20261128T194747Z-UPGRADE-C001-R2 | UPGRADE-C001 | macOS arm64 / 候选同字节运行时 / ChatGPT 应用内浏览器 | 786619e5 | v0.18.0 格式 4 三作品隔离副本 | PASS | evidence/20261128-786619e5/previous-library.md | — | 2026-11-28T19:47:47.512Z | Codex 独立签核会话 |
