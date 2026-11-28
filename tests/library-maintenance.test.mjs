@@ -60,7 +60,12 @@ test('CLI maintenance refuses busy library and works without provider setup, pre
  await f.stop();
  const cli=await startupFixture(t),backup=path.join(cli.root,'backup'),restore=path.join(cli.root,'restored');
  const release=await ownDesktopData(f.dataDirectory);
- const busy=startFixtureCli(cli,['--data-dir',f.dataDirectory,'--backup',backup]);assert.notEqual(await busy.ended(),0);assert.match(busy.output(),/DATA_BUSY/);await release();
+ try{
+  const busy=startFixtureCli(cli,['--data-dir',f.dataDirectory,'--backup',backup]);
+  assert.equal(await busy.ended(),1,busy.output());
+  assert.match(busy.output(),/Stop all services using this library and retry\./);
+  await assert.rejects(stat(backup),{code:'ENOENT'});
+ }finally{await release();}
  const run=startFixtureCli(cli,['--data-dir',f.dataDirectory,'--backup',backup]);assert.equal(await run.ended(),0,run.output());
  const verify=startFixtureCli(cli,['--verify-backup',backup]);assert.equal(await verify.ended(),0,verify.output());
  const missingDestination=startFixtureCli(cli,['--restore',backup]);assert.notEqual(await missingDestination.ended(),0);
