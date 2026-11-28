@@ -19,6 +19,7 @@ planned_end: UNPLANNED
 | --- | --- |
 | 候选安装包 | macOS arm64、Windows x64 构建及包内冒烟已通过，两个下载的 SHA-256 已核对。[安装包证据](../regression/evidence/20261128-786619e5/desktop-builds.md) |
 | 候选实测 | 25/25 项通过，22 项为 P0。失败、阻塞与未运行均为 0，无待放行项。锁屏后重试已完成原生启动和退出重开。[原生补测](../smoke/evidence/20261128-786619e5/native-console.md) · [浏览器冒烟](../smoke/evidence/20261128-786619e5/remote-browser.md) |
+| 发布状态 | GitHub 已公开 macOS arm64 与 Windows x64 安装包，两个下载均通过 SHA-256 校验。npm `latest` 指向 `0.19.0`，公开 tarball 与发布构件逐字节一致。[发布核对](evidence/20261128-v0.19.0/published.md) |
 | 条件跳过 | 全量回归有 3 项历史夹具条件跳过，由候选签核范围另行覆盖现行兼容路径。 |
 | P0 抽查 | 随机抽中 SMOKE-C003「新建一篇简短故事并完成制作」。请核对空库到五幅成图及唯一书架卡片。[运行证据](../smoke/evidence/20261128-786619e5/remote-browser.md) · [完成截图](../smoke/evidence/20261128-786619e5/smoke-completed.jpg) |
 
@@ -35,7 +36,7 @@ planned_end: UNPLANNED
 | 结论 | 签发 |
 | 决定人 | Yiyi Sun |
 | 日期 | 2026-11-28 |
-| 标签 | |
+| 标签 | [`v0.19.0`](https://github.com/yysun/shiqu/releases/tag/v0.19.0) |
 
 ## 签核范围
 
