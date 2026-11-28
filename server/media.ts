@@ -26,6 +26,13 @@ export class FileMedia implements MediaStore {
   }
   return path.join(current,parts.at(-1)!);
  }
+ /** 为本机 CLI 返回经媒体目录校验的普通文件位置。 */
+ async localFile(key:string){
+  const filename=await this.filename(key,false);
+  const result=await lstat(filename);
+  if(!result.isFile()||result.isSymbolicLink())throw Error('Invalid media file');
+  return filename;
+ }
  async get(key:string){
   let handle;
   try{
@@ -79,8 +86,10 @@ export function recordFamilyImage(db:SyncStatements,image:FamilyImage){
 export class LibraryMedia extends FileMedia{
  private readonly database:Database;
  constructor(directory:string,database:Database){super(directory);this.database=database;}
- override async get(key:string){
+ private async targetKey(key:string){
   const alias=/^reader\/[^/]+\/artifacts\//.test(key)?await this.database.prepare(familyMediaQuery).bind(key).first<{target:string}>():null;
-  return super.get(alias?.target??key);
+  return alias?.target??key;
  }
+ override async localFile(key:string){return super.localFile(await this.targetKey(key));}
+ override async get(key:string){return super.get(await this.targetKey(key));}
 }

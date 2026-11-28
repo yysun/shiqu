@@ -893,3 +893,8 @@ pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.j
 阅读时，点页面顶部的星标即可把当前画幅设为本书参考图。每本书保留一幅，给另一幅加星会替换已有参考图。金色星标表示当前画幅已被选中，再点一次即可取消。书签用于收藏整篇故事。星标只在有图片的画幅上显示。
 
 同书以后发起的生图会优先使用它，包括其他故事的第一幅；无星时沿用本篇后续参考首图的规则。已有图片不会重绘，正在生成的画面继续用原参考。不同画风仍按当前故事所选画风绘制，参考主要提供可见人物的识别依据；选主要人物清楚的画面更合适。删除来源故事会取消其星标；恢复故事不会自动重新设星。
+
+
+## CLI 宿主生成（试验）
+
+暂停故事后，使用 `stories work ID` 获取可提交的正式请求。使用 `stories submit ID --work STEP_ID --hash HASH --model MODEL --request-id UUID --input result.json` 提交文字，绘图用 `--image FILE`。在新会话执行审片，拾趣负责应用审核判定。修订等待时使用 `stories continue ID --paused`。横图发起和单幅替换使用本机 CLI 的 `api POST …/landscape`，增加 `"drawBy":"host"`，随后用相同的工作和提交命令。

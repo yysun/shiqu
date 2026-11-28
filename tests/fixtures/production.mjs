@@ -19,7 +19,7 @@ export async function productionFixture(t,provider='codex',variables={},storage=
  const control={textVia:new Set(),dagCalls:[],calls:[],plans:[],outlines:[],batches:[],reflections:[],reflectionRepairs:[],frameReviews:[],reviews:[],structures:[],repairs:[],recommendations:[],hold:true,autoLength:8,active:0,maxActive:0,beforeText:null};
  async function image(prompt,reference,via){
   const page=Number(prompt.match(/Scene (\d+):/)[1])-1,gate=deferred();
-  const landscape=prompt.includes('3:2 landscape'),bytes=landscape?createCanvas(96,64).toBuffer('image/png').toString('base64'):encoded;
+  const landscape=prompt.includes('3:2 landscape'),bytes=landscape?createCanvas(96,64).toBuffer('image/png').toString('base64'):control.portraitBytes??encoded;
   const call={page,reference,prompt,via,landscape,...gate,done:false,bytes};
   control.calls.push(call);control.active++;control.maxActive=Math.max(control.maxActive,control.active);
   try{control.beforeImage?.(call);if(control.hold)await gate.promise;return call.bytes;}finally{call.done=true;control.active--;}
@@ -95,7 +95,7 @@ export async function productionFixture(t,provider='codex',variables={},storage=
   const output=body.generationConfig.responseModalities?{inlineData:{mimeType:'image/png',data:await image(parts.find(p=>p.text).text,parts.find(p=>p.inlineData)?.inlineData.data,'gemini')}}:{text:JSON.stringify(geminiEvidenceAnswer(await planned(parts[0].text,schema),JSON.parse(parts[0].text),schema))};
   return Response.json({candidates:[{finishReason:'STOP',content:{parts:[output]}}],responseId:'controlled',usageMetadata:{calls:1}});
  };
- const runner={async status(){return {configured:true};},async run(job){if(!job.generateImage)control.textVia.add('codex');return {text:job.generateImage?'':JSON.stringify(await planned(job.prompt,job.schema)),image:job.generateImage?await image(job.prompt,job.image&&Buffer.from(job.image.bytes).toString('base64'),'codex'):null,model:'controlled',requestId:'controlled',usage:{calls:1}};}};
+ const runner={async status(){return {configured:true};},async run(job){if(!job.generateImage){control.textVia.add('codex');control.onTextJob?.(job);}return {text:job.generateImage?'':JSON.stringify(await planned(job.prompt,job.schema)),image:job.generateImage?await image(job.prompt,job.image&&Buffer.from(job.image.bytes).toString('base64'),'codex'):null,model:'controlled',requestId:'controlled',usage:{calls:1}};}};
  let app,serving=false;
  const media=new FileMedia(path.join(dataDirectory,'media')),getFile=media.get.bind(media);
  media.get=key=>serving?app.services.media.get(key):getFile(key);
@@ -132,5 +132,5 @@ export async function productionFixture(t,provider='codex',variables={},storage=
  // Model an explicit extraction-button click; requesting viewing demand never starts an idle intake.
  const startDiscovery=async(id,title)=>{const saved=await read(id);return json(`sessions/${id}/setup`,'POST',{requestId:crypto.randomUUID(),generation:saved.intake.generation,action:'search',title:title??(saved.selection.discovery?.mode==='title'?saved.selection.discovery.title:'')});};
  const leave=(id,viewerId)=>json(`sessions/${id}/production`,'DELETE',{viewerId});
- return {root,dataDirectory,options,control,media,generation,request,json,create,demand,startDiscovery,read,leave,stop,coordinators,get app(){return app;},async restart(){await stop();app=createApplication(options);serving=true;}};
+ return {root,dataDirectory,options,control,media,generation,planned,request,json,create,demand,startDiscovery,read,leave,stop,coordinators,get app(){return app;},async restart(){await stop();app=createApplication(options);serving=true;}};
 }

@@ -207,7 +207,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
     const next:LandscapeStatus=await request(path);
     if(!live)return;
     setStatus(next);setReadError('');
-    if(next.state==='running'||next.earlier?.some(item=>item.state==='running'))timer=setTimeout(()=>void poll(),2000);
+    if(next.state==='running'||next.hostWaitingPage||next.earlier?.some(item=>item.state==='running'))timer=setTimeout(()=>void poll(),2000);
    }catch(error){
     if(live)setReadError(error instanceof Error?error.message:'暂时无法读取横版进度。');
    }
@@ -270,7 +270,8 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  const nextSetReferenceError=status?.state==='completed'&&status.referenceError;
  const stepReferenceError=nextSetReferenceError||(!currentInList&&status?.referenceError);
  const manual=status?.state==='running'&&status.control&&status.control!=='active';
- const partial=status?.state==='partial';
+ const hostWaiting=status?.hostWaitingPage;
+ const partial=status?.state==='partial'&&!hostWaiting;
  const serviceBlocked=status&&!completed&&status.service&&status.service!=='available'?status.service:null;
  const canSubmit=status?.available&&!!(status.startToken||status.retryToken);
  const showExportMissing=exportMissing&&(!status||status.state==='idle'||status.matchesSavedPages===false);
@@ -279,7 +280,8 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  // 可以启动或重试却没有令牌（旧版本、服务停止等）时说明原因，不只隐藏操作。
  const withheld=!!status?.available&&!completed&&!canSubmit&&(status.state==='idle'||status.state==='partial'&&status.failed.length>0);
  const completedDetail=exportMissing?(status?.matchesSavedPages===false?'这套横图已完成，对应先前保存的分镜。':'横图已齐全，可以导出打印 PDF。'):'';
- const detail=serviceBlocked&&status?.retryToken?'可先核对已保存的横图。重新绘制需要可用的绘图服务。':serviceBlocked?printServiceMessages[serviceBlocked]:withheld&&!manual?'当前没有可执行的横图操作。':manual?'横版制作等待恢复，已保存的画幅会保留。':completed?completedDetail:
+ const hostWaitingText=(page:number)=>`宿主套图未完成，等待宿主提交第 ${page} 幅。`;
+ const detail=hostWaiting?(currentInList?'':hostWaitingText(hostWaiting)):serviceBlocked&&status?.retryToken?'可先核对已保存的横图。重新绘制需要可用的绘图服务。':serviceBlocked?printServiceMessages[serviceBlocked]:withheld&&!manual?'当前没有可执行的横图操作。':manual?'横版制作等待恢复，已保存的画幅会保留。':completed?completedDetail:
   status?.state==='running'? `正在生成，已保存 ${status.ready} / ${status.total} 幅。`:
   status?.readUnavailable?`已核对 ${status.ready} / ${status.total} 幅。`:
   partial?`${status.matchesSavedPages===false?'先前分镜已保存':'已保存'} ${status.ready} / ${status.total} 幅${status.failed.length?'，待重试第 '+status.failed.join('、')+' 幅':''}。`:
@@ -287,10 +289,10 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
  const setupError=setup&&(readError||(!actionError?.printId&&actionError?.message));
  const error=readError||(!setupError&&!hasSet(actionError?.printId)&&actionError?.message)||(!currentInList&&status?.error);
  const running=status?.state==='running'&&!serviceBlocked&&!manual;
- const state:ProductionStageState=readError?'failed':serviceBlocked||manual?'paused':running?'current':completed?'done':partial||actionError?'failed':status&&!status.available?'unavailable':'pending';
+ const state:ProductionStageState=readError?'failed':serviceBlocked||manual||hostWaiting?'paused':running?'current':completed?'done':partial||actionError?'failed':status&&!status.available?'unavailable':'pending';
  const runningInList=state==='current'&&!exportMissing&&sets.some(set=>set.id===status?.printId&&set.state==='running');
  const pendingLabel=!status||readingSets?'读取中':sets.length||setsError?'':'未生成';
- const stateLabel={paused:serviceBlocked?'等待服务':'等待恢复',failed:readError||status?.readUnavailable?'读取失败':partial?'待重试':'提交失败',current:'',done:'已完成',unavailable:'暂不可用',pending:pendingLabel}[state];
+ const stateLabel={paused:hostWaiting?'等待宿主':serviceBlocked?'等待服务':'等待恢复',failed:readError||status?.readUnavailable?'读取失败':partial?'待重试':'提交失败',current:'',done:'已完成',unavailable:'暂不可用',pending:pendingLabel}[state];
  const start=status&&startAction(storyId,status);
  return <ProductionTimelineRow step={{id:'landscape',label:'横版插图',state,detail:startInHeading||runningInList?'':detail}}
   name={showExportMissing?`缺 ${exportMissing.missingPages.length} 幅横图`:undefined}
@@ -315,7 +317,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
     const discardLabel=set.state==='completed'?'删除套图':'删除未完成套图';
     return <li key={set.id}>
      <div className="landscape-set-heading">
-      <p className="landscape-set-title"><span><strong>{style}</strong>{setNumber&&` ${setNumber}`}</span><span role={set.state==='running'?'status':undefined}>{setStates[set.state]}{' '}
+      <p className="landscape-set-title"><span><strong>{style}</strong>{setNumber&&` ${setNumber}`}</span><span role={set.state==='running'?'status':undefined}>{set.hostWaitingPage?'待提交':setStates[set.state]}{' '}
        <StoryFlowAction tone={tone} aria-label={`查看${label}横图，${frameCount(set)}`} onClick={()=>setPreview(set.id)}>{frameCount(set)}</StoryFlowAction>
       </span></p>
       {!confirming&&<div className="production-stage-actions">
@@ -325,6 +327,7 @@ export default function StoryLandscapeStep({storyId,savedPages,onActivityChange,
         onClick={()=>setConfirmDiscard(set.id)}>{discardLabel}</StoryFlowAction>}
       </div>}
      </div>
+     {set.hostWaitingPage&&<p role="status">{hostWaitingText(set.hostWaitingPage)}</p>}
      {set.awaitingSettle&&<p>正在收尾</p>}
      {!current&&work?.service&&work.service!=='available'&&<p>{printServiceMessages[work.service]}</p>}
      {work?.state!=='completed'&&work?.referenceError&&<p className="yu-batch-error" role="alert">{work.referenceError}</p>}

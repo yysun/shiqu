@@ -33,6 +33,8 @@ import type {CliStoryScope} from '../lib/reader-production.ts';
 import {LocalBooks} from './local-books.ts';
 import {applicationStorySearch,installStoryIndex} from './local-story-search.ts';
 import {revisionCoverMaxBytes} from './reader-revisions.ts';
+import {hostImageLimit,type HostPrompt} from './host-work.ts';
+import {FileMedia} from './media.ts';
 import {preparationRefreshFault} from '../lib/production-lifecycle.ts';
 
 const commandNames=new Set(['skill','help','init','status','catalog','books','themes','styles','stories','run','preview','export','backup','restore','verify-backup','diagnostics','config','api']);
@@ -58,7 +60,9 @@ const commands=[
  ['stories copy','Copy saved text and review from another library without inference. --draft explicitly preserves unreviewed text as a paused copy without images; default requires passed review.','stories copy ID --from-data-dir SOURCE --request-id UUID'],
  ['stories copy-images','Attach source images to an existing paused text copy without inference or prompts. Safe to repeat; retains text and review.','stories copy-images TARGET_ID --from-data-dir SOURCE --input source.json'],
  ['stories edit','Save a revision using the current token. Supply a revised plan plus changes.removedFrames to shorten a storyboard. changes.storySummary sets the displayed synopsis. Use changes.structureEdits with 1-based inclusive ranges and replacement scenes to merge or split frames; preview shows which redraw notes will be discarded. On a paused audit, changes.reviewNotes guides another review. changes.redrawPages uses 1-based pages and accepts optional changes.redrawNotes. If the revision needs more work, it is saved waiting (已保存，等待继续). Continue it to fill missing or invalid results. Earlier versions retain their own faults. --cover FILE saves that image byte for byte as the first frame of a style-only change on a completed, review-passed story. Use changes.redrawPages:[1] to replace only the first image, or list all frames to redraw the rest using the supplied image. After saving, continue and run if work is pending.','stories edit ID --input revision.json --request-id UUID'],
- ['stories continue','Authorize a saved revision that is waiting (已保存，等待继续). This clears the wait and the pause. Run the new version to perform inference. A run attempted while waiting returns continue_required.','stories continue NEW_ID --request-id UUID'],
+ ['stories work','Experimental: advance no-inference steps and list prompts and reference files for a paused or stopped story.','stories work ID'],
+ ['stories submit','Experimental: submit a result for the exact saved prompt; accepts JSON or an image.','stories submit ID --work ID --hash HASH --model MODEL --request-id UUID --input result.json'],
+ ['stories continue','Authorize a saved revision that is waiting (已保存，等待继续). This clears the wait and the pause. Add --paused to keep a host revision paused. Run the new version to perform queue inference. A run attempted while waiting returns continue_required.','stories continue NEW_ID --request-id UUID'],
  ['stories pause|resume|stop|retry|override','Control production, recover a fault, or draw anyway with stories override. Use reviewOverride.faultId and supply ending when reviewOverride.needsEnding is true.','stories retry ID --input recovery.json --request-id UUID'],
  ['stories reprepare','Queue refreshed recommendations for the current confirmed story, preserving accepted settings and saved images. Inference requires run.','stories reprepare ID --request-id UUID'],
  ['stories rename|delete|restore|favorite|reference','Shared library actions; reference input is {page,starred,token?}.','stories rename ID --title 新标题'],
@@ -79,6 +83,7 @@ export class CliCommandError extends Error{
 function need(ok:unknown,code:string,message:string):asserts ok{if(!ok)throw new CliCommandError(code,message);}
 const uuid=(s:string)=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const inputs={
+ hostLandscape:{command:'api POST reader/sessions/ID/landscape --input refresh.json',input:{startToken:'from api GET reader/sessions/ID/landscape',drawBy:'host',refresh:{setId:'from api GET reader/sessions/ID/landscape/sets',page:5}},next:'Use stories work to read the prompt and stories submit --image to submit the replacement.'},
  themeSearch:{bookId:'liaozhai',theme:'复仇始末',discovery:{mode:'auto',themeInput:'preset',vectorFirst:true}},
  copy:{copyImages:false,draft:false,artStyle:'clay',note:'CLI never prompts. Default requires passed review. --draft or draft:true preserves unreviewed text and audit checkpoints as a paused independent copy, without images. Use stories copy-images only for reviewed copies in the same style.'},
  copyImages:{sourceId:'source story UUID',note:'stories copy-images TARGET_ID --from-data-dir SOURCE_LIBRARY --input source.json; TARGET_ID is the existing text copy, not a new creation request.'},
@@ -104,8 +109,8 @@ const inputs={
 type Application=ReturnType<typeof createApplication>;
 type Context={host?:{directory:string;application?:Application;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
 function parse(args:string[]){return parseArgs({args,allowPositionals:true,strict:true,options:Object.fromEntries([
- ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id'].map(k=>[k,{type:'string'}]),
- ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes'].map(k=>[k,{type:'boolean'}]),
+ ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
+ ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes','paused'].map(k=>[k,{type:'boolean'}]),
  ]) as Record<string,{type:'string'|'boolean'}>});}
 async function readInput(filename?:string,cwd=process.cwd()){
  if(!filename)return {};
@@ -115,8 +120,8 @@ async function readInput(filename?:string,cwd=process.cwd()){
 }
 const apiAllow=(method:string,route:string)=>{
  const base=route.split('?')[0];
- if(method==='GET')return /^(?:sessions(?:\/[a-f0-9-]{36}(?:\/(?:current|revisions|prompts|review-history|source))?)?|deletions|publication-defaults|books\/imported(?:\/my-[a-f0-9]{16}(?:\/(?:structure|cards(?:\/estimate)?))?)?|books\/[^/]+\/contents)$/.test(base);
- if(method==='POST')return /^(?:sessions|publication-defaults|books\/imports|books\/imported\/my-[a-f0-9]{16}\/(?:confirm|cards\/cancel|replace)|books\/my-[a-f0-9]{16}\/embedding-index|sessions\/[a-f0-9-]{36}\/(?:setup|revisions(?:\/preview)?|title|publication|production-control|recover|review-override|reselection|progress)|sessions\/[a-f0-9-]{36}\/reselection\/[a-f0-9-]{36}|library\/[^/]+\/(?:restore|favorite|reference))$/.test(base);
+ if(method==='GET')return /^(?:sessions(?:\/[a-f0-9-]{36}(?:\/(?:current|revisions|prompts|review-history|source|host-work|landscape(?:\/sets)?))?)?|deletions|publication-defaults|books\/imported(?:\/my-[a-f0-9]{16}(?:\/(?:structure|cards(?:\/estimate)?))?)?|books\/[^/]+\/contents)$/.test(base);
+ if(method==='POST')return /^(?:sessions|publication-defaults|books\/imports|books\/imported\/my-[a-f0-9]{16}\/(?:confirm|cards\/cancel|replace)|books\/my-[a-f0-9]{16}\/embedding-index|sessions\/[a-f0-9-]{36}\/(?:setup|revisions(?:\/preview)?|title|publication|production-control|recover|review-override|reselection|progress|landscape|host-work(?:\/refresh)?)|sessions\/[a-f0-9-]{36}\/reselection\/[a-f0-9-]{36}|library\/[^/]+\/(?:restore|favorite|reference))$/.test(base);
  if(method==='PUT')return /^books\/imported\/my-[a-f0-9]{16}\/structure$/.test(base);
  return method==='DELETE'&&/^(?:library\/[^/]+|books\/imports\/my-[a-f0-9]{16}|books\/imported\/my-[a-f0-9]{16}|sessions\/[a-f0-9-]{36}\/reselection\/[a-f0-9-]{36})$/.test(base);
 };
@@ -170,6 +175,7 @@ export function canDispatchCliCommand(args:string[],input:unknown){
 export async function executeHeadless(root:string,args:string[],context:Context={}){
  const {values:v,positionals:p}=parse(args);const command=p[0]||'help',action=p[1],id=p[2],value=(name:string)=>typeof v[name]==='string'?v[name] as string:undefined;
  need(commandNames.has(command),'UNKNOWN_COMMAND','Use help --json for available commands.');
+ need(!v.paused||command==='stories'&&action==='continue','INVALID_INPUT','--paused applies only to stories continue.');
  const appVersion=JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version||'unknown';
  if(command==='help'||v.help)return {schemaVersion:1,appVersion,default:'No subcommand starts the existing browser service.',commands,inputs,options:{'--data-dir':'Private library, otherwise saved desktop/CLI location.','--input':'JSON file or - for stdin; books reimport accepts reviewed {chapters:[...]} structure.','--query':'Query for books contents.','--limit':'Maximum results for books search (1–42, default 10).','--output':'New output path; never overwrites.','--request-id':'Stable UUID for mutation replay; retain original generation/token/faultId and input.','--generation':'Required intake generation from stories get ID for setup/search/choose/confirm.','--until':'candidates|prepared|reviewed|completed (default completed).','--timeout':'Explicit run timeout in seconds, default 900, max 86400.','--allow-unsigned':'Explicitly permit an unsigned export.','--draft':'Copy an unreviewed saved storyboard as a paused independent text draft; no images.','--draft-id':'Identify a books reimport draft after structure review.','--accept-rights':'Confirm you have the right to store and use imported source material.','--retry-failed':'Retry failed imported-book card chapters.','--estimate':'Estimate imported-book story-card work.','--yes':'Confirm irreversible imported-book deletion.','--encoding':'Explicit text encoding for imported TXT files or HTML pages.','--brief':'Show book, indexed story title and source location for books search.','--json':'Return one JSON receipt on stdout (default).'},selectionExample:{bookId:'zhuangzi',theme:'原典故事',artStyle:'ink-pencil',narrativeDetail:'balanced'},editExample:{token:'from stories revisions ID',changes:{productionPrompt:'保留关键人物回应'}},runResults:['completed','candidates','prepared','choice','already_prepared','already_selected','reviewed','continue_required','paused','blocked','superseded'],execution:'Only explicit run and books cards/index perform configured generation or embedding work. All other commands save or inspect local state.'};
  if(command==='books'&&action==='index-install')throw new CliCommandError('LEGACY_VECTOR_PACK_DISABLED','Official vector packs are no longer supported. Use My → Embedding model to build a local story-card index.');
@@ -476,7 +482,27 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   if(action==='rename')return await api(app,'POST',route+'/title',{title:value('title')||data.title});
   if(action==='delete')return await api(app,'DELETE',`library/${id}`);
   if(['restore','favorite','reference'].includes(action))return await api(app,'POST',`library/${id}/${action}`,data);
-  if(['pause','resume','stop','continue','reprepare'].includes(action))return {requestId,session:await api(app,'POST',route+'/production-control',{requestId,action})};
+  if(action==='work'){
+   const result=await api(app,'POST',route+'/host-work/refresh',{requestId}) as {steps:HostPrompt[];reason?:string};
+   const media=app.services.media;
+   return {...result,steps:await Promise.all(result.steps.map(async step=>({...step,referenceFiles:media instanceof FileMedia?
+    await Promise.all(step.references.map(key=>media.localFile(key))):[]})))};
+  }
+  if(action==='submit'){
+   const work=value('work'),hash=value('hash'),model=value('model'),image=value('image');
+   need(work&&hash&&model&&supplied,'HOST_SUBMIT_REQUIRED','Use --work ID --hash HASH --model MODEL --request-id UUID.');
+   const fromJSON=value('input')!==undefined||context.input!==undefined;
+   need(!!image!==fromJSON,'HOST_RESULT_REQUIRED','Supply either --input result.json or --image FILE.');
+   const metadata={requestId,work,hash,model};
+   if(!image)return await api(app,'POST',route+'/host-work',{...metadata,result:input});
+   const filename=resolve(image);
+   need((await stat(filename)).size<=hostImageLimit,'INPUT_TOO_LARGE','Host images cannot exceed 12 MiB.');
+   const form=new FormData();
+   for(const [name,value] of Object.entries(metadata))form.set(name,value);
+   form.set('image',new Blob([await readFile(filename)]),path.basename(filename));
+   return await api(app,'POST',route+'/host-work',form);
+  }
+  if(['pause','resume','stop','continue','reprepare'].includes(action))return {requestId,session:await api(app,'POST',route+'/production-control',{requestId,action,...(v.paused?{paused:true}:{})})};
   if(['retry','override'].includes(action)){
    const faultId=data.faultId;
    need(faultId,'FAULT_ID_REQUIRED','Choose a current faultId from stories get.');return {requestId,session:await api(app,'POST',route+(action==='retry'?'/recover':'/review-override'),{requestId,faultId,...(action==='override'&&data.ending!==undefined?{ending:data.ending}:{})})};

@@ -1,3 +1,4 @@
+import {hostImageLimit,hostSubmissionFingerprint,type HostReceipt,type HostSubmission} from '../server/host-work.ts';
 import {decodeDocument} from './production-dag/document.ts';
 import {landscapeExportSource,selectedLandscapeExportSource} from '../server/landscape-print.ts';
 import {landscapeIncompleteMessage} from './reader-pdf.ts';
@@ -54,6 +55,7 @@ export function shelfView(session:SessionView):SessionView{
 }
 async function body(req:Request,maxLength=4096){const s=await req.text();if(s.length>maxLength)throw new ReaderError(413,'请求太长了');try{return JSON.parse(s);}catch{throw new ReaderError(400,'请求格式不正确');}}
 export function createReaderApi(services:Services){
+const hostWrites=new Map<string,{hash:string;result:Promise<HostReceipt>}>();
 const cardCache=new StoryDiscoveryCache(services.media),cardJobs=services.localBooks?new ImportedBookCards(services.localBooks,services.generation,cardCache):null;
 return async function readerApi(req:Request,path:string[],cli=false):Promise<Response>{
  const commandOnly=services.commandOnly||cli;
@@ -437,6 +439,39 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     const row=await saveStory(id,action.requestId,()=>changeIntake(repo,id,uid,action,services.localBooks),{authorize:['search','more','choose','recommend','confirm'].includes(action.action)});
     return json(await sessionView(row));
    }
+   if(path[2]==='host-work'&&commandOnly){
+    const {production,localBooks}=services;
+    if(!production?.hostWork||!production.submitHost||!localBooks)throw new ReaderError(503,'宿主制作入口暂不可用。');
+    if(path.length===3&&req.method==='GET')return json(await production.hostWork(uid,id,localBooks));
+    if(path.length===4&&path[3]==='refresh'&&req.method==='POST'){
+     const {requestId}=z.object({requestId:uuid}).strict().parse(await body(req));
+     return json(await saveStory(id,requestId,()=>production.hostWork!(uid,id,localBooks,true)));
+    }
+    if(path.length===3&&req.method==='POST'){
+     const digest=z.string().regex(/^[a-f0-9]{64}$/);
+     const metadata=z.object({requestId:uuid,work:z.string().regex(/^(?:landscape:)?[a-f0-9]{64}$/),hash:digest,model:z.string().trim().min(1).max(160),usage:z.unknown().optional()});
+     let submission:HostSubmission;
+     if(req.headers.get('content-type')?.startsWith('multipart/form-data')){
+      if(Number(req.headers.get('content-length'))>hostImageLimit+32768)throw new ReaderError(413,'图片最多 12 MB。');
+      const form=await req.formData().catch(()=>{throw new ReaderError(400,'图片提交格式不正确。');});
+      const image=form.get('image');
+      if(!(image instanceof File)||image.size>hostImageLimit)throw new ReaderError(400,'请选择最多 12 MB 的图片。');
+      submission={...metadata.strict().parse(Object.fromEntries([...form].filter(([name])=>name!=='image'))),image:new Uint8Array(await image.arrayBuffer())};
+     }else{
+      const {result,...command}=metadata.extend({result:z.unknown().refine(value=>value!==undefined,'请提交 JSON 结果。')}).strict().parse(await body(req,1048576));
+      submission={...command,result};
+     }
+     // 同一请求在首次保存范围内重放，不与自己的 CLI 保持争用。
+     const key=submission.requestId,hash=id+':'+hostSubmissionFingerprint(submission),pending=hostWrites.get(key);
+     if(pending){
+      if(pending.hash!==hash)throw new ReaderError(409,'这个操作编号已用于其他内容。');
+      return json(await pending.result);
+     }
+     const result=saveStory(id,key,()=>production.submitHost!(uid,id,submission,localBooks));
+     hostWrites.set(key,{hash,result});
+     try{return json(await result);}finally{hostWrites.delete(key);}
+    }
+   }
    if(path[2]==='landscape'&&path[3]==='sets'&&path.length===4&&req.method==='GET'){
     if(!services.production)throw new ReaderError(503,'制作队列暂不可用');
     const sets=await services.production.landscapePrintSets(uid,id);
@@ -446,13 +481,14 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
    if(path[2]==='landscape'&&path.length===3&&['GET','POST'].includes(req.method)){
     const production=services.production;
     if(!production)throw new ReaderError(503,'制作队列暂不可用');
-    if(req.method==='GET')return json(await production.landscapeStatus(uid,id));
-    if(commandOnly)throw new ReaderError(409,'请在拾趣阅读器中启动横版绘图。');
+    if(req.method==='GET')return json(await production.landscapeStatus(uid,id,commandOnly));
     const token=z.string().regex(/^[a-f0-9]{64}$/);
-    const command=z.union([z.object({startToken:token,artStyle:z.enum(artStyleIds).optional()}).strict(),
-     z.object({startToken:token,refresh:z.object({setId:uuid,page:z.number().int().min(1).max(readerMaxFrames)}).strict()}).strict(),z.object({retryToken:token}).strict(),
+    const drawBy=z.literal('host').optional();
+    const command=z.union([z.object({startToken:token,artStyle:z.enum(artStyleIds).optional(),drawBy}).strict(),
+     z.object({startToken:token,refresh:z.object({setId:uuid,page:z.number().int().min(1).max(readerMaxFrames)}).strict(),drawBy}).strict(),z.object({retryToken:token}).strict(),
      z.object({modelToken:token}).strict(),z.object({control:z.enum(['pause','resume']),printId:uuid.optional()}).strict(),
      z.object({discardPrintId:uuid}).strict()]).parse(await body(req));
+    if(commandOnly!==('drawBy'in command&&command.drawBy==='host'))throw new ReaderError(409,commandOnly?'请在拾趣阅读器中启动横版绘图，或使用宿主绘图选项。':'请用本机 CLI 发起宿主横图。');
     return json(await production.startLandscape(uid,id,command),202);
    }
    if(path[2]==='storyboard-summary'&&path.length===3&&req.method==='POST'){
@@ -519,8 +555,9 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
    }
    if(path[2]==='production-control'&&path.length===3&&req.method==='POST'){
     if(!services.production)throw new ReaderError(503,'制作队列暂不可用');
-    const b=z.object({requestId:uuid,action:z.enum(['pause','stop','resume','continue','apply-model','reprepare'])}).strict().parse(await body(req));
-    const control=(accepted?:()=>void)=>services.production!.control(uid,id,b.action,b.requestId,!commandOnly,accepted);
+    const b=z.object({requestId:uuid,action:z.enum(['pause','stop','resume','continue','apply-model','reprepare']),paused:z.literal(true).optional()}).strict().parse(await body(req));
+    if(b.paused&&(!commandOnly||b.action!=='continue'))throw new ReaderError(400,'保持暂停仅适用于宿主继续制作。');
+    const control=(accepted?:()=>void)=>services.production!.control(uid,id,b.action,b.requestId,!commandOnly,accepted,b.paused);
     if(b.action==='pause'||b.action==='stop')return json(await control());
     return json(await saveStory(id,b.requestId,control,{authorize:b.action!=='apply-model'}));
    }

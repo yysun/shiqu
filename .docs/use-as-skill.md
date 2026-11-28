@@ -399,3 +399,16 @@ $shiqu 使用文稿目录下的“拾趣书库”，沿用已经保存的生成�
 完成后署名“我的名字”，输出离线预览、PDF 和公开作品 ZIP 到文稿目录下的“拾趣输出”。
 公开包保留来源与 AI 披露，不包含内部提示词；遇到缺图、失败或冲突先报告，不自动绕过。
 ```
+
+
+## 用宿主完成已暂停的故事
+
+以下命令使用源码入口。已从离线书库选好原文，并已保存为故事。
+
+```bash
+pnpm cli stories pause STORY_ID
+pnpm cli stories work STORY_ID
+pnpm cli stories submit STORY_ID --work STEP_ID --hash HASH --model CODEX --request-id UUID --input result.json
+```
+
+宿主按步骤的内置提示词和 schema 生成，并在新会话执行审片。图像步骤传 `--image FILE`。每次提交后重新列出步骤，沿用当前的参考图和哈希。需要继续已保存的修订时，先执行 `stories continue REVISION_ID --paused`。

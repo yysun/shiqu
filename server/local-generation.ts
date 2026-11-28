@@ -2,6 +2,7 @@
 // Verify and persist originals before any paid storyboard request; never fall back remotely.
 // Keep the provider's execution deadlines visible to the production countdown.
 import type {ReaderProvider} from '../lib/reader-provider.ts';
+import type {StoryGenerator} from '../lib/reader-engine.ts';
 import type {MediaStore} from '../lib/services.ts';
 import {discoveryThemeQuery} from '../lib/reader-discovery-themes.ts';
 import type {Selection} from '../lib/reader-model.ts';
@@ -19,10 +20,6 @@ import {localSourceKey,localSourceSchema,sourceRanges} from '../lib/reader-local
 import {artRecommendationSchema,selectedArtRecommendationPrompt} from '../lib/reader-art-recommendation.ts';
 
 export function withLocalBooks(provider:ReaderProvider,books:LocalBooks,media:MediaStore,cache=new StoryDiscoveryCache(media),storySearch?:LocalStorySearch):ReaderProvider{
- async function persist(source:NonNullable<Awaited<ReturnType<LocalBooks['selected']>>>,id:string){
-  await media.put(`reader/${id}/source.json`,new TextEncoder().encode(JSON.stringify(source)),{contentType:'application/json'});
-  return source;
- }
  async function recommendArt(selection:Selection,savedOriginal?:OriginalSource){
   const original=savedOriginal||await books.selected(selection);
   if(!original?.localSource||!selection.storyTitle)throw new ReaderError(400,'请先选择已核对出处的故事。');
@@ -60,45 +57,53 @@ export function withLocalBooks(provider:ReaderProvider,books:LocalBooks,media:Me
   recommendArt,
   generator(){
    const generator=provider.generator();
-   function verifyOriginal(selection:Selection,original:OriginalSource|undefined){
-    if(!original?.localSource||!selection.source||localSourceKey(original.localSource)!==localSourceKey(selection.source))throw new ReaderError(400,'原文尚未在本地核对，请重新选择故事。');
-    if(hasStoredSourceAnomaly(original)||hasSourceAnomaly(original.title))throw new ReaderError(400,'已存原文含未识别字形或缺文标记，请重新选择完整、可读的故事出处。原文记录已保留。');
-    if(original.chapterContext){
-     const {title,text,source}=original.chapterContext,parsed=localSourceSchema.safeParse(source);
-     const anchors=sourceRanges(original.localSource),sections=new Set(anchors.map(range=>range.sectionId));
-     if(typeof title!=='string'||!title||hasSourceAnomaly(title)||typeof text!=='string'||!text.isWellFormed()||!parsed.success||parsed.data.edition!==original.localSource.edition)throw new ReaderError(400,'已存章节上下文无法核对，请重新选择故事。原文记录已保留。');
-     const ranges=sourceRanges(parsed.data);
-     if(ranges.length!==sections.size||new Set(ranges.map(range=>range.sectionId)).size!==sections.size||ranges.some(range=>!sections.has(range.sectionId))||[...ranges,...anchors].some(range=>![range.firstUnit,range.lastUnit].every(id=>text.includes(`[${id}]\n`))))throw new ReaderError(400,'已存章节上下文与故事定位不一致，请重新选择故事。原文记录已保留。');
-    }
+   return withLocalOriginal({...generator,...(provider.recommendArt?{recommendArt}:{})},books,media);
+  },
+ };
+}
+
+/** 核对本地出处并保存原文，供队列与宿主共用。 */
+export function withLocalOriginal(generator:StoryGenerator,books:LocalBooks,media:MediaStore):StoryGenerator{
+ async function persist(source:NonNullable<Awaited<ReturnType<LocalBooks['selected']>>>,id:string){
+  await media.put(`reader/${id}/source.json`,new TextEncoder().encode(JSON.stringify(source)),{contentType:'application/json'});
+  return source;
+ }
+ function verifyOriginal(selection:Selection,original:OriginalSource|undefined){
+  if(!original?.localSource||!selection.source||localSourceKey(original.localSource)!==localSourceKey(selection.source))throw new ReaderError(400,'原文尚未在本地核对，请重新选择故事。');
+  if(hasStoredSourceAnomaly(original)||hasSourceAnomaly(original.title))throw new ReaderError(400,'已存原文含未识别字形或缺文标记，请重新选择完整、可读的故事出处。原文记录已保留。');
+  if(original.chapterContext){
+   const {title,text,source}=original.chapterContext,parsed=localSourceSchema.safeParse(source);
+   const anchors=sourceRanges(original.localSource),sections=new Set(anchors.map(range=>range.sectionId));
+   if(typeof title!=='string'||!title||hasSourceAnomaly(title)||typeof text!=='string'||!text.isWellFormed()||!parsed.success||parsed.data.edition!==original.localSource.edition)throw new ReaderError(400,'已存章节上下文无法核对，请重新选择故事。原文记录已保留。');
+   const ranges=sourceRanges(parsed.data);
+   if(ranges.length!==sections.size||new Set(ranges.map(range=>range.sectionId)).size!==sections.size||ranges.some(range=>!sections.has(range.sectionId))||[...ranges,...anchors].some(range=>![range.firstUnit,range.lastUnit].every(id=>text.includes(`[${id}]\n`))))throw new ReaderError(400,'已存章节上下文与故事定位不一致，请重新选择故事。原文记录已保留。');
+  }
+ }
+ return {...generator,
+  /** 制作 DAG 的文字调用前核对保存的原文仍属于所选本地出处。 */
+  verifyOriginal(selection,original){if(localBookId(selection))verifyOriginal(selection,original);},
+  async prepareOriginal(selection,id){
+   if(!localBookId(selection)){
+    if(selection.source)throw new ReaderError(400,'出处与所选书籍不一致，请重新选择故事。');
+    return generator.prepareOriginal?.(selection,id)||null;
    }
-   return {...generator,
-    ...(provider.recommendArt?{recommendArt}:{}),
-    /** 制作 DAG 的文字调用前核对保存的原文仍属于所选本地出处。 */
-    verifyOriginal(selection,original){if(localBookId(selection))verifyOriginal(selection,original);},
-    async prepareOriginal(selection,id){
-     if(!localBookId(selection)){
-      if(selection.source)throw new ReaderError(400,'出处与所选书籍不一致，请重新选择故事。');
-      return generator.prepareOriginal?.(selection,id)||null;
-     }
-     if(!selection.source&&selection.discovery?.mode==='auto'&&selection.discovery.combine&&selection.discoverySources){
-      const book=await books.book(selection);
-      if(!book)throw new ReaderError(400,'所选书籍不可用。');
-      const scope=await selectedChapterScope(books,book,selection.discoverySources,true);
-      return persist(combinedOriginal(books,book,scope),id);
-     }
-     const original=await books.storyOriginal(selection);return persist(original!,id);
-    },
-    async recommend(selection,id,original,prepareRequirements=false){
-     if(localBookId(selection))verifyOriginal(selection,original);
-     if(!generator.recommend)throw new ReaderError(503,'生成服务暂不支持画幅建议，请更新服务后重试。');
-     return generator.recommend(selection,id,original,prepareRequirements);
-    },
-    async original(selection,plan,id){
-     if(!localBookId(selection))return generator.original(selection,plan,id);
-     const original=await books.legacy(selection,plan);await persist(original!,id);
-     return {source:original,message:'',searchUrl:''};
-    },
-   };
+   if(!selection.source&&selection.discovery?.mode==='auto'&&selection.discovery.combine&&selection.discoverySources){
+    const book=await books.book(selection);
+    if(!book)throw new ReaderError(400,'所选书籍不可用。');
+    const scope=await selectedChapterScope(books,book,selection.discoverySources,true);
+    return persist(combinedOriginal(books,book,scope),id);
+   }
+   const original=await books.storyOriginal(selection);return persist(original!,id);
+  },
+  async recommend(selection,id,original,prepareRequirements=false){
+   if(localBookId(selection))verifyOriginal(selection,original);
+   if(!generator.recommend)throw new ReaderError(503,'生成服务暂不支持画幅建议，请更新服务后重试。');
+   return generator.recommend(selection,id,original,prepareRequirements);
+  },
+  async original(selection,plan,id){
+   if(!localBookId(selection))return generator.original(selection,plan,id);
+   const original=await books.legacy(selection,plan);await persist(original!,id);
+   return {source:original,message:'',searchUrl:''};
   },
  };
 }

@@ -40,7 +40,7 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 
 ## 业务规则
 
-- 原文、候选、摘要、分镜、图片和审核历史以保存结果为依据。自由生成的内容用于分析或建议；正式故事的生成、审核和修订通过同一生产实现执行，不另建一条模型流水线或伪造完成记录。
+- 原文、候选、摘要、分镜、图片和审核历史以保存结果为依据。自由生成的内容用于分析或建议；正式故事的生成、审核和修订通过同一生产实现执行。宿主试验入口也使用同一制作 DAG、解析、版本保存和审片规则。
 - 保存意图不调用模型，只有显式 `run` 推进生产，可能产生费用。用户只要求查看、整理、比较、预览或导出时，不运行生产。用户要求的候选、方案确认和生图前检查点必须保留；已有授权足够时继续，缺少影响结果的选择时再询问。
 - 创建、选题动作、编辑、控制和恢复等支持 requestId 的操作，发出前保存 UUID 与原始输入。重放沿用同一 requestId 及原 generation/token/faultId，不能重新取当前值。跨步骤重新读取状态；新动作使用新 UUID。CONFLICT 时停止该项并重新读取，不通过换 requestId 自动重试原动作来掩盖冲突。
 - search/choose/confirm/setup 携带读取时的 `intake.generation`。保存设置草稿、重新推荐或确认制作时，把同一次读取的 `intake.draftToken` 放入 JSON 的 `draftToken`。字段文字已经为空但读者明确留空时，提交空字符串和顶层 `requirementsEdited:{"acceptancePrompt":true}` 或 `{"productionPrompt":true}`。准备结果只更新未编辑字段。收到冲突时先读取最新草稿，由用户决定采用哪份。重放保留原操作编号、世代和指纹。编辑和重选会创建版本，后续使用操作返回的新 id 或 current 返回的 id；旧版不能继续制作；用旧版 ID 导出会读取书架最新版。
@@ -124,6 +124,15 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 对已完成且审核通过的故事，仅替换首幅时，同一命令传入 `{"token":"当前修订token","changes":{"redrawPages":[1]}}`。如需按新首幅重绘其余画幅，将所有幅号写入 `redrawPages`，新版保存后再继续制作。首幅图片直接采用上传文件。
 
 对已完成且审核通过的故事，使用 `stories edit <当前id> --request-id <UUID> --input <私有JSON文件> --cover <本地图片>`，输入 `{"token":"当前修订token","changes":{"artStyle":"watercolor"}}`。新版立即显示原样保存的首幅图，文件限 PNG、JPEG 或 WebP，最大 12 MiB，宽高各不超过 4096 像素。沿用原文、分镜内容和审核记录，绘图前由文字模型把旧画风的表现手法改写为新版提示词。用户授权后，对返回的新 id 执行 `stories continue`，再 `run <新id> --until completed`。指定首幅时，只用它作参考绘制其余画幅。已指定首幅且等待继续时，再次修订沿用同一画风会保留首幅。更换画风（含自定义画风说明）且未重新指定首幅时，先按新画风绘制首幅，再以它为参考画其余画幅。完成后检查首幅和全部生成图。
+
+
+## 宿主生成（试验）
+
+1. 用户授权宿主处理本阶段后，用已有选题入口保存可离线核对的原文，暂停故事。已保存等待继续的修订用 `stories continue <新id> --paused`，在同一操作中授权新版并保持暂停。CLI 保持单独使用时不满足宿主入口的条件。
+2. `stories work ID` 先保存无需模型的步骤并采用已有结果，再返回可提交的步骤。每项包含 `id`、`hash`、`call`、内置 `instructions`、`input`、文字输出 `schema` 或绘图 `referenceFiles`。查询 `api GET reader/sessions/ID/host-work` 只读。
+3. 保留内置提示词及 JSON 结构。在没有起草上下文的新会话中执行审片，提交审片报告 JSON。由拾趣判定通过、要求修订或等待读者处理。使用 `stories submit ID --work STEP_ID --hash HASH --model MODEL --request-id UUID --input result.json` 交回结果。绘图使用 `--image FILE`，引用当前步骤给出的图片。竖图接受接近 9∶16 的 PNG、JPEG 或 WebP，横图为 3∶2。每项都使用新的操作 UUID；相同提交重放时沿用原编号。
+4. 输入已变、版本已更新或任务在途时，重新读取当前版本与步骤，等待已领取的任务收尾。丢图经阅读器核对后，宿主可为列出的恢复步骤提交新的图。每项后重新调用 `stories work`，以正式详情的 `lifecycle.phase` 核对完成。通过 CLI 恢复后，用 `stories run` 重新授权队列；在阅读器恢复时解除 CLI 保持。
+5. 横图使用 `api GET reader/sessions/ID/landscape` 取令牌。用 `api POST reader/sessions/ID/landscape --input landscape.json` 提交 `{"startToken":"…","drawBy":"host","artStyle":"watercolor"}`。替换一幅时，从 `api GET reader/sessions/ID/landscape/sets` 取套图 ID，提交 `{"startToken":"…","drawBy":"host","refresh":{"setId":"…","page":5}}`。再用 `stories work` 和 `stories submit --image` 提交。替换完成前原套图可继续打印。
 
 ## 验收与交付
 

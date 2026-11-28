@@ -31,6 +31,8 @@ import type {SuggestionBatch,SuggestionProgress} from '../lib/reader-suggestions
 import {readerMaxFrames} from '../lib/reader-limits.ts';
 import {productionViewerLeaseMs} from '../lib/reader-production.ts';
 import type {EarlierLandscapeWork,LandscapeCommand,LandscapePrintSet,LandscapeStatus,ReaderProduction,SnapshotAudience} from '../lib/reader-production.ts';
+import {isHostLandscapeWork,type HostSubmission} from './host-work.ts';
+import type {LocalBooks} from './local-books.ts';
 import {LandscapePrints,currentLandscapePrint,landscapePrintKind,landscapeVersions} from './landscape-print.ts';
 import {JobYield,ProductionQueue,productionJobId} from './production-queue.ts';
 import type {ProductionJob,JobSpec} from './production-queue.ts';
@@ -248,34 +250,34 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   const row=await this.database.prepare(`SELECT * FROM story_rows stories WHERE id=? AND user_id=? AND NOT ${landscapePrintHiddenSql()}`).bind(id,ownerId).first<SessionRow>();
   if(!row)throw new ReaderError(404,'这篇故事不在你的书架里');return row;
  }
- private printModelStatus(print:{id:string;modelSnapshot?:ModelSnapshot},replacement=this.snapshotNow()){
-  const service=this.serviceAvailability(print.modelSnapshot);
+ private printModelStatus(print:{id:string;modelSnapshot?:ModelSnapshot;drawBy?:'host'},replacement=this.snapshotNow()){
+  const service=print.drawBy==='host'?'available':this.serviceAvailability(print.modelSnapshot);
   const modelToken=service==='snapshot-unavailable'&&replacement&&this.serviceAvailability(replacement)==='available'
    ?fingerprint([print.id,print.modelSnapshot,replacement]):undefined;
   return {service,modelToken};
  }
- async landscapeStatus(ownerId:string,id:string):Promise<LandscapeStatus>{
+ async landscapeStatus(ownerId:string,id:string,host=false):Promise<LandscapeStatus>{
   const row=await this.landscapeSource(id,ownerId);
-  const status=await this.landscapeStatusFor(row);
+  const status=await this.landscapeStatusFor(row,host);
   if(status.startToken&&await this.repository.superseded(id,ownerId))return status;
   return this.prints.checkStartOffer(row,status);
  }
- private async landscapeStatusFor(row:SessionRow):Promise<LandscapeStatus>{
+ private async landscapeStatusFor(row:SessionRow,host=false):Promise<LandscapeStatus>{
   const doc=this.parsed(row)?.doc;
   const earlier:EarlierLandscapeWork[]=[];
   for await(const source of landscapeVersions(this.database,row)){
    if(source.id===row.id)continue;
    const work=await this.prints.unfinished(source);
    if(work){
-    const {state,ready,total,failed,error,control,controlAction,startToken,retryToken,printId,readUnavailable,referenceError}=work;
+    const {state,ready,total,failed,error,control,controlAction,startToken,retryToken,printId,readUnavailable,referenceError,hostWaitingPage}=work;
     const print=currentLandscapePrint(this.parsed(source)!.doc);
-    earlier.push({...(print?this.printModelStatus(print):{}),storyId:source.id,revision:this.parsed(source)?.doc.revision?.number??1,state,ready,total,failed,error,control,controlAction,startToken,retryToken,printId,readUnavailable,referenceError});
+    earlier.push({...(print?this.printModelStatus(print):{}),storyId:source.id,revision:this.parsed(source)?.doc.revision?.number??1,state,ready,total,failed,error,control,controlAction,startToken,retryToken,printId,readUnavailable,referenceError,hostWaitingPage});
    }
   }
-  const canStart=await this.landscapeEligible(row),print=doc&&currentLandscapePrint(doc);
+  const canStart=await this.landscapeEligible(row)&&(!host||await this.hostLandscapeComplete(row)),print=doc&&currentLandscapePrint(doc);
   if(print){
    const status=(await this.prints.status(row,canStart))!;
-   if(this.serviceAvailability()!=='available')delete status.startToken;
+   if(!host&&this.serviceAvailability()!=='available')delete status.startToken;
    const model=this.printModelStatus(print);
    return {...status,...model,controlAction:status.controlAction==='resume'&&model.service!=='available'?undefined:status.controlAction,
     modelToken:status.state==='completed'?undefined:model.modelToken,earlier};
@@ -283,7 +285,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   if(doc?.dag){
    const total=doc.dag.order.length;
    return {state:'idle',available:canStart,total,ready:0,images:Array<string>(total).fill(''),failed:[],earlier,
-    ...(canStart&&this.serviceAvailability()==='available'?{startToken:this.prints.startToken(row)}:{})};
+    ...(canStart&&(host||this.serviceAvailability()==='available')?{startToken:this.prints.startToken(row)}:{})};
   }
   return {state:'idle',available:false,total:0,ready:0,images:[],failed:[]};
  }
@@ -297,12 +299,13 @@ export class ReaderProductionCoordinator implements ReaderProduction{
     throw new ReaderError(409,'横图或模型设置已更新，请刷新后再试。');
    await this.prints.applyModel(row,print,replacement);
   }else{
-   const canStart='startToken'in command&&!!(await this.landscapeStatusFor(row)).startToken;
+   const host='drawBy'in command&&command.drawBy==='host';
+   const canStart='startToken'in command&&!!(await this.landscapeStatusFor(row,host)).startToken;
    const requireDrawing=async()=>{
     await this.requireWorkService('image','startToken'in command?undefined:print?.modelSnapshot);
     await beforeDrawing?.();
    };
-   await this.prints.command(row,command,canStart,requireDrawing,this.snapshotNow());
+   await this.prints.command(row,command,canStart,requireDrawing,host?undefined:this.snapshotNow());
   }
   this.wake();
   return this.landscapeStatus(ownerId,id);
@@ -383,10 +386,10 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   if(await this.repository.superseded(row.id,row.user_id))return false;
   return row.generation_control==='active'&&!await this.database.prepare('SELECT story_id FROM library_deletions WHERE story_id=? AND user_id=?').bind(row.id,row.user_id).first();
  }
- async control(ownerId:string,id:string,action:ProductionAction,requestId?:string,checkService=false,accepted?:()=>void){
+ async control(ownerId:string,id:string,action:ProductionAction,requestId?:string,checkService=false,accepted?:()=>void,paused=false){
   await this.repository.get(id,ownerId);
   // 控制只登记本次工作。恢复和继续看当前阶段，重新准备只需要文字模型；实际发送仍由队列核对。
-  if(checkService&&['resume','continue','reprepare'].includes(action)&&!(requestId&&await commandReceipt(this.database,ownerId,requestId))){
+  if(checkService&&!paused&&['resume','continue','reprepare'].includes(action)&&!(requestId&&await commandReceipt(this.database,ownerId,requestId))){
    const service=action==='reprepare'?this.serviceAvailability(undefined,'text'):(await this.snapshot(ownerId,id)).lifecycle?.service;
    if(service==='unconfigured')throw new ReaderError(503,'请先配置此步骤的生成服务：使用本机或可信局域网地址打开「设置 → 生成服务与模型」。');
   }
@@ -404,7 +407,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   if(action==='continue'){
    if(!requestId)throw new ReaderError(400,'继续制作需要提交操作编号。');
    const hold=this.cliScopes.get(id);
-   this.dag.continue(ownerId,id,requestId,this.stopping,!!hold&&!hold.active);
+   this.dag.continue(ownerId,id,requestId,this.stopping,!!hold&&!hold.active,paused);
    return result();
   }
   if(requestId)await authorizeControl(this.database,ownerId,id,requestId,action,this.clock(),this.stopping);
@@ -413,6 +416,25 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    await this.repository.control(id,ownerId,action);
   }
   this.wake();return result();
+ }
+ private async hostLandscapeComplete(row:SessionRow){
+  const {lifecycle}=await this.snapshot(row.user_id,row.id,'cli');
+  return lifecycle?.phase==='completed'&&lifecycle.version==='current';
+ }
+ async hostWork(ownerId:string,id:string,books:LocalBooks,refresh=false){
+  const row=await this.repository.get(id,ownerId);
+  if(currentLandscapePrint(decodeDocument(row))?.drawBy==='host'&&await this.hostLandscapeComplete(row)){
+   const landscape=await this.prints.hostSteps(row);
+   if(landscape)return {steps:landscape.steps.map(({step})=>step),reason:landscape.unavailable?'横版插图暂时无法读取，请稍后重试。':landscape.referenceProblem??(landscape.steps.length?undefined:'宿主套图已完成。')};
+  }
+  return this.dag.hostWork(ownerId,id,books,refresh);
+ }
+ async submitHost(ownerId:string,id:string,submission:HostSubmission,books:LocalBooks){
+  if(isHostLandscapeWork(submission.work)){
+   const row=await this.raw(id,ownerId);
+   return this.prints.submitHost(row,submission,await this.hostLandscapeComplete(row));
+  }
+  return this.dag.submitHost(ownerId,id,submission,books);
  }
  async managed(ownerId:string,id:string){const saved=await this.database.prepare('SELECT document FROM stories WHERE id=? AND user_id=?').bind(id,ownerId).first<{document:string}>();if(saved&&(decodeDocument(saved)).intake)return true;return !!await this.database.prepare("SELECT id FROM production_jobs WHERE owner_id=? AND session_id=? AND kind NOT IN ('landscape-image','landscape-print') LIMIT 1").bind(ownerId,id).first();}
  async request(ownerId:string,id:string,viewerId:string,page:number,retry=false){
@@ -668,7 +690,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   const copy=copyAvailability(doc,selection,portraitJobs.some(job=>job.state==='running'&&job.lease_until>now),progress);
   const savedComplete=complete===true;
   const runningLandscape=!!input.printActivity?.running;
-  const landscapeReady=landscapeSourceReady(doc)&&!this.prints.referencesBlocked(id,doc.images)&&this.serviceAvailability()==='available'&&!runningLandscape&&!input.printActivity?.unavailable;
+  const landscapeReady=landscapeSourceReady(doc)&&!this.prints.referencesBlocked(id,doc.images)&&this.serviceAvailability()==='available'&&!runningLandscape&&!input.printActivity?.unavailable&&!input.printActivity?.hostWaiting;
   const configured=service!=='unconfigured';
   const setup=intake&&configured?{state:setupState(doc,selection,superseded),generation:intake.generation}:undefined;
   const replacement=reselection&&intake?{parentId:reselection.parentId,generation:intake.generation,commit:{draftCurrent:!superseded,

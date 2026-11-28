@@ -82,9 +82,15 @@ export class BookImageReferences{
   return this.get(id);
  }
  async resolve(id:string,fallback:string){
+  const ref=await this.resolvedAsset(id);
+  if(!ref)return fallback;
+  await this.media.put(ref.asset.key,ref.bytes,{contentType:ref.type});return ref.asset.url;
+ }
+ /** 读取星标参考的实际媒体和队列使用的绘图身份。 */
+ async resolvedAsset(id:string){
   const source=await this.source(id);
-  if(source.storyImageReference)return fallback;
-  const row=await this.selected(source.bookKey);if(!row)return fallback;
+  if(source.storyImageReference)return null;
+  const row=await this.selected(source.bookKey);if(!row)return null;
   const match=/^book-reference\/[a-f0-9]{64}\/[a-f0-9]{64}\/([a-f0-9]{64})\.(png|jpg|webp)$/.exec(row.asset_key);
   if(!match)throw new ReaderError(503,'本书参考图不可用，请重新选择或取消星标。');
   const object=await readDrawingReference(()=>this.media.get(row.asset_key)).catch(error=>{if(error instanceof PaidDispatchDenied)throw error;return null;});
@@ -93,7 +99,7 @@ export class BookImageReferences{
   try{type=picture(bytes);}catch{throw new ReaderError(503,'本书参考图不可用，请重新选择或取消星标。');}
   if(digest(bytes)!==match[1])throw new ReaderError(503,'本书参考图不可用，请重新选择或取消星标。');
   const asset=readerImageAsset(id,0,imageTypes[type],match[1]);
-  await this.media.put(asset.key,bytes,{contentType:type});return asset.url;
+  return {asset,bytes,type,key:row.asset_key,token:row.token};
  }
 }
 // Legacy advances and the queue share resolution; provider namespace validation stays intact.

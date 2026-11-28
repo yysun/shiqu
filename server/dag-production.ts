@@ -13,7 +13,7 @@ import type {Database,ReadStatements,SyncStatements} from '../lib/reader-reposit
 import {supersededSql} from '../lib/reader-repository.ts';
 import type {MediaStore} from '../lib/services.ts';
 import type {ReaderProvider} from '../lib/reader-provider.ts';
-import {storePromptRecord} from '../lib/reader-prompt-store.ts';
+import {promptRecordId,storePromptRecord} from '../lib/reader-prompt-store.ts';
 import {lostImageMessage,readerImageAsset,referenceImageKey} from '../lib/reader-image-assets.ts';
 import {imageTypes,mediaType} from '../lib/reader-generation-contract.ts';
 import {readableImage} from './reader-image-health.ts';
@@ -43,9 +43,18 @@ import {grantRepairs,newRepairBudget} from '../lib/production-dag/review.ts';
 import type {RecoveryRequest,ReviewOverride} from '../lib/reader-recovery.ts';
 import {reconcileImageFaults} from './dag-image-faults.ts';
 import {PaidDispatchDenied} from './paid-dispatch.ts';
+import {captureHostPrompt,executeHostText,hostConflict,hostGenerator,hostSubmissionFingerprint,hostWorkId,readHostReceipt,storeHostImage,writeHostReceipt,type HostPrompt,type HostSubmission} from './host-work.ts';
+import {promptRecord,type PromptRecord} from '../lib/reader-prompt-records.ts';
+import {nativeImageInstructions} from '../lib/reader-generation-contract.ts';
+import type {LocalBooks} from './local-books.ts';
 
 export const dagTextKind='dag',dagDrawKind='dag-draw';
 type Deps={portraitOnly?:boolean;database:Database;media:MediaStore;queue:ProductionQueue;clock:()=>number;wake:()=>void;snapshot?:()=>ModelSnapshot|undefined;imageSnapshotAvailable?:(snapshot:ModelSnapshot)=>boolean;fileLost:(key:string,strict?:boolean,landscape?:boolean)=>Promise<boolean>};
+type HostWrite={
+  guard:(db:SyncStatements)=>void;
+  saved?:(db:SyncStatements)=>void;
+};
+type ReusedText=NonNullable<Awaited<ReturnType<typeof reusableTextProducts>>>;
 type Paid={value:unknown;model:string;requestId:string|null;usage:unknown;entry?:Document['usage'][number];usageRecorded?:boolean};
 /** 阅读中的故事优先。每篇仍按幅序绘图。 */
 export const viewedPriority=(page:number,opened:boolean)=>opened?page-100:page;
@@ -64,6 +73,8 @@ function dagFaultTargets(rows:FaultTarget[]):Fault[]{
 }
 const preparingCall=(call:string)=>call==='prepareArt'||call==='prepareSuggestions';
 const drawing=(call:string)=>call==='draw';
+const drawingInputFor=(story:DagStory,item:Work)=>item.call==='draw'&&!story.dag.frames[item.instances[0].key]?.redrawRequested?
+ fingerprint(item.instances[0].hard):null;
 const textWorkHash=(item:Work)=>item.call==='storyboard'?
  fingerprint([item.call,item.requestHash]):
  fingerprint([item.call,item.instances.map(target=>[target.id,target.hard]),item.issues??null,...(item.requestHash?[item.requestHash]:[])]);
@@ -202,9 +213,9 @@ export class DagProduction{
 
  /** 按读取时的文档保存制作稿。其他写入抢先完成时返回 false。 */
  private async save(row:SessionRow,story:DagStory,dag:DagDocument,options:{
-  usage?:Document['usage'][number];retainDeleted?:boolean;selection?:Selection;job?:ProductionJob;
+  usage?:Document['usage'][number];retainDeleted?:boolean;selection?:Selection;job?:ProductionJob;host?:HostWrite;
  }={}){
-  const {usage,retainDeleted,selection,job}=options;
+  const {usage,retainDeleted,selection,job,host}=options;
   const doc:Document={...story.doc,dag,...(usage?{usage:[...(story.doc.usage||[]),usage]}:{})};
   const done=finished({...story,dag});
   const reordered=story.dag.order.length!==dag.order.length||story.dag.order.some((frame,index)=>frame!==dag.order[index]);
@@ -215,7 +226,13 @@ export class DagProduction{
    ${job?" AND EXISTS(SELECT 1 FROM production_jobs WHERE id=? AND state='running' AND lease_token IS ?)":''}`;
   const params=[done?1:0,new Date(this.deps.clock()).toISOString(),...(selection?[JSON.stringify(selection)]:[]),
    ...(reordered?[positions,Math.max(0,dag.order.length-1)]:[]),row.id,row.user_id,row.document,...(selection?[row.selection]:[]),...(job?[job.id,job.lease_token??null]:[])];
-  return transact(this.deps.database,db=>writeStoryProducts(db,row.id,row.user_id,doc,stored=>db.run(sql,stored,...params).changes,job?{now:this.deps.clock(),attempt:job}:undefined)>0);
+  return transact(this.deps.database,db=>{
+   host?.guard(db);
+   const saved=writeStoryProducts(db,row.id,row.user_id,doc,stored=>db.run(sql,stored,...params).changes,
+    job||host?{now:this.deps.clock(),...(job?{attempt:job}:{})}:undefined)>0;
+   if(saved)host?.saved?.(db);
+   return saved;
+  });
  }
 
  /** 为一篇故事安排工作；返回 true 表示已由 DAG 路径处理。 */
@@ -248,8 +265,7 @@ export class DagProduction{
   }
   // 正在执行的任务覆盖的实例不再派发新任务：其结果保存后若仍需重做，下一轮再安排。
   const pendingImages=new Set<string>();
-  const drawingInput=(item:Work)=>item.call==='draw'&&!story.dag.frames[item.instances[0].key]?.redrawRequested?
-   fingerprint(item.instances[0].hard):null;
+  const drawingInput=(item:Work)=>drawingInputFor(story,item);
   const running=new Set((await this.deps.database.prepare(`SELECT payload FROM production_jobs WHERE session_id=? AND owner_id=? AND kind IN ('${dagTextKind}','${dagDrawKind}') AND state='running'`).bind(row.id,row.user_id).all<{payload:string}>()).results
    .flatMap(j=>{
     const {work:item}=JSON.parse(j.payload) as {work:Work};
@@ -437,6 +453,15 @@ export class DagProduction{
   });
  }
 
+ private async resolveFree(row:SessionRow,story:DagStory,item:Work,paid?:Paid,readablePaid=false){
+  const reused=!readablePaid?await this.revisionDrawingReceipt(row,story,item):null;
+  const existing=reused?.receipt??(paid&&(!drawing(item.call)||readablePaid)?paid:undefined);
+  const resetting=item.instances.some(i=>story.dag.resetText?.includes(i.id));
+  const sharedText=existing||resetting?undefined:await this.familyTextReceipt(row,story,item);
+  const reusedText=existing||sharedText||resetting||item.call==='restyle'&&item.requestHash?undefined:await reusableTextProducts(this.deps.database,row.user_id,story,item);
+  return {reused,sharedText,reusedText,receipt:existing??sharedText};
+ }
+
  async run(job:ProductionJob,provider:ReaderProvider){
   const {work:item,paid,setupGeneration,preparationGeneration}=JSON.parse(job.payload) as {work:Work;paid?:Paid;setupGeneration?:number;preparationGeneration?:number};
   const initial=await this.row(job.session_id,job.owner_id);
@@ -448,12 +473,7 @@ export class DagProduction{
   // 尚未付费的任务必须仍属于当前请求。可读的已付费成图沿用派发时的参考图。
   if(!job.recovery_id&&!readablePaid&&!this.specs(initial,story).some(spec=>spec.id===job.id))return {obsolete:true};
   let generated:Awaited<ReturnType<typeof executeWork>>|undefined,usage:Document['usage'][number]|undefined;
-  const reused=!readablePaid?await this.revisionDrawingReceipt(initial,story,item):null;
-  const existing=reused?.receipt??(paid&&(!drawing(item.call)||readablePaid)?paid:undefined);
-  const resetting=item.instances.some(i=>story.dag.resetText?.includes(i.id));
-  const sharedText=existing||resetting?undefined:await this.familyTextReceipt(initial,story,item);
-  const reusedText=existing||sharedText||resetting||item.call==='restyle'&&item.requestHash?undefined:await reusableTextProducts(this.deps.database,initial.user_id,story,item);
-  const receipt=existing??sharedText;
+  const {reused,sharedText,reusedText,receipt}=await this.resolveFree(initial,story,item,paid,readablePaid);
   const rootId=story.doc.revision?.rootId??initial.id;
   if(reused)this.storePaid(job,reused.receipt,item,rootId,reused.alias);
   if(receipt){
@@ -478,27 +498,36 @@ export class DagProduction{
     }
    }
   }
+  return this.commit(initial,item,generated.value,{job,usage,setupGeneration,preparationGeneration,sharedText:!!sharedText,reusedText});
+ }
+
+ /** 同一份运行结果经 DAG 校验、采用并保存；已支付的队列结果允许在删除后留档。 */
+ private async commit(basis:SessionRow,item:Work,value:unknown,options:{
+  job?:ProductionJob;usage?:Document['usage'][number];setupGeneration?:number;preparationGeneration?:number;
+  sharedText?:boolean;reusedText?:ReusedText;host?:HostWrite;hostStory?:DagStory;
+ }){
+  const {job,usage,setupGeneration,preparationGeneration,sharedText,reusedText,host,hostStory}=options;
   for(let attempt=0;attempt<5;attempt++){
-   const row=await this.row(job.session_id,job.owner_id),current=row&&await this.story(row);
+   const row=host?basis:await this.row(basis.id,basis.user_id),current=hostStory??(row&&await this.story(row));
    if(!row||!current||current.doc.intake?.generation!==setupGeneration||
     preparationGeneration!==undefined&&current.dag.preparationGeneration!==preparationGeneration||current.dag.continuation)return {obsolete:true};
    if(drawing(item.call)&&!this.currentDrawingReceipt(current,item)||
     (sharedText||reusedText)&&!work(current).some(candidate=>textWorkHash(candidate)===textWorkHash(item)))return {obsolete:true};
-   const next=apply(current,reusedText?.work??item,generated!.value,{newId:()=>`f-${randomUUID().slice(0,12)}`});
+   const next=apply(current,reusedText?.work??item,value,{newId:()=>`f-${randomUUID().slice(0,12)}`});
    if(!next)return {obsolete:true};
    if(reusedText)Object.assign(next.products,reusedText.products);
    // 已付费的结果即使故事已被删除也保存，恢复后不再重复付费。
    let selection:Selection|undefined;
-   if(item.call==='verifySource')current.doc.original=generated!.value as OriginalSource;
+   if(item.call==='verifySource')current.doc.original=value as OriginalSource;
    if(current.dag.repreparing&&item.call==='prepareSuggestions'){
-    current.doc.frameRecommendation=generated!.value as FrameRecommendation;
+    current.doc.frameRecommendation=value as FrameRecommendation;
     delete next.repreparing;
    }else if(preparingCall(item.call)){
     if(!preparationPending(current.doc))return {obsolete:true};
     selection=current.selection;
-    if(item.call==='prepareSuggestions')preparationResult(current.doc,selection,generated!.value as FrameRecommendation);
+    if(item.call==='prepareSuggestions')preparationResult(current.doc,selection,value as FrameRecommendation);
     else{
-     const candidate=preparationCandidate(current.doc),art=generated!.value as ArtRecommendation|null;
+     const candidate=preparationCandidate(current.doc),art=value as ArtRecommendation|null;
      if(candidate&&art&&!candidate.artRecommendation){
       candidate.artRecommendation=art;
       if(!current.doc.intake?.manualArt)selection.artStyle=art.artStyle;
@@ -506,9 +535,261 @@ export class DagProduction{
     }
    }
    const dag=selection?settle({...current,dag:next}):next;
-   if(await this.save(row,current,dag,{usage,retainDeleted:true,selection,job})){this.deps.wake();return {applied:item.call};}
+   if(await this.save(row,current,dag,{usage,retainDeleted:!!job,selection,job,host})){this.deps.wake();return {applied:item.call};}
   }
   throw new ReaderError(503,'故事正在更新，结果暂未保存，请重试继续。');
+ }
+
+ /** 原始行与书籍星标均从正式书库读取。列表只读星标媒体，宿主写入时复核其绑定。 */
+ private async hostState(ownerId:string,id:string){
+  const row=await this.deps.database.prepare(`SELECT * FROM story_rows stories WHERE id=? AND user_id=? AND NOT ${supersededSql()} AND ${visible}`)
+   .bind(id,ownerId).first<SessionRow>();
+  if(!row)throw new ReaderError(409,'当前故事版本不可用，请重新读取当前版本。');
+  if(row.generation_control!=='paused'&&row.generation_control!=='stopped')
+   throw new ReaderError(409,'请先暂停或停止故事，再使用宿主生成。');
+  const story=await this.story(row,'skip');
+  let referenceProblem:string|undefined;
+  const star=story&&await new BookImageReferences(this.deps.database,this.deps.media,ownerId).resolvedAsset(id).catch(()=>{
+   referenceProblem='本书参考图不可用，请重新选择或取消星标。';
+   return null;
+  });
+  if(story&&star)story.refSource=star.asset.url;
+  return {row,story,star,referenceProblem};
+ }
+
+ private hostJobs(db:ReadStatements,row:SessionRow){
+  return db.all<ProductionJob>(`SELECT * FROM production_jobs WHERE owner_id=? AND session_id=?
+   AND kind IN ('${dagTextKind}','${dagDrawKind}') AND state IN ('queued','running')`,row.user_id,row.id);
+ }
+
+ private hostJobOverlaps(job:ProductionJob,item:Work){
+  const {work:queued}=JSON.parse(job.payload) as {work:Work};
+  return queued.instances.some(instance=>item.instances.some(target=>instance.id===target.id));
+ }
+
+ private hostJobBlocks(story:DagStory,item:Work,job:ProductionJob){
+  const overlaps=this.hostJobOverlaps(job,item);
+  if(overlaps&&(job.state==='running'||job.recovery_id))return true;
+  if(overlaps)return false;
+  const input=drawingInputFor(story,item);
+  if(!input)return false;
+  const {work:prior,paid}=JSON.parse(job.payload) as {work:Work;paid?:Paid};
+  return drawingInputFor(story,prior)===input&&(job.state==='running'||!!paid&&this.currentDrawingReceipt(story,prior));
+ }
+
+ private hostGuard(state:Awaited<ReturnType<DagProduction['hostState']>>,item?:Work){
+  const {row,story,star}=state;
+  return (db:SyncStatements)=>{
+   const current=db.get<SessionRow>(`SELECT * FROM story_rows stories WHERE id=? AND user_id=? AND NOT ${supersededSql()} AND ${visible}`,row.id,row.user_id);
+   if(!current||!['paused','stopped'].includes(current.generation_control??'active')||
+    current.document!==row.document||current.selection!==row.selection||current.production_products!==row.production_products||
+    current.production_repair_budget!==row.production_repair_budget)throw hostConflict();
+   if(!story){
+    if(db.get("SELECT 1 FROM production_jobs WHERE owner_id=? AND session_id=? AND kind='prepare' AND state IN ('queued','running','failed')",row.user_id,row.id))
+     throw new ReaderError(409,'请先处理已登记的旧版准备任务。');
+    return;
+   }
+   if(JSON.stringify(dagFaultTargets(db.all<FaultTarget>(pendingFaultTargets,row.id,row.user_id)))!==JSON.stringify(story.faults))throw hostConflict();
+   if(item?.call==='draw'&&drawingReferenceBinding(db,row.user_id,row.id,true)!==(star?.token??null))throw hostConflict();
+   if(item&&this.hostJobs(db,row).some(job=>this.hostJobBlocks(story,item,job)))
+    throw new ReaderError(409,'队列任务正在收尾或已有恢复授权，请先处理该任务。');
+  };
+ }
+
+ private hostDrawingRecovery(story:DagStory,ownerId:string,db:ReadStatements){
+  // 只允许宿主替换没有队列任务的已核实丢图；其它故障仍由原恢复入口处理。
+  const missing=db.get<{id:string;node_key:string}>(`SELECT id,node_key FROM production_faults
+   WHERE session_id=? AND owner_id=? AND state='pending' AND kind='image-loss' AND node='frameImage' AND job_id IS NULL
+   ORDER BY created_at,id LIMIT 1`,story.id,ownerId);
+  if(!missing)return;
+  const working={...story,faults:story.faults.filter(fault=>fault.id!==missing.id)};
+  const item=work(working).find(item=>item.call==='draw'&&item.instances[0].key===missing.node_key);
+  if(item)return {id:missing.id,item,story:working};
+ }
+
+ private hostWorkItems(state:Awaited<ReturnType<DagProduction['hostState']>>){
+  const {row,story}=state;
+  if(!story||story.dag.continuation)return {items:[],running:false,queued:[],recovery:undefined};
+  const read=(db:ReadStatements)=>({jobs:this.hostJobs(db,row),recovery:this.hostDrawingRecovery(story,row.user_id,db)});
+  const {jobs,recovery}=this.deps.database.readTransaction?this.deps.database.readTransaction(read):transact(this.deps.database,read);
+  const items=[...work(story),...(recovery?[recovery.item]:[])];
+  const pending=new Set<string>();
+  const available=items.filter(item=>!jobs.some(job=>this.hostJobBlocks(story,item,job)));
+  const unique=available.filter(item=>{
+   const input=drawingInputFor(story,item);
+   if(!input)return true;
+   if(pending.has(input))return false;
+   pending.add(input);return true;
+  });
+  return {items:unique,running:available.length!==items.length,queued:jobs.filter(job=>job.state==='queued'),recovery};
+ }
+
+ private async resolveHostFree(row:SessionRow,story:DagStory,item:Work,queued:ProductionJob[]){
+  const exact=dagJobSpec(row.user_id,story,item,0).spec.id;
+  for(const job of queued){
+   const {work:prior,paid,setupGeneration}=JSON.parse(job.payload) as {work:Work;paid?:Paid;setupGeneration?:number};
+   if(!paid||setupGeneration!==story.doc.intake?.generation)continue;
+   if(item.call==='draw'){
+    // 星标仅参与请求身份。已返回的图片按原任务的硬输入采用。
+    if(!this.hostJobOverlaps(job,item)||!this.currentDrawingReceipt(story,prior)||await this.paidFileLost(job,paid.value))continue;
+    return {...await this.resolveFree(row,story,prior,paid,true),item:prior};
+   }
+   if(job.id===exact)return {...await this.resolveFree(row,story,item,paid),item};
+  }
+  return {...await this.resolveFree(row,story,item),item};
+ }
+
+ private async hostDrawingProblem(row:SessionRow,story:DagStory,item:Work,star?:string,referenceProblem?:string){
+  if(item.call!=='draw'||referenceProblem)return item.call==='draw'?referenceProblem:undefined;
+  const input=drawInput(story,item),key=star??(input.reference?referenceImageKey(row.id,input.reference):null);
+  if(!key||star)return;
+  try{if(await this.deps.fileLost(key))return '参考竖图缺失或损坏，请在阅读器中核对后重试。';}
+  catch{return '参考竖图暂时无法读取，请稍后重试。';}
+ }
+
+ async hostWork(ownerId:string,id:string,books:LocalBooks,refresh=false):Promise<{steps:HostPrompt[];reason?:string}>{
+  for(let attempt=0;attempt<200;attempt++){
+   const state=await this.hostState(ownerId,id),{row,story,star,referenceProblem}=state;
+   if(!story){
+    if(refresh&&await this.initialize(row,{guard:this.hostGuard(state)}))continue;
+    return {steps:[],reason:'请先选择书库中的原文，再获取准备步骤。'};
+   }
+   if(story.dag.continuation)return {steps:[],reason:'请先使用 stories continue --paused 授权当前修订。'};
+   if(refresh){
+    if(preparationPending(story.doc)&&story.doc.original&&!story.doc.original.storyBrief){
+     story.doc.original=preparationOriginal(story.doc,story.selection,story.doc.original);
+     await this.save(row,story,story.dag,{host:{guard:this.hostGuard(state)}});continue;
+    }
+    const settled=settle(story);
+    if(settled!==story.dag){await this.save(row,story,settled,{host:{guard:this.hostGuard(state)}});continue;}
+   }
+   const {items,running,queued,recovery}=this.hostWorkItems(state),steps:HostPrompt[]=[];
+   let progressed=false,waitForImage=false,freePending=false,drawingProblem:string|undefined;
+   for(const item of items){
+    const recovering=recovery?.item===item?recovery:undefined;
+    if(!recovering){
+     let free;
+     try{free=await this.resolveHostFree(row,story,item,queued);}
+     catch(error){if(!(error instanceof JobYield))throw error;waitForImage=true;continue;}
+     const receipt=free.receipt;
+     if(receipt||free.reusedText||item.call==='verifySource'){
+      if(!refresh){freePending=true;continue;}
+      const guard=this.hostGuard(state,item);
+      const local=receipt||free.reusedText||await executeWork(hostGenerator(async()=>{throw Error('HOST_LOCAL_CALL');},books,this.deps.media),story,item,'');
+      const outcome=await this.commit(row,free.item,local.value,{
+       usage:receipt?.entry,reusedText:free.reusedText,sharedText:!!free.sharedText,hostStory:story,
+       setupGeneration:story.doc.intake?.generation,preparationGeneration:story.dag.preparationGeneration,
+       host:{guard:db=>{
+        guard(db);
+        const alias=free.reused?.alias;
+        if(alias){recordFamilyImage(db,alias);if(typeof local.value==='string')setFamilyImageReadability(db,id,ownerId,local.value,true);}
+       },saved:db=>this.deleteHostQueued(db,row,item)},
+      });
+      if('obsolete'in outcome)throw hostConflict();
+      progressed=true;break;
+     }
+    }
+    const problem=await this.hostDrawingProblem(row,story,item,star?.key,referenceProblem);
+    if(problem){drawingProblem=problem;continue;}
+    steps.push(await captureHostPrompt(story,item,books,this.deps.media,star?.key,recovering?.id));
+   }
+   if(progressed)continue;
+   const reason=running?'队列任务正在收尾或已有恢复授权，请先处理该任务。':waitForImage?'图片正在核对，请稍后重试。':
+    drawingProblem??(freePending?'请使用 stories work 保存无需生成的制作步骤。':story.faults.length?'请先处理当前制作故障。':finished(story)?'故事已完成。':
+    story.doc.intake?.phase==='confirming'?'等待读者确认制作。':(this.reviewBlock(story).reasons.length?'当前审片需要读者处理。':'当前没有可提交的步骤。'));
+   return steps.length?{steps}:{steps,reason};
+  }
+  throw new ReaderError(503,'制作流程仍在刷新，请重新列出当前步骤。');
+ }
+
+ private deleteHostQueued(db:SyncStatements,row:SessionRow,item:Work){
+  for(const job of this.hostJobs(db,row))if(job.state==='queued'&&!job.recovery_id&&this.hostJobOverlaps(job,item))
+   deleteJobs(db,"id=? AND state='queued'",[job.id],this.deps.clock());
+ }
+
+ async submitHost(ownerId:string,id:string,submission:HostSubmission,books:LocalBooks){
+  const hash=hostSubmissionFingerprint(submission);
+  const replay=(db:ReadStatements)=>readHostReceipt(db,ownerId,id,submission.requestId,hash);
+  const recorded=()=>this.deps.database.readTransaction?this.deps.database.readTransaction(replay):transact(this.deps.database,replay);
+  const saved=recorded();
+  if(saved)return saved;
+  let asset:Awaited<ReturnType<typeof storeHostImage>>|undefined;
+  try{
+   const state=await this.hostState(ownerId,id),{row,story,star,referenceProblem}=state;
+   if(!story||story.dag.continuation)throw hostConflict();
+   const {items,recovery}=this.hostWorkItems(state);
+   const recovering=recovery&&hostWorkId(recovery.item)===submission.work?recovery:undefined;
+   const item=items.find(item=>hostWorkId(item)===submission.work);
+   if(!item){
+    const blocked=recovering?.item??work(story).find(item=>hostWorkId(item)===submission.work);
+    if(blocked)transact(this.deps.database,this.hostGuard(state,blocked));
+   }
+   if(!item||item.call==='verifySource')throw hostConflict();
+   const check=this.hostGuard(state,item);
+   const family=story.doc.revision?.rootId??id;
+   const reuseSnapshot=(db:ReadStatements)=>{
+    const queued=this.hostJobs(db,row).filter(job=>job.state==='queued');
+    const paid=queued.filter(job=>this.hostJobOverlaps(job,item)&&JSON.parse(job.payload).paid).map(job=>[job.id,job.payload]);
+    const products=db.get(`SELECT COALESCE(MAX(id),0) AS latest,COUNT(*) AS count
+     FROM production_products WHERE owner_id=? AND root_id=?`,ownerId,family);
+    const events=db.get(`SELECT MAX(sequence) latest FROM production_attempt_events
+     WHERE event='paid-result' AND owner_id=? AND json_extract(detail,'$.rootId')=?`,ownerId,family);
+    return {queued,identity:JSON.stringify([paid,products,events])};
+   };
+   const previous=transact(this.deps.database,db=>{check(db);return reuseSnapshot(db);});
+   const guard=(db:SyncStatements)=>{
+    check(db);
+    if(reuseSnapshot(db).identity!==previous.identity)throw hostConflict();
+   };
+   if(!recovering){
+    if(settle(story)!==story.dag)throw hostConflict();
+    const free=await this.resolveHostFree(row,story,item,previous.queued).catch(error=>{
+     if(error instanceof JobYield)throw new ReaderError(409,'图片正在核对，请稍后重试。');
+     throw error;
+    });
+    if(free.receipt||free.reusedText)throw hostConflict();
+   }
+   let value:unknown,record:PromptRecord|undefined;
+   if(item.call==='draw'){
+    if(!('image'in submission))throw new ReaderError(400,'该步骤需要提交图片文件。');
+    const prompt=await captureHostPrompt(story,item,books,this.deps.media,star?.key,recovering?.id);
+    if(prompt.hash!==submission.hash)throw hostConflict();
+    const {index,reference}=drawInput(story,item);
+    const problem=await this.hostDrawingProblem(row,story,item,star?.key,referenceProblem);
+    if(problem)throw new ReaderError(409,problem);
+    record=promptRecord(nativeImageInstructions,prompt.input,undefined,reference||undefined);
+    asset=await storeHostImage(this.deps.media,id,index,'portrait',submission.image);
+    value=asset.url;
+   }else{
+    if(!('result'in submission))throw new ReaderError(400,'该步骤需要提交 JSON 结果。');
+    const generated=await executeHostText(story,item,submission,books,this.deps.media);
+    value=generated.value;record=generated.promptRecord;
+   }
+   const model='host:'+submission.model,requestId=submission.requestId,usage=submission.usage??null;
+   const recordId=record&&promptRecordId(record);
+   const entry=item.call==='prepareArt'?undefined:{step:item.call==='prepareSuggestions'?'recommend':`dag:${item.call}`,model,requestId,usage,...(recordId?{promptRecordId:recordId}:{})};
+   const received:Paid={value,model,requestId,usage,entry};
+   const result={requestId,applied:item.call};
+   const outcome=await this.commit(row,item,value,{
+     usage:entry,setupGeneration:story.doc.intake?.generation,preparationGeneration:story.dag.preparationGeneration,hostStory:recovering?.story??story,
+     host:{guard:db=>{if(replay(db))throw hostConflict();guard(db);},saved:db=>{
+      if(recordId)db.run('INSERT INTO prompt_records(id,record) VALUES(?,?) ON CONFLICT(id) DO NOTHING',recordId,JSON.stringify(record));
+      const now=this.deps.clock(),rootId=story.doc.revision?.rootId??id;
+      if(recovering)db.run("UPDATE production_faults SET state='resolved',updated_at=? WHERE id=? AND session_id=? AND owner_id=? AND state='pending'",now,recovering.id,id,ownerId);
+      const inputHash=item.call==='draw'?fingerprint(item.instances[0].hard):textWorkHash(item);
+      appendProductionAttempt(db,{id:'',session_id:id,owner_id:ownerId,lease_token:'host:'+requestId},'paid-result',now,{receipt:received,work:item,rootId,inputHash});
+      this.deleteHostQueued(db,row,item);
+      writeHostReceipt(db,ownerId,id,submission,hash,result,now);
+     }},
+    });
+   if('obsolete'in outcome)throw hostConflict();
+   asset=undefined;
+   return result;
+  }catch(error){
+   const previous=recorded();
+   if(previous)return previous;
+   throw error;
+  }finally{if(asset)await this.deps.media.delete(asset.key).catch(()=>{});}
  }
 
  /** 用作参考图前核对解码，损坏时登记在参考画幅上。 */
@@ -606,7 +887,7 @@ export class DagProduction{
  }
 
  /** 初始化准备或制作稿。已保存的原文和建议由 settle() 采用。 */
- async initialize(row:SessionRow):Promise<boolean>{
+ async initialize(row:SessionRow,host?:HostWrite):Promise<boolean>{
   const doc=decodeDocument(row);
   const confirmed=!doc.intake||doc.intake.phase==='confirmed';
   const preparation=preparationPending(doc)||doc.intake?.phase==='confirming';
@@ -621,11 +902,12 @@ export class DagProduction{
   const first=preparationPending(doc)?work({...story,dag})[0]:undefined;
   const replacement=first?dagJobSpec(row.user_id,{...story,dag},first,-10).spec:undefined;
   const saved=transact(this.deps.database,db=>{
+   host?.guard(db);
    const now=this.deps.clock();
    const changes=writeStoryProducts(db,row.id,row.user_id,{...doc,dag},stored=>db.run(
     "UPDATE stories SET document=?,updated_at=? WHERE id=? AND user_id=? AND document=? AND selection=?",
     stored,new Date(now).toISOString(),row.id,row.user_id,row.document,row.selection).changes);
-   if(!changes)return false;
+   if(!changes||host)return changes>0;
    const jobs=db.all<ProductionJob>("SELECT * FROM production_jobs WHERE session_id=? AND owner_id=? AND kind='prepare' AND state!='succeeded' ORDER BY updated_at DESC",row.id,row.user_id);
    const current=jobs.find(job=>(JSON.parse(job.payload) as {setupGeneration?:number}).setupGeneration===doc.intake?.generation);
    if(first&&replacement&&current){
@@ -827,25 +1109,25 @@ export class DagProduction{
   * 只有这个动作清除等待。stopping 为真时不接受新的继续。
   * cliHold 为真时，本版没有修订等待也接受：解除 CLI 保存或有限运行留下的等待，回执记为 `hold:'cli'`。
   */
- continue(ownerId:string,id:string,requestId:string,stopping=false,cliHold=false){
+ continue(ownerId:string,id:string,requestId:string,stopping=false,cliHold=false,paused=false){
   const transaction=this.deps.database.transaction;
   if(!transaction)throw Error('TRANSACTION_UNAVAILABLE');
   const now=this.deps.clock();
   const replayed=transaction.call(this.deps.database,db=>{
    const receipt=db.get<{action:string;session_id:string;fingerprint:string}>('SELECT action,session_id,fingerprint FROM reader_commands WHERE owner_id=? AND request_id=?',ownerId,requestId);
    if(receipt){
-    if(receipt.action!=='control'||receipt.session_id!==id||!receipt.fingerprint.startsWith('continue:'))throw new ReaderError(409,'这个操作编号已用于其他内容，请重新操作。');
+    if(receipt.action!=='control'||receipt.session_id!==id||!receipt.fingerprint.startsWith(paused?'continue-paused:':'continue:'))throw new ReaderError(409,'这个操作编号已用于其他内容，请重新操作。');
     return true;
    }
    const story=db.get<{document:string}>(`SELECT document FROM stories WHERE id=? AND user_id=? AND NOT ${supersededSql()} AND ${visible}`,id,ownerId);
    const waiting=story?(decodeDocument(story)).dag?.continuation:undefined;
    if(db.get('SELECT id FROM stories WHERE id=? AND user_id=?',requestId,ownerId))throw new ReaderError(409,'这个操作编号已用于创建或提交故事。');
-   const authorization=authorizeProductionCommand('continue',{version:story?'current':'superseded',control:'active',continuation:!!waiting||cliHold&&!!story,
+   const authorization=authorizeProductionCommand('continue',{version:story?'current':'superseded',control:'active',continuation:!!waiting||!paused&&cliHold&&!!story,
     targetCurrent:true,targetReady:true,stopping});
    if(!authorization.allowed)throw new ReaderError(authorization.status,authorization.message);
-   const fingerprint=`continue:${commandFingerprint(['continue',id,waiting?waiting.revision:'cli-hold'])}`;
-   db.run(`UPDATE stories SET document=json_remove(document,'$.dag.continuation'),generation_control='active',updated_at=? WHERE id=? AND user_id=?`,new Date(now).toISOString(),id,ownerId);
-   db.run(`INSERT INTO reader_commands(request_id,owner_id,session_id,action,fingerprint,payload,result_id,created_at,updated_at) VALUES(?,?,?,'control',?,?,?,?,?)`,requestId,ownerId,id,fingerprint,JSON.stringify(waiting?{action:'continue',revision:waiting.revision}:{action:'continue',hold:'cli'}),id,now,now);
+   const fingerprint=`${paused?'continue-paused':'continue'}:${commandFingerprint(['continue',id,waiting?waiting.revision:'cli-hold'])}`;
+   db.run(`UPDATE stories SET document=json_remove(document,'$.dag.continuation'),generation_control=?,updated_at=? WHERE id=? AND user_id=?`,paused?'paused':'active',new Date(now).toISOString(),id,ownerId);
+   db.run(`INSERT INTO reader_commands(request_id,owner_id,session_id,action,fingerprint,payload,result_id,created_at,updated_at) VALUES(?,?,?,'control',?,?,?,?,?)`,requestId,ownerId,id,fingerprint,JSON.stringify(waiting?{action:'continue',revision:waiting.revision,...(paused?{paused}:{} )}:{action:'continue',hold:'cli'}),id,now,now);
    return false;
   });
   if(!replayed)this.deps.wake();

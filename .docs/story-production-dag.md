@@ -385,3 +385,8 @@ flowchart LR
 原编号 1–59 的操作、预期和去向统一在 [Test Manager 制作 DAG 验收索引](../.tests/story-lifecycle/SUITE.md#制作-dag-验收索引)。例如 [35 · 描述入画与配文提及](../.tests/story-lifecycle/SUITE.md#dag-35) 分别关联正式绘图回归和编辑器提示。执行结果按用例与构建记录在[运行台账](../.tests/story-lifecycle/RUNS.md)。
 
 相关文档：[从候选故事到文字分镜](story-creation-flow.md)、[故事生成状态机](story-generation-state-machine.md)。
+
+
+## 宿主结果
+
+暂停或停止时，试验入口先保存免调用步骤，再列出仍需模型输出的请求。宿主使用与订阅提供方相同的系统提示词与解析契约。入库复用队列的 DAG 应用和产物保存逻辑，同一事务核对有效版本、控制和覆盖实例的队列状态，登记宿主回执及复用所需的结果。主持审片的是没有起草上下文的会话，拾趣仍按正式规则判定结果和消耗修订额度。

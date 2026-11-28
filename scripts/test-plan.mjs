@@ -48,6 +48,7 @@ const rules=[
  [/^lib\/(?:reader-acceptance|reader-frame-recommendation|reader-review[\w-]*|reader-storyboard|reader-structure)\.ts$/,['review']],
  // 制作 DAG 的配置与纯函数引擎服务调度、修订与审片。
  [/^server\/provider-snapshot\.ts$/,['providers','production']],
+ [/^server\/host-work\.ts$/,['production','storage','media','providers']],
  [/^server\/dag-executor\.ts$/,['production','providers']],
  [/^server\/dag-(?:production|revisions|image-faults|revision-faults|fault-migration)\.ts$/,['production','storage']],
  [/^server\/(?:dag-migration\.ts|migrations\/production-(?:v[24]|v4-repair|review-history)\.ts)$/,['production','storage','startup'],true],

@@ -28,6 +28,32 @@ import {artRecommendationJson,artRecommendationSchema,selectedArtRecommendationP
 import {configuredTaskReasoning} from '../lib/reader-reasoning.ts';
 import {cardsStoryLimit} from './story-token-budget.ts';
 
+// 订阅提供方和宿主提交共用请求构造及严格的输出解析。
+export function subscriptionText(
+ run:CodexRunner['run'],
+ book:Parameters<typeof storyboardGenerator>[0],
+ efforts:Partial<ReturnType<typeof configuredTaskReasoning>>={},
+){
+ return {
+  ...storyboardGenerator(book,async(task,instructions,payload,schema)=>{
+   const input=JSON.stringify(payload);
+   const result=await run({instructions,prompt:input,schema,timeoutMs:codexGenerationTimeoutMs,reasoningEffort:efforts[task]});
+   return {value:JSON.parse(result.text),model:result.model,requestId:result.requestId,usage:result.usage,promptRecord:promptRecord(instructions,input,schema),reasoningEffort:result.reasoningEffort};
+  }),
+  async recommend(selection:Parameters<typeof frameRecommendationPayload>[0],_id:string,original:Parameters<typeof frameRecommendationPayload>[1],prepareRequirements=false){
+   const instructions=frameRecommendationPrompt,prompt=JSON.stringify(frameRecommendationPayload(selection,original,prepareRequirements));
+   const selected=preparesSelectedStory(selection,original),schema=frameRecommendationOutputJson(original,prepareRequirements,selected);
+   const result=await run({instructions,prompt,schema,reasoningEffort:efforts.frames});
+   return {value:frameRecommendationOutputSchema(original,prepareRequirements,selected).parse(JSON.parse(result.text)),model:result.model,requestId:result.requestId,usage:result.usage,promptRecord:promptRecord(instructions,prompt,schema),reasoningEffort:result.reasoningEffort};
+  },
+  async recommendArt(selection:Parameters<NonNullable<ReaderProvider['recommendArt']>>[0],original?:Parameters<NonNullable<ReaderProvider['recommendArt']>>[1]){
+   if(!original?.localSource)throw new ReaderError(400,'请先选择已核对出处的故事。');
+   const result=await run({instructions:selectedArtRecommendationPrompt,prompt:JSON.stringify(selectedArtRecommendationPayload(selection,original)),schema:artRecommendationJson,timeoutMs:codexGenerationTimeoutMs,reasoningEffort:efforts.art});
+   return artRecommendationSchema.parse(JSON.parse(result.text));
+  },
+ };
+}
+
 function codexMessage(code:string){
  if(code==='INVALID_REASONING_EFFORT')return 'Codex 推理档位无效，请使用 low、medium、high、xhigh、max，或留空继承默认值。';
  if(code==='MODEL_UNAVAILABLE')return 'Codex 未采用指定的主题匹配模型，请检查 Luna 模型权限后重试。';
@@ -121,6 +147,7 @@ function createSingleProvider(name:string,variables:Record<string,string|undefin
    const result=await cli.run({...(model?{model}:{}),instructions:contract.prompt,prompt:JSON.stringify(contract.payload(theme,stories)),schema:contract.json,timeoutMs:codexGenerationTimeoutMs,reasoningEffort:themeMatchEffort});report(result);
    const parsed=contract.parse(JSON.parse(result.text),stories);report({acceptedCount:parsed.matches.length});return parsed;
   });
+ const {recommendArt,...text}=subscriptionText(cli.run,book,taskReasoningEfforts);
  const provider:ReaderProvider={
   generationTimeoutMs:phase=>['recommend','plan','reflection','review','repair','restyle','image'].includes(phase)?codexGenerationTimeoutMs:null,
   status(){
@@ -142,23 +169,12 @@ function createSingleProvider(name:string,variables:Record<string,string|undefin
   },
   matchStories:(theme,stories,context)=>checkThemes(theme,stories,context,binaryThemeMatch,matchingModel),
   verifyThemeStories:(theme,stories,context,evidence)=>checkThemes(theme,stories,context,themeVerificationProtocol(evidence)),
-  async recommendArt(selection,original){
-   if(!original?.localSource)throw new ReaderError(400,'请先选择已核对出处的故事。');
-   const result=await cli.run({instructions:selectedArtRecommendationPrompt,prompt:JSON.stringify(selectedArtRecommendationPayload(selection,original)),schema:artRecommendationJson,timeoutMs:codexGenerationTimeoutMs,reasoningEffort:taskReasoningEfforts.art});
-   return artRecommendationSchema.parse(JSON.parse(result.text));
-  },
+  recommendArt,
   generator(){
    const run=async(job:Parameters<typeof cli.run>[0])=>({...await cli.run(job),promptRecord:promptRecord(job.instructions||'',job.prompt,job.schema)});
    return {
-   ...storyboardGenerator(book,async(task,instructions,payload,schema)=>{
-    const result=await run({instructions,prompt:JSON.stringify(payload),schema,timeoutMs:codexGenerationTimeoutMs,reasoningEffort:taskReasoningEfforts[task]});
-    return {value:JSON.parse(result.text),model:result.model,requestId:result.requestId,usage:result.usage,promptRecord:result.promptRecord,reasoningEffort:result.reasoningEffort};
-   }),
+   ...text,
    original:(selection,plan,id)=>saveStoryOriginal(media,selection,plan,id,transport),
-   async recommend(selection,id,original,prepareRequirements=false){
-    const result=await run({instructions:frameRecommendationPrompt,prompt:JSON.stringify(frameRecommendationPayload(selection,original,prepareRequirements)),schema:frameRecommendationOutputJson(original,prepareRequirements,preparesSelectedStory(selection,original)),reasoningEffort:taskReasoningEfforts.frames});
-    return {value:frameRecommendationOutputSchema(original,prepareRequirements,preparesSelectedStory(selection,original)).parse(JSON.parse(result.text)),model:result.model,requestId:result.requestId,usage:result.usage,promptRecord:result.promptRecord,reasoningEffort:result.reasoningEffort};
-   },
    async image(plan,page,id,reference,style='ink-pencil',productionPrompt='',artifactId,layout='portrait',artStylePrompt,promptOverride){
     if(claude)throw new ClaudeError('TEXT_ONLY');
     if(layout==='landscape'&&(!reference||!artifactId))throw new CodexError('INVALID_ANCHOR');

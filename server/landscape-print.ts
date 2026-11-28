@@ -2,7 +2,7 @@
 import {decodeDocument} from '../lib/production-dag/document.ts';
 import type {MediaStore} from '../lib/services.ts';
 import {readableSavedPortrait,readableLandscapeImage} from './reader-image-health.ts';
-import {mediaType} from '../lib/reader-generation-contract.ts';
+import {mediaType,nativeImageInstructions} from '../lib/reader-generation-contract.ts';
 import {randomUUID} from 'node:crypto';
 import {ReaderError,readableStory,selectionSchema,view,type Document,type SessionRow} from '../lib/reader-model.ts';
 import type {LandscapeCommand,LandscapeFrameRefresh,LandscapePrint,LandscapePrintSet,LandscapePrintSetInfo,LandscapeStatus} from '../lib/reader-production.ts';
@@ -13,6 +13,8 @@ import {landscapePrintHiddenSql,supersededSql} from '../lib/reader-repository.ts
 import type {StoryGenerator} from '../lib/reader-engine.ts';
 import {landscapeSourceReady,type ModelSnapshot} from '../lib/production-dag/document.ts';
 import {readerImageAsset,referenceImageKey} from '../lib/reader-image-assets.ts';
+import {promptRecord} from '../lib/reader-prompt-records.ts';
+import {hostConflict,hostPrompt,hostSubmissionFingerprint,readHostReceipt,storeHostImage,writeHostReceipt,type HostSubmission} from './host-work.ts';
 import {drawInput} from '../lib/production-dag/runner.ts';
 import {inputVersion,JobYield,productionJobId,type ProductionJob} from './production-queue.ts';
 import {transact} from './production-records.ts';
@@ -102,11 +104,12 @@ function setInfo(print:LandscapePrint,doc:Document,jobs:ProductionJob[],images:s
  const running=jobs.some(job=>job.state==='queued'||job.state==='running');
  const discardable=canDiscardPrint(print,jobs);
  const paused=print.control==='paused'&&(running||jobs.filter(job=>job.state==='succeeded').length<total);
- const artStyle=jobs.length?(JSON.parse(jobs[0].payload) as Payload).input.style?.artStyle:undefined;
+ const artStyle=print.style?.artStyle??(jobs.length?(JSON.parse(jobs[0].payload) as Payload).input.style?.artStyle:undefined);
+ const hostWaitingPage=print.drawBy==='host'&&ready<total?images.findIndex(image=>!image)+1:undefined;
  return {id:print.id,storyId:print.story.id,artStyle,createdAt,revision:print.story.revision,ready,total,matchesSavedPages:!!landscapePageOrder(doc,print),
   ...(print.replaces?{replaces:print.replaces}:{}),
-  discardable,...(paused&&jobs.some(job=>job.state==='running')?{awaitingSettle:true as const}:{}),
-  state:ready===total?'completed':paused?'paused':running?'running':'partial'};
+  discardable,...(hostWaitingPage?{hostWaitingPage}:{}),...(paused&&jobs.some(job=>job.state==='running')?{awaitingSettle:true as const}:{}),
+  state:ready===total?'completed':paused||hostWaitingPage?'paused':running?'running':'partial'};
 }
 
 // 按明确选择的套图读取可用图片。旧分镜使用该套图保存的稿件。
@@ -219,7 +222,7 @@ export class LandscapePrints{
    row.id,row.user_id,landscapePrintKind,print.id);
   const latest=latestByPage(jobs,job=>job.page);
   const active=latest.find(job=>job.state==='running'&&job.lease_until>now);
-  return {running:latest.some(job=>job.state==='running'||job.state==='queued'),
+  return {hostWaiting:print.drawBy==='host'&&latest.filter(job=>job.state==='succeeded'&&!this.readIssues.has(job.id)).length<print.story.pages.length,running:latest.some(job=>job.state==='running'||job.state==='queued'),
    activePage:active?active.page+1:undefined,
    // 书架轮询只看最新任务与已知读图故障，不逐幅读取成图。
    ready:latest.filter(job=>job.state==='succeeded'&&!this.readIssues.has(job.id)).length,total:print.story.pages.length,
@@ -283,6 +286,7 @@ export class LandscapePrints{
   if(!print)return;
   const {jobs,images,failed,running,unavailable}=await this.project(row,print);
   const ready=images.filter(Boolean).length,total=images.length;
+  if(print.drawBy==='host'&&ready<total)return {state:'partial',available:true,total,ready,images,failed:[],printId:print.id,control:print.control,matchesSavedPages:!!landscapePageOrder(doc,print),hostWaitingPage:images.findIndex(image=>!image)+1};
   const state=running?'running':ready===total?'completed':ready||failed.length||unavailable?'partial':'idle';
   const retryIssue=!running&&failed.length?(await this.retryPlan(row,failed)).issue:undefined;
   if(retryIssue)this.blockedRetries.add(print.id);
@@ -351,17 +355,21 @@ export class LandscapePrints{
    if(!story||!doc.plan||!dag||!story.pages.length||story.pages.some(page=>!page.image))throw new ReaderError(409,'请先完成竖图再绘制横图。');
    const refresh=command.refresh&&await this.refreshSource(row,doc,command.refresh);
    const inputs=this.drawingInputs(row,refresh?refresh.style:{artStyle:command.artStyle});
-   await requireProvider?.();
+   const host=command.drawBy==='host';
+   if(!host)await requireProvider?.();
    const issue=await this.referenceIssue(row.id,refresh?[inputs[refresh.index]]:inputs);
    if(issue)throw issue;
-   const next:LandscapePrint={id:randomUUID(),story,plan:doc.plan,frameKeys:dag.order,control:'active',modelSnapshot,
+   const next:LandscapePrint={id:randomUUID(),story,plan:doc.plan,frameKeys:dag.order,control:host?'paused':'active',...(host?{drawBy:'host',style:inputs[0].style}:{modelSnapshot}),
     ...(refresh?{replaces:refresh.print.id}:{})};
    const now=this.now();
    transact(this.database,db=>{
     if(print&&db.get(`SELECT 1 FROM production_jobs WHERE session_id=? AND owner_id=? AND kind=? AND version=? AND state IN ('queued','running')`,
      row.id,row.user_id,landscapePrintKind,print.id))throw new ReaderError(409,'横图仍在制作，请刷新后再试。');
     const current=db.get<SessionRow>(`SELECT * FROM story_rows stories WHERE id=? AND user_id=? AND NOT ${supersededSql()} AND NOT ${landscapePrintHiddenSql()}`,row.id,row.user_id);
-    if(!current||!landscapeSourceReady(documentOf(current))||command.startToken!==this.startToken(current))
+    // 竖图核对可能在参考图读完和保存授权之间标记丢失。
+    const hostBasisChanged=host&&current&&(current.document!==row.document||current.production_products!==row.production_products||
+     current.production_repair_budget!==row.production_repair_budget||current.production_complete!==row.production_complete);
+    if(!current||hostBasisChanged||!landscapeSourceReady(documentOf(current))||command.startToken!==this.startToken(current))
      throw new ReaderError(409,'作品已更新，请刷新后再试。');
     const currentDoc=documentOf(current);
     if(refresh){
@@ -386,6 +394,7 @@ export class LandscapePrints{
        JSON.stringify({input,reusedFrom:job.id}),JSON.stringify(result),100+input.index,now,now);
       continue;
      }
+     if(host)continue;
      db.run(`INSERT INTO production_jobs(id,session_id,owner_id,kind,pool,version,payload,state,priority,attempts,lease_until,created_at,updated_at)
       VALUES(?,?,?,?,'landscape',?,?,'queued',?,0,0,?,?)`,id,
       row.id,row.user_id,landscapePrintKind,next.id,JSON.stringify({input}),100+input.index,now,now);
@@ -394,6 +403,7 @@ export class LandscapePrints{
    return;
   }
   if(!print)throw new ReaderError(409,'请先启动横图。');
+  if(print.drawBy==='host')throw new ReaderError(409,'请用宿主提交未完成的横图。');
   if('control'in command){
    if(command.printId!==print.id)throw new ReaderError(409,'横图已更新，请刷新后再试。');
    if(command.control==='resume')await requireProvider?.();
@@ -435,6 +445,65 @@ export class LandscapePrints{
       throw new ReaderError(409,'横图已更新，请刷新后再试。');
    }
   });
+ }
+
+ /** 宿主套图无需排队。使用打印快照与现行参考竖图构造同一绘图请求。 */
+ async hostSteps(row:SessionRow){
+  const doc=documentOf(row),print=currentLandscapePrint(doc);
+  if(print?.drawBy!=='host'||!print.style||!doc.dag||!landscapeSourceReady(doc))return;
+  const {images,jobs,unavailable}=await this.project(row,print);
+  const selection=selectionSchema.parse(JSON.parse(row.selection));
+  const story={id:row.id,doc,dag:doc.dag,selection,confirmed:true,faults:[]};
+  const inputs=this.drawingInputs(row,print.style);
+  let referenceProblem:string|undefined;
+  const steps=[];
+  for(const input of unavailable?[]:inputs){
+   if(images[input.index])continue;
+   const issue=await this.referenceIssue(row.id,[input]);
+   if(issue){referenceProblem??=issue.message;continue;}
+   const key=referenceImageKey(row.id,input.reference);
+   const item={call:'drawLandscape',instances:[{node:'landscape',key:doc.dag!.order[input.index],id:print.id+':'+input.index,status:'missing' as const,blocked:false,ready:true}]};
+   const record=promptRecord(nativeImageInstructions,input.prompt,undefined,input.reference);
+   steps.push({step:hostPrompt(story,item,record,key?[key]:[],input.index+1,print.id),input});
+  }
+  return {print,steps,jobs,unavailable,referenceProblem};
+ }
+
+ async submitHost(row:SessionRow,submission:HostSubmission,complete:boolean){
+  const hash=hostSubmissionFingerprint(submission);
+  const replay=(db:ReadStatements)=>readHostReceipt(db,row.user_id,row.id,submission.requestId,hash);
+  const existing=transact(this.database,replay);
+  if(existing)return existing;
+  if(!complete)throw new ReaderError(409,'请先完成当前版本的竖版插图。');
+  if(!('image'in submission))throw new ReaderError(400,'横图需要提交图片文件。');
+  let asset:Awaited<ReturnType<typeof storeHostImage>>|undefined,adopted=false;
+  try{
+   const work=await this.hostSteps(row),target=work?.steps.find(({step})=>step.id===submission.work);
+   if(!work||!target||target.step.hash!==submission.hash)throw new ReaderError(409,work?.referenceProblem??hostConflict().message);
+   const {print,jobs}=work,{input}=target;
+   const image=await storeHostImage(this.media,row.id,input.index,'landscape',submission.image);
+   asset=image;
+   const committed=transact(this.database,db=>{
+    const previous=replay(db);if(previous)return {result:previous,adopted:false};
+    const current=db.get<SessionRow>(`SELECT * FROM story_rows stories WHERE id=? AND user_id=? AND NOT ${supersededSql()} AND NOT ${landscapePrintHiddenSql()}`,row.id,row.user_id);
+    if(!current||current.production_complete!==row.production_complete||current.document!==row.document||current.selection!==row.selection||current.production_products!==row.production_products)throw hostConflict();
+    const latest=latestByPage(db.all<ProductionJob>(printJobsQuery,row.id,row.user_id,landscapePrintKind,print.id),jobPage);
+    const original=jobs.find(job=>jobPage(job)===input.index);
+    if(jobSignature(latest.filter(job=>jobPage(job)===input.index))!==jobSignature(original?[original]:[]))throw hostConflict();
+    const now=this.now(),attempt=original?(JSON.parse(original.payload) as Payload).attempt??0:0;
+    const jobId=productionJobId(row.id,landscapePrintKind,print.id,original?input.index+':'+(attempt+1):String(input.index));
+    const record:Receipt={image:image.url,model:'host:'+submission.model,requestId:submission.requestId,usage:submission.usage??null};
+    db.run(`INSERT INTO production_jobs(id,session_id,owner_id,kind,pool,version,payload,result,state,priority,attempts,lease_until,created_at,updated_at)
+     VALUES(?,?,?,?,'landscape',?,?,?,'succeeded',?,0,0,?,?)`,jobId,row.id,row.user_id,landscapePrintKind,print.id,
+     JSON.stringify({input,...(original?{attempt:attempt+1}:{})}),JSON.stringify(record),100+input.index,now,now);
+    const result={requestId:submission.requestId,applied:'drawLandscape'};
+    writeHostReceipt(db,row.user_id,row.id,submission,hash,result,now);
+    return {result,adopted:true};
+   });
+   adopted=committed.adopted;
+   return committed.result;
+  }catch(error){const previous=transact(this.database,replay);if(previous)return previous;throw error;}
+  finally{if(asset&&!adopted)await this.media.delete(asset.key).catch(()=>{});}
  }
 
  async canResumeOffline(job:ProductionJob){
