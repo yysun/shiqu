@@ -911,7 +911,7 @@ export default function Reader(){
  {gen.controlError&&<div className="yu-toast" role="alert">{gen.controlError}</div>}
  {settings&&!story&&!workflowTarget&&!gen.active&&<Sheet title="舒服地读" onClose={()=>setSettings(false)}><div className="yu-setting-row"><div><strong>大一点的文字</strong><p>让画面上的旁白更容易读</p></div><button className={'yu-switch '+(largeText?'on':'')} role="switch" aria-checked={largeText} aria-label="大一点的文字" onClick={()=>{setLargeText(!largeText);localStorage.setItem('yiyu-large-text',largeText?'0':'1');}}><i/></button></div></Sheet>}
  {publicationDefaultsOpen&&<StoryPublicationDefaults onClose={()=>setPublicationDefaultsOpen(false)} onSaved={()=>notify('默认说明已保存，导出时会实时补全单篇未填写的内容。')}/>}
- {presentation&&<Sheet title="作品与导出" onClose={()=>{setPresentation(null);setPrintExportError(null);}}>
+ {presentation&&<Sheet title="作品导出" onClose={()=>{setPresentation(null);setPrintExportError(null);}}>
   <p className="yu-publication-work">{presentation.session?.story?.title||presentation.title}</p>
   {presentation.error?<div role="alert"><p>{presentation.error}</p><StoryFlowAction onClick={()=>{setPresentation({...presentation,error:undefined});setPresentationRead(value=>value+1);}}>重试打开</StoryFlowAction></div>
    :presentation.session?.story?<StoryDownloads story={presentation.session.story} exporting={!!exporting} onPublicationEdit={()=>setPublicationTarget(presentation.session!.story)}>

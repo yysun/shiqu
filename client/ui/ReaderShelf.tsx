@@ -107,7 +107,6 @@ export default function ReaderShelf({onControl,onLandscapeControl,onLandscape,on
   const story=item.story!,session=sessionById.get(item.id),generation=session?shelfGenerationStatus(session):null,number=edition(item,session);
   const total=story.frameCount,finished=total>0&&item.page+1>=total;
   const readingPosition=finished?`已读完 · ${total} 幅`:`第 ${item.page+1} / ${total} 幅`;
-  const readingProgress=<span className="yu-shelf-progress" aria-hidden="true"><i style={{width:`${total?Math.min(100,Math.round((item.page+1)/total*100)):0}%`}}/></span>;
   const feedback=session&&generation!.group!=='已完成'&&<div className="yu-shelf-generation-progress"><span role="status">{generation!.message}{shelfDrawingCount(session,generation!.group)}</span>{control(session,generation!.group)}</div>;
   const landscapeWork=session?.landscapeWork;
   const landscapeStatus=landscapeWork?.service?'横图等待绘图服务':landscapeWork?.action==='resume'?'横图已暂停':
@@ -130,20 +129,20 @@ export default function ReaderShelf({onControl,onLandscapeControl,onLandscape,on
      <span className="yu-shelf-landscape-status" role="status">{landscapeStatus} · <span className="yu-shelf-landscape-count">{landscapeWork.ready} / {landscapeWork.total} 幅</span></span>
      {landscapeControlLink}{landscapeModelLink}
     </div>}
-    {(onStorySettings||onPresentation)&&<div className="yu-shelf-card-links">
-     {onStorySettings&&<StoryFlowAction aria-label={'《'+item.title+'》故事设置'} onClick={()=>onStorySettings(item.id)}>故事设置</StoryFlowAction>}
-     {onPresentation&&<StoryFlowAction aria-label={'《'+item.title+'》作品与导出'} onClick={()=>onPresentation(item.id,item.title)}>作品与导出</StoryFlowAction>}
-    </div>}
-    {session&&onLandscape?<div className={'yu-shelf-reading-footer'+(finished?' finished':'')}>
-     {readingProgress}
-     <div className="yu-shelf-reading-meta"><span>{readingPosition}</span>
-      <StoryFlowAction aria-label={session.hasLandscape?`查看《${item.title}》横幅`:`《${item.title}》没有横幅，点击新建`}
-       onClick={()=>onLandscape(item.id,!!session.hasLandscape)}>{session.hasLandscape?'横幅':'没有横幅'}</StoryFlowAction>
-     </div>
-    </div>:<button className={'yu-shelf-reading-footer'+(finished?' finished':'')} aria-label={(finished?'重读《':'继续阅读《')+item.title+'》'} onClick={()=>finished?onOpen(story,true):onOpen(story)}>
-     {readingProgress}
-     <span className="yu-shelf-reading-meta"><span>{readingPosition}</span><span className="yu-shelf-continue">{finished?<>重读 <RotateCcw size={14}/></>:<>接着看 <ArrowRight size={15}/></>}</span></span>
-    </button>}
+    <div className="yu-shelf-card-bottom">
+     {(onStorySettings||onPresentation)&&<div className="yu-shelf-card-links">
+      {onStorySettings&&<StoryFlowAction aria-label={'《'+item.title+'》故事设置'} onClick={()=>onStorySettings(item.id)}>故事设置</StoryFlowAction>}
+      {onPresentation&&<StoryFlowAction aria-label={'《'+item.title+'》作品导出'} onClick={()=>onPresentation(item.id,item.title)}>作品导出</StoryFlowAction>}
+     </div>}
+     {session&&onLandscape?<div className="yu-shelf-reading-footer">
+      <div className="yu-shelf-reading-meta"><span>{readingPosition}</span>
+       <StoryFlowAction aria-label={session.hasLandscape?`查看《${item.title}》横幅`:`《${item.title}》没有横幅，点击新建`}
+        onClick={()=>onLandscape(item.id,!!session.hasLandscape)}>{session.hasLandscape?'横幅':'没有横幅'}</StoryFlowAction>
+      </div>
+     </div>:<button className="yu-shelf-reading-footer" aria-label={(finished?'重读《':'继续阅读《')+item.title+'》'} onClick={()=>finished?onOpen(story,true):onOpen(story)}>
+      <span className="yu-shelf-reading-meta"><span>{readingPosition}</span><span className="yu-shelf-continue">{finished?<>重读 <RotateCcw size={14}/></>:<>接着看 <ArrowRight size={15}/></>}</span></span>
+     </button>}
+    </div>
    </div>
   </div>;
  }

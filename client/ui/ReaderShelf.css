@@ -126,15 +126,15 @@
 .yu-shelf-generation-progress>.yu-generation-control{min-height:44px;padding:2px 0}
 .yu-shelf-landscape-status{flex:1 1 60px}
 .yu-shelf-landscape-count{white-space:nowrap}
+/* 卡片同排高度不同时，两行贴在一起靠底对齐。 */
+.yu-shelf-card-bottom{margin-top:auto}
 .yu-shelf-card-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px}
 .yu-shelf-card-links>.story-flow-link{white-space:nowrap}
-.yu-shelf-reading-footer{display:grid;gap:6px;width:100%;min-height:44px;margin-top:auto;padding:4px 0 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.yu-shelf-reading-footer{display:grid;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.yu-shelf-card-bottom .story-flow-link,.yu-shelf-reading-footer{min-height:32px}
 button.yu-shelf-reading-footer{cursor:pointer}
 .yu-shelf-reading-footer .story-flow-link{flex:none;white-space:nowrap;justify-content:flex-end}
 .yu-shelf-reading-footer:focus-visible{outline:2px solid #648354;outline-offset:2px;border-radius:4px}
-.yu-shelf-progress{display:block;height:3px;border-radius:3px;background:#e6eadc;overflow:hidden}
-.yu-shelf-progress>i{display:block;height:100%;border-radius:inherit;background:#7f9a63}
-.yu-shelf-reading-footer.finished .yu-shelf-progress>i{background:#a9b79a}
 .yu-shelf-reading-meta{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:24px;color:var(--yu-meta);font-size:var(--yu-meta-size);line-height:1.6}
 .yu-shelf-continue{display:inline-flex;align-items:center;gap:3px;flex:none;color:#35583e;font-size:12px}
 
