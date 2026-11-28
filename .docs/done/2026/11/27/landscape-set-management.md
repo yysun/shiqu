@@ -9,8 +9,8 @@
 ## 验证
 
 - 最终共享检出按整条横图改动的路径选择 60 个测试文件，717 项通过、3 项按条件跳过、0 失败。macOS 原生 27 项、类型检查和 lint 通过。三项跳过覆盖旧版书库回退或兼容夹具。
-- 浏览器复测了同画风暂停和完成套图、行内取消删除、两种 PDF 默认取已完成套图、切换零幅试印，以及短屏画风弹窗的可滚动卡片、确认与焦点返回。普通三行在 320、390 和 1280 CSS px 宽度下实测间距约 28 CSS px。 [套图列表](../../../../reviews/2026/11/27/landscape-generation-audit/final/mobile-same-style.jpg) · [Letter 试印](../../../../reviews/2026/11/27/landscape-generation-audit/final/mobile-letter-draft.jpg) · [320 × 480 弹窗](../../../../reviews/2026/11/27/landscape-generation-audit/final/mobile-short-style.jpg) · [最终浏览器记录](../../../../reviews/2026/11/27/landscape-generation-audit/final/checks.json)
-- 早期独立复测覆盖竖图重绘后横图保持可选、历史稿件与选中套图精确匹配、暂停未完成套图的实际 Letter PDF 拼版，以及完成套图删除和在途保护。 [横图套图与试印记录](landscape-print-editions.md) · [打印入口审核](../../../../reviews/2026/11/27/export-audit/README.md) · [横图界面审核](../../../../reviews/2026/11/27/landscape-generation-audit/README.md)
+- 浏览器复测了同画风暂停和完成套图、行内取消删除、两种 PDF 默认取已完成套图、切换零幅试印，以及短屏画风弹窗的可滚动卡片、确认与焦点返回。普通三行在 320、390 和 1280 CSS px 宽度下实测间距约 28 CSS px。 [套图列表](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/landscape-generation-audit/final/mobile-same-style.jpg) · [Letter 试印](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/landscape-generation-audit/final/mobile-letter-draft.jpg) · [320 × 480 弹窗](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/landscape-generation-audit/final/mobile-short-style.jpg) · [最终浏览器记录](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/landscape-generation-audit/final/checks.json)
+- 早期独立复测覆盖竖图重绘后横图保持可选、历史稿件与选中套图精确匹配、暂停未完成套图的实际 Letter PDF 拼版，以及完成套图删除和在途保护。 [横图套图与试印记录](landscape-print-editions.md) · [打印入口审核](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/export-audit/README.md) · [横图界面审核](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/landscape-generation-audit/README.md)
 
 ## 备注
 

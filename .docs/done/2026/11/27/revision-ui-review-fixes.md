@@ -3,7 +3,7 @@
 ## 交付
 
 - 制作时间线用箭头表示「待继续」，主动暂停显示暂停符号。整篇重绘预览只给出一次总数，局部重绘仍列出幅号。自动幅数重编的文案同时交代已有图失效和新幅数待定。实现 `e4fbed88`。
-- 在正式应用与隔离书库中验收了三个默认和悬停链接，以及键盘焦点。重建八页指南，附 23 幅新截图与 3 幅补充截图。 [截图与核验](../../../../reviews/2026/11/27/revision-pdf-ui-audit.md#retaken-screenshot-set) · [PDF](../../../../reviews/2026/11/27/拾趣修订流程-按钮与实测截图.pdf)
+- 在正式应用与隔离书库中验收了三个默认和悬停链接，以及键盘焦点。重建八页指南，附 23 幅新截图与 3 幅补充截图。 [截图与核验](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/revision-pdf-ui-audit.md#retaken-screenshot-set) · [PDF](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/%E6%8B%BE%E8%B6%A3%E4%BF%AE%E8%AE%A2%E6%B5%81%E7%A8%8B-%E6%8C%89%E9%92%AE%E4%B8%8E%E5%AE%9E%E6%B5%8B%E6%88%AA%E5%9B%BE.pdf)
 
 ## 复核
 
@@ -35,6 +35,6 @@ VR review round: 1; reviewer: not applicable
 | 窄屏布局 | 通过。320 × 900 下同组链接共行靠右换行，步骤动作对齐且页面宽度为 320 CSS px。编辑器底部可见。 |
 | 重建 PDF | 通过。八页逐页渲染和文本提取。核对上沿、首页留白、图注和 23 个现行图片对象。保存、取消及关闭说明与现行行为相符。 |
 
-[逐项截图、测量和 PDF 核验](../../../../reviews/2026/11/27/revision-pdf-ui-audit.md#post-fix-verification)
+[逐项截图、测量和 PDF 核验](https://github.com/yysun/shiqu/blob/73d6a18149c351155945d302c2aad2e981de7117/.docs/reviews/2026/11/27/revision-pdf-ui-audit.md#post-fix-verification)
 
 VR passed: all acceptance criteria complete
