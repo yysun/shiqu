@@ -131,7 +131,7 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 宿主可自行搜寻并选定可使用的网络文本，也可先写完整的原创底稿。用 `stories create --input <私有JSON文件> --request-id <UUID> --data-dir <目标书库>` 直接建一篇暂停的新作品。输入 `{"original":{"kind":"original","title":"标题","text":"完整正文","author":"原作者"}}`，作者可省略。网络文本改用 `kind:"web"`，附 HTTP(S) `url` 和 `license` 使用依据。可加 `settings` 指定主题或制作偏好。正文最多 12,000 个 UTF-16 单元，原样随作品保存。拾趣使用提交的正文，不下载网页。通过 `stories source ID` 核对底稿与出处，确认制作保留当时的暂停或停止状态。更换底稿时新建故事。
 
 1. 用户授权宿主处理本阶段后，使用已保存的独立底稿或已有选题入口选定可离线核对的原文。先读 `stories current` 与 `lifecycle.control`。故事进行中时用 `stories pause`，确认回执仍指向同一当前版且控制为暂停；已暂停或停止时沿用原状态。已保存等待继续的修订用 `stories continue <新id> --paused`，在同一操作中授权新版并保持暂停。CLI 保持单独使用时不满足宿主入口的条件。
-2. `stories work ID` 先保存无需模型的步骤并采用已有结果，再返回可提交的步骤。每项包含 `id`、`hash`、`call`、内置 `instructions`、`input`、文字输出 `schema` 或绘图 `referenceFiles`。查询 `api GET reader/sessions/ID/host-work` 只读。
+2. `stories work ID` 先保存无需模型的步骤并采用已有结果，再返回可提交的步骤。每项包含 `id`、`hash`、`call`、内置 `instructions`、`input`、文字输出 `schema` 或绘图 `referenceFiles`。参考文件位于私有书库，只允许读取。需要转换或裁切时，先复制到书库外的私有临时目录，再操作副本。查询 `api GET reader/sessions/ID/host-work` 只读。
 3. 保留内置提示词及 JSON 结构。在没有起草上下文的新会话中执行审片，提交审片报告 JSON。由拾趣判定通过、要求修订或等待读者处理。使用 `stories submit ID --work STEP_ID --hash HASH --model MODEL --request-id UUID --input result.json` 交回结果。绘图使用 `--image FILE`，引用当前步骤给出的图片。竖图接受接近 9∶16 的 PNG、JPEG 或 WebP，横图为 3∶2。每项都使用新的操作 UUID；相同提交重放时沿用原编号。
 4. 暂停失败时重新读取当前版本与 `lifecycle`，暂停或停止未生效就结束本次宿主写入。故事已完成时说明完成；版本已换时报告新版本；服务暂不可用时保留停点并说明原因。已有调用在途时等待受影响步骤收尾；已有授权的队列重试留给读者处理。遇到丢图时在阅读器核对，再为列出的恢复步骤提交图片。
 5. 每次提交后重新读取工作和正式详情。宿主在完成、部分完成、失败或取消时都保留当前控制。完成时说明结果；尚有工作且用户希望交回队列时，提示在阅读器点「恢复生成」或在 CLI 执行 `stories resume` 后显式 `stories run`。恢复必须由用户明确授权。修订若仍待继续，先核对并授权当前修订。

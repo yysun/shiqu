@@ -2711,3 +2711,81 @@ PDF 不选用旧画风的失效横图。
 ### Evidence Required
 
 保存取消前后的提交、版本及调用数，确认后与完成后的阅读器状态、图像可读性，两次请求返回的版本 ID，以及全部实际派发幅号。C008 的旧构建记录只供追溯。
+
+## STORY-LIFECYCLE-C070 — 宿主与队列逐步保存同一份制作 DAG
+
+<a id="case-c070"></a>
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · DAG 状态一致
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+同一制作输入和受控结果分别经 CLI 宿主提交和后台队列，按实际保存检查点核对产物、硬输入、接续工作及读者进度。
+
+### Preconditions
+
+两个独立测试书库，内置原文可核对，Node 24 下运行正式服务和受控提供方。
+
+### Test Data
+
+有确认门槛的已选故事与需离线核对原文的直接制作故事。单次配文修订、四幅可区分的竖图、同一自动幅数及审核规则。
+
+### Runner Instructions
+
+运行 [逐步等价测试](../../tests/host-work-equivalence.test.mjs)。队列工作用 `run`，宿主用 `stories work` 与 `stories submit`。在真实提交成功后读取状态。比较时转换随机画幅身份、原文读取时间和媒体地址，按实际媒体字节核对图像。
+
+### Expected Outcome
+
+两条路径的对应检查点顺序相等。产物内容、指纹和硬输入、后续工作、审核、完成判定，以及 CLI、详情和书架的制作进度一致。
+
+### Negative Assertions
+
+宿主路径不创建队列任务，不把暂停或队列正在计时当作产物状态。
+
+### Evidence Required
+
+构建、隔离环境、比较通过的步骤列表和执行日志。
+
+## STORY-LIFECYCLE-C071 — 宿主编号场景补验
+
+<a id="case-c071"></a>
+
+- State: READY
+- Priority: P1
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · DAG 场景覆盖
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+核对 DAG 8、17、18、24、26、33、34、35、47、48、57、59 的现行 CLI 分支。
+
+### Preconditions
+
+独立测试书库和受控提供方。有明确分支的场景按正式操作逐路径执行。
+
+### Test Data
+
+部分分镜、双人物、放行后编辑、手改配文、合并拆分、结语，以及八幅竖图和横图套图。
+
+### Runner Instructions
+
+运行 [编号场景补验](../../tests/host-work-scenarios.test.mjs)。用现行 CLI 提交设置、编辑、审片和绘图，队列路径用正式队列，并逐场景执行断言。
+
+### Expected Outcome
+
+两条路径各自证明旧结果不能覆盖新版、变更只触发有依赖的工作、重编前提示手改损失、手工结语被保留、原横图套图可打印、个别横图待提交或失败时竖图仍能完整导出。
+
+### Negative Assertions
+
+第 34 号的合并拆分场景验证身份和手改保留，同输入新幅的图像复用单独核对。第 35、47 号缺少的历史 UI 或手动重排入口不计为通过。第 59 号分别验证队列故障与宿主输入拒绝、丢图。
+
+### Evidence Required
+
+每个用例的原编号、分支、运行结果和构建信息。

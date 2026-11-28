@@ -22,12 +22,13 @@ import {artStyleSettings,sameArtDirection} from '../lib/reader-styles.ts';
 import {invalidateStoryBrief,storyBriefVerified} from '../lib/reader-story-brief.ts';
 import {commandReceipt,recordNoop} from './reader-commands.ts';
 import {authorizeSetup,type SetupState} from '../lib/production-lifecycle.ts';
-import {isImportedBookId,manuscriptBookId} from '../lib/reader-books.ts';
+import {isImportedBookId,isManuscriptBookId,manuscriptBookId} from '../lib/reader-books.ts';
 import type {Manuscript,OriginalSource} from '../lib/reader-source-types.ts';
 import {preparationOriginal} from '../lib/reader-preparation.ts';
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const currentStory=`NOT ${supersededSql()} AND NOT EXISTS(SELECT 1 FROM library_deletions WHERE story_id=stories.id AND user_id=stories.user_id)`;
 async function intakeSelection(input:Selection,books?:LocalBooks){
+ if(isManuscriptBookId(input.bookId))throw new ReaderError(400,'创建独立底稿故事时请提交 original。');
  if(input.discovery?.mode==='title'){
   if(input.source)throw new ReaderError(400,'请填写目标标题并选择章节范围，不要同时直接选择另一篇故事。');
   if(!books||!await books.book(input))throw new ReaderError(400,'按标题提取需要可核对原文的本地书籍，请选择书库中的书。');

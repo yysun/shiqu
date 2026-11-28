@@ -2,7 +2,30 @@
 
 需求：[req-host-generation.md](../../../../reqs/2026/11/28/req-host-generation.md)。故事基线：`6c68b53b0c39116f3e1f891eb6c7e7399b11f9b5`。
 
-## 独立底稿
+## 补验
+
+交付记录只代表本地实现检查点。建立同一受控提供方输入下的宿主与队列对照，观察实际保存后的状态，逐步比较产物及其有效性、硬输入、后续可做工作和三处读者进度。固定或归一化仅由运行身份造成的差别，保留有语义的输入和输出。旧探针按原六项补证，所有现行场景按编号记录实测、等价对照及缺少入口的分支。
+
+- [x] 提取复用的宿主驱动。两组四幅作品比较 25 个已保存结果或完成检查点，覆盖确认前选题准备与直接制作的离线原文核对。[C070](../../../../../.tests/story-lifecycle/CASES.md#case-c070)
+- [x] 用正式 CLI 与队列补 8、17、18、24、26、33、34、35、47、48、57、59 的下列分支。[C071](../../../../../.tests/story-lifecycle/CASES.md#case-c071)
+- [x] 把独立底稿拆为单独需求，补旧版行为说明和书目标识输入校验。已有实现提交保留。[独立底稿](../../../../reqs/2026/11/28/req-standalone-manuscripts.md)
+- [x] 保留恢复任务的规则写入一般生命周期。横图原图和 PDF 随仓库归档，技能注明私有参考文件只读。[视觉证据](../../../../reviews/2026/11/28/host-generation/review.md)
+
+逐步对照比较真实提交后持久化的文字、图像字节、产物记录及其硬输入哈希、有效性、后续请求、修订事件和 CLI/详情/书架进度。两份书库使用相同作品 UUID 固定请求变化种子；画幅 ID、媒体路径和原文读取时间按其语义归一化。观察窗回读验证同一份文档与设置。定位范围为已接收结果和完成检查点，初始化及独立的刷新写入未逐笔观察。
+
+| 新增宿主与队列对照 | 已核分支 |
+| --- | --- |
+| 8、17、18、33、48 | 部分分镜时两项要求同时修改并重新编排；外观只触发入画人物影响的重绘；全篇及局部放行随相关输入失效；手改损失可预览、拒绝和确认；仅改结语沿用逐幅结论与竖图 |
+| 24、26、34、57 | 第 8 幅竖图重绘后原横图仍可按套打印；恢复旧输入采用保存的提纲；合并拆分保留未动身份及手改、重绘说明。新幅复用同输入旧图另有定向测试 |
+| 35、47、59 | 实际绘图区分入画者与配文提及者；用现行分镜编辑改变揭示位置后，全篇验收阻断；宿主图片输入被拒或丢失、队列横图第 8 幅失败时均可导出完整竖图 |
+
+仍缺 27 个编号的宿主与队列逐案对照：1、2、3、4、6、9、10、12、13、14、15、16、19、25、28、30、31、36、37、40、41、42、43、49、52、56、58。已有对照的编号中，第 8 号的画风与验收同时修改、第 26/34 号的同输入新幅复用仍缺逐案对照。第 35 号编辑器提示和第 47 号手动重排入口也缺直接证据。原计划的每个负向探针对应队列副本和横图逐次持久化对照保留待验。
+
+阶段 0 的宿主探针证据更新：提示词与 schema 对照、同编号重放、无效 schema 或哈希不落库、修订事件、旧提纲与旧图复用、在途排除及双连接下恢复和替换竞态均有执行证据。[宿主验收用例](../../../../../tests/host-work.test.mjs) · [逐步等价测试](../../../../../tests/host-work-equivalence.test.mjs) · [编号补验](../../../../../tests/host-work-scenarios.test.mjs)
+
+影响测试 490 项通过、2 项跳过，类型检查与 lint 通过。C070 和 C071 的开发运行均为 PASS。整体 VR 仍为 incomplete。[影响测试记录](../../../../../.data/test-plans/2026-11-28T15-22-52-966Z-b265b0a1/run.json) · [用例运行记录](../../../../../.tests/story-lifecycle/RUNS.md)
+
+## 独立底稿的历史计划
 
 此前已用临时库证明导入单篇 TXT 能取得第一项宿主准备提示词。用户确认可以由宿主自行查找或创作底稿。直接创建作品沿用 `stories create`，接受 `original` 和可选 `settings`，通过可信 CLI 进入现有创建、准备与版本链路。正文保留原样，非空且最多 12,000 个 UTF-16 单元，标题单行最多 100，作者最多 100，出处和授权依据各最多 1,000，沿用 32,768 单元的请求上限。网络来源使用无账号密码的绝对 HTTP(S) 出处及授权依据，原创没有外部网址。
 
@@ -109,10 +132,10 @@ AR review round: 2; reviewer: reused
 - [x] `server/dag-production.ts`、`lib/reader-api.ts`、`server/headless-cli.ts`：`stories continue --paused` 在同一事务中清除修订等待并保持暂停，有重放回执。`production-control` 的严格请求 schema 为 `continue` 增加 `paused:true` 字段。
 - [x] `lib/reader-api.ts`：`GET sessions/<id>/host-work`、`POST sessions/<id>/host-work/refresh`、`POST sessions/<id>/host-work`（JSON 结果或图片上传，含步骤编号、请求哈希和操作编号），经 `saveStory` 执行，冲突返回 409 并说明原因。
 - [x] `server/headless-cli.ts`：`stories work <id>`（写入命令：先 refresh 再列出步骤）与 `stories submit <id> --work <编号> --hash <请求哈希> --model <声明> --request-id <UUID> (--input result.json | --image 文件)`，`help --json` 给出示例。
-- [ ] 宿主驱动夹具 `tests/fixtures/host-driver.mjs`：现有 `replies()` 返回的是解析后的 DAG 值，宿主入口要的是提供方原始 JSON。为每种调用写一个反向编码器（例如编排的 `frames[{number,…}]`、审片的问题与验收报告），宿主驱动用它生成提交，队列对照副本用同一编码器构造受控 `textCall`。夹具循环执行 refresh、生成、写入，直到没有步骤或需要读者处理。
-- [ ] 等价测试 `tests/host-work-equivalence.test.mjs`（竖图部分）：一篇 4 幅故事以两个独立作品家族各制作一份，一份经队列，一份经宿主，结果来自同一编码器。每步之后比较 DAG 文档、`work()`、`lifecycle`、审核状态和完成判定，直到 completed。归一化规则：画幅编号按顺序对应，图片按内容哈希比较，忽略模型名、带作品编号的种子与请求标识、任务与尝试记录、读者控制与 CLI 保持。其余任何差异即失败。
+- [x] 宿主驱动夹具 `tests/fixtures/host-driver.mjs` 循环执行 refresh、生成、写入，直到没有步骤或需要读者处理。两条路径复用 `productionFixture` 已有的原始提供方回执，覆盖本轮实测调用，无需为这些调用反向编码 `replies()` 的解析结果。
+- [x] 等价测试 `tests/host-work-equivalence.test.mjs` 的竖图主路径。两组四幅故事各走同输入的宿主和队列，连续比较真实接受的结果及最终状态，归一化和未覆盖保存边界见[补验](#补验)。
 - [ ] 测试 `tests/host-work.test.mjs`（文字与竖图部分）：派发门槛（进行中的故事被拒，只有 CLI 保持、控制为进行的故事同样被拒，暂停与停止可用）、有星标参考时的 `GET` 不写入、文字写入与 schema 拒绝、竖图比例拒绝、旧哈希与错步骤拒绝、操作编号重放、`stories continue --paused`、全程无队列任务、图片头有效但实际图像损坏时拒绝、已确认的宿主图片丢失后重新提交。
-- [ ] 登记：本阶段的测试文件登记到 `tests/manifest.json` 并写明 `covers`；`scripts/test-plan.mjs` 映射 `server/host-work.ts` 与 `tests/fixtures/host-driver.mjs`。
+- [x] 本阶段的测试文件和夹具消费者登记在 `tests/manifest.json` 的 `covers`。影响计划已选中三个宿主测试文件。
 - [x] 文档（同一提交）：`skills/shiqu/SKILL.md` 增加标为试验的宿主入口一节（暂停或 `continue --paused`、`stories work` 是写入命令、提交、审片须在新会话、拒绝后的处理；宿主写入后故事带 CLI 保持，CLI `stories resume` 之后须 `stories run` 才派发，在阅读器中恢复会解除保持），并改写「同一生产实现」一条；`.docs/use-as-skill.md` 加一个示例；`.docs/story-production-dag.md` 写明宿主结果的写入路径与免费复用；`.docs/story-production-lifecycle.md` 写明派发门槛与 `continue --paused`；`.docs/user-guide.md` 的 CLI 用法。
 
 ### 阶段 3 · 宿主横图
@@ -181,7 +204,7 @@ AR review round: 2; reviewer: reused
 
 - 受控宿主流程、队列对照和调用原始 JSON 共用 `tests/host-work.test.mjs` 与现有生产夹具。已验证相同文字契约和分镜、审片与修订额度、提交重放、并发恢复、免调用图片采用、暂停中的修订和横图单幅替换。
 - 当前阶段的自动检查通过。改变测试范围的检查 769 通过、3 跳过；另外运行的受控提供方与制作场景 178 通过、1 跳过；原生源测试 18 通过。宿主定向集成测试 14 通过。
-- 已完成应用内浏览器的前后对照，原图和 [PDF](../../../../reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) 留在本机审阅目录。
+- 已完成应用内浏览器的前后对照，原图与 [PDF](../../../../reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) 当前作为本故事的 Git 归档。
 - CR fixed: retained paid portraits and recovery-owned jobs are protected during host takeover; rerun result passed.
 - CR risk: non-low — existing queue jobs and persisted paid results.
 - CR review round: 4; reviewer: reused

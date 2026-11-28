@@ -2,41 +2,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {mkdir,readFile,symlink,writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createCanvas} from '@napi-rs/canvas';
 import {strFromU8,unzipSync} from 'fflate';
-import {productionFixture,selection,until} from './fixtures/production.mjs';
+import {until} from './fixtures/production.mjs';
+import {jobs,runHost,setup,source,storySelection,submitArgs} from './fixtures/host-driver.mjs';
 import {saved} from './fixtures/production-dag-story.mjs';
-import {withLocalOriginal} from '../server/local-generation.ts';
-import {executeHeadless} from '../server/headless-cli.ts';
 import {emptyPublication} from '../lib/story-publication.ts';
 import {zipMetadataStory} from '../lib/reader-zip-content.ts';
 import {assertStoryWebp} from '../lib/story-webp-metadata.ts';
-
-const repository=process.cwd();
-const source={edition:'534f63d1b695bb00458836d43873a19eb3e72d9ca890945ea4afcf395df5af4d',sectionId:'zhuangzi-02',firstUnit:'zhuangzi-02-070',lastUnit:'zhuangzi-02-070'};
-const storySelection={...selection,length:4,source};
-
-async function setup(t){
- const f=await productionFixture(t);
- f.options.production={autoStart:false};
- await mkdir(path.join(f.root,'data'),{recursive:true});
- await symlink(path.join(repository,'data/library'),path.join(f.root,'data/library'),'junction');
- await f.restart();
- f.control.hold=false;
- const generator=f.generation.generator;
- f.generation.generator=()=>withLocalOriginal(generator(),f.app.services.localBooks,f.app.services.media);
- const cli=(args,input)=>executeHeadless(repository,args,{cwd:f.root,host:{directory:f.dataDirectory,application:f.app},...(input===undefined?{}:{input})});
- const create=async()=> (await cli(['stories','create'],{selection:storySelection,intake:false})).session.id;
- return {...f,app:f.app,cli,create};
-}
-
-function submitArgs(id,step,requestId=randomUUID()){
- return ['stories','submit',id,'--work',step.id,'--hash',step.hash,'--model','controlled','--request-id',requestId];
-}
-
-const jobs=async(f,id)=> (await f.app.services.database.prepare('SELECT * FROM production_jobs WHERE session_id=?').bind(id).all()).results;
 
 test('standalone web and original manuscripts complete through host CLI and retain provenance in the public ZIP',async t=>{
  const f=await setup(t);
@@ -52,6 +27,13 @@ test('standalone web and original manuscripts complete through host CLI and reta
  for(const malformed of [{...web,url:undefined},{...web,url:'file:///tmp/story'},{...web,url:'https://user:pass@example.invalid/story'},{...web,license:''},{...original,url:web.url},{...original,text:' \n '},{...original,title:'庖丁\0解牛'}])
   await assert.rejects(create(malformed),/底稿或制作设置无效/);
  assert.deepEqual(await f.cli(['stories','list']),[]);
+ const bookId='standalone-manuscript-'+randomUUID();
+ await assert.rejects(f.cli(['stories','create'],{...storySelection,bookId}),/请提交 original/);
+ const {session:ordinary}=await f.cli(['stories','create'],{...storySelection,source:undefined});
+ await assert.rejects(f.cli(['stories','setup',ordinary.id],{action:'conditions',generation:ordinary.intake.generation,
+  conditions:{bookId,theme:'原典故事',productionPrompt:''}}),/请提交 original/);
+ const unchanged=await f.cli(['stories','get',ordinary.id]);
+ assert.deepEqual([unchanged.selection,unchanged.intake],[ordinary.selection,ordinary.intake]);
  const webRequest=new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:randomUUID(),original})});
  assert.equal((await f.app.handle(webRequest)).status,403);
 
@@ -191,12 +173,14 @@ test('host and queue use the same contracts and adopt the same caption repair th
    await f.cli([...args,'--image',image]);
   }else{
    const snapshot=await saved(f,id);
+   const result=await f.planned(JSON.stringify(step.input),step.schema);
    if(!replayed){
     await assert.rejects(f.cli(args,{}),/输出契约/);
+    await assert.rejects(f.cli(submitArgs(id,{...step,hash:'0'.repeat(64)}),result),/更新|当前/);
     assert.deepEqual(await saved(f,id),snapshot);
+    assert.deepEqual((await f.cli(['stories','get',id])).lifecycle.faults,[]);
    }
    prompts.push(step);
-   const result=await f.planned(JSON.stringify(step.input),step.schema);
    if(step.call==='storyboard'){
     const invalid=structuredClone(result);invalid.frames[1].number=invalid.frames[0].number;
     await assert.rejects(f.cli(args,invalid),error=>error.details.status===400);
@@ -413,8 +397,9 @@ test('host work adopts a retained paid portrait when only the book reference cha
  assert.equal(f.control.calls.length,0);
 });
 
-test('host commit rejects a concurrent resume after image validation and cleans the staged asset',async t=>{
+for(const action of ['resume','replace'])test(`host commit rejects a concurrent ${action} after image validation and cleans the staged asset`,async t=>{
  const {authorizeControl}=await import('../server/reader-commands.ts');
+ const {createApplication}=await import('../server/app.ts');
  const f=await setup(t),id=await f.create();
  await f.cli(['stories','pause',id]);
  let drawing;
@@ -424,23 +409,35 @@ test('host commit rejects a concurrent resume after image validation and cleans 
   await f.cli(submitArgs(id,step),await f.planned(JSON.stringify(step.input),step.schema));
  }
  assert.ok(drawing);
- const filename=path.join(f.root,'resume-race.png');
+ const filename=path.join(f.root,'commit-race.png');
  await writeFile(filename,createCanvas(54,96).toBuffer('image/png'));
  const media=f.app.services.media,write=media.put.bind(media);
- let staged;
+ const writer=createApplication(f.options);
+ t.after(()=>writer.close());
+ const revision=await f.cli(['stories','revisions',id]),child=randomUUID();
+ let staged,changed=false;
  media.put=async(key,bytes,options)=>{
   await write(key,bytes,options);
   if(key.includes('/artifacts/')){
    staged=key;
-   await authorizeControl(f.app.services.database,f.app.services.ownerId,id,randomUUID(),'resume');
+   if(action==='resume')await authorizeControl(writer.services.database,f.app.services.ownerId,id,randomUUID(),'resume');
+   else{
+    const response=await writer.handle(new Request(`http://localhost/api/reader/sessions/${id}/revisions`,{
+     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId:child,token:revision.token,changes:{reviewNotes:'请复核旁白中的因果。'}}),
+    }));
+    assert.ok(response.ok,await response.text());
+   }
+   changed=true;
   }
  };
  const args=[...submitArgs(id,drawing),'--image',filename];
  await assert.rejects(f.cli(args),error=>error.details.status===409);
- assert.ok(staged);
+ assert.ok(staged&&changed);
  assert.equal(await media.get(staged),null);
  assert.equal((await saved(f,id)).images.filter(Boolean).length,0);
  assert.deepEqual(await jobs(f,id),[]);
+ assert.equal(await f.app.services.database.prepare('SELECT request_id FROM reader_commands WHERE request_id=?').bind(args[args.indexOf('--request-id')+1]).first(),null);
+ if(action==='replace')assert.equal((await f.cli(['stories','current',id])).id,child);
 });
 
 test('DAG 3, 6, 15, 16 and 26: a revised requirement or caption reopens review while saved pictures remain available',async t=>{
@@ -490,21 +487,6 @@ test('DAG 3, 6, 15, 16 and 26: a revised requirement or caption reopens review w
  assert.deepEqual(await bytes(finished),await bytes(original));
  assert.deepEqual(await jobs(f,caption.id),[]);
 });
-
-async function runHost(f,id,{until=()=>false,limit=100}={}){
- const file=path.join(f.root,'test-portrait.png');
- await writeFile(file,createCanvas(54,96).toBuffer('image/png'));
- const seen=[];
- for(let count=0;count<limit;count++){
-  const {steps,reason}=await f.cli(['stories','work',id]),[step]=steps;
-  if(!step||until(step))return {seen,step,reason};
-  seen.push(step);
-  const args=submitArgs(id,step);
-  if(step.call==='draw')await f.cli([...args,'--image',file]);
-  else await f.cli(args,await f.planned(JSON.stringify(step.input),step.schema));
- }
- assert.fail('Host fixture exceeded its step budget');
-}
 
 test('DAG 42: a confirmed portrait loss can be repaired through the paused host without another queue job',async t=>{
  const f=await setup(t),id=await f.create();
@@ -773,7 +755,7 @@ test('DAG 25 and 56: automatic length receives a real frame-count check through 
  assert.deepEqual(await jobs(f,session.id),[]);
 });
 
-test('an authorized recovery stays queued when a reader pauses with the story open',async t=>{
+for(const action of ['pause','stop'])test(`an authorized recovery waits when the reader uses ${action} with the story open`,async t=>{
  const f=await setup(t);
  const id=randomUUID();
  await f.json('sessions','POST',{requestId:id,selection:storySelection});
@@ -787,13 +769,15 @@ test('an authorized recovery stays queued when a reader pauses with the story op
  try{
   const recovery=await f.cli(['stories','retry',id],{faultId:fault.id});
   assert.ok((await jobs(f,id)).some(job=>job.recovery_id===recovery.requestId&&job.state==='queued'));
-  await f.json(`sessions/${id}/production-control`,'POST',{action:'pause'});
+  await f.json(`sessions/${id}/production-control`,'POST',{action});
+  const calls=f.control.dagCalls.length;
+  release();
   await f.app.services.production.tick();
   assert.ok((await jobs(f,id)).some(job=>job.recovery_id===recovery.requestId&&job.state==='queued'));
+  assert.equal(f.control.dagCalls.length,calls);
   assert.match((await f.cli(['stories','work',id])).reason,/已有恢复授权/);
   f.control.beforeText=null;
   await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});
-  release();
   await until(async()=>{
    const receipt=await f.app.services.database.prepare('SELECT status FROM reader_commands WHERE request_id=?').bind(recovery.requestId).first();
    return receipt?.status==='succeeded';
