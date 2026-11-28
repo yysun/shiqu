@@ -128,7 +128,9 @@
 .yu-shelf-landscape-count{white-space:nowrap}
 .yu-shelf-card-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px}
 .yu-shelf-card-links>.story-flow-link{white-space:nowrap}
-.yu-shelf-reading-footer{display:grid;gap:6px;width:100%;min-height:44px;margin-top:auto;padding:4px 0 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.yu-shelf-reading-footer{display:grid;gap:6px;width:100%;min-height:44px;margin-top:auto;padding:4px 0 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+button.yu-shelf-reading-footer{cursor:pointer}
+.yu-shelf-reading-footer .story-flow-link{flex:none;white-space:nowrap;justify-content:flex-end}
 .yu-shelf-reading-footer:focus-visible{outline:2px solid #648354;outline-offset:2px;border-radius:4px}
 .yu-shelf-progress{display:block;height:3px;border-radius:3px;background:#e6eadc;overflow:hidden}
 .yu-shelf-progress>i{display:block;height:100%;border-radius:inherit;background:#7f9a63}

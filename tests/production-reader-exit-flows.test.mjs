@@ -559,6 +559,12 @@ test('an older version keeps its landscape failure and dedicated Retry after a r
 test('a completed landscape set is printable from a revised story in the original order',async t=>{
  const f=await productionFixture(t),{id}=await completedStory(f,{length:4}),route=`sessions/${id}/landscape`;
  f.control.hold=false;
+ const render=await surfaces();
+ const before=await f.json('library/shelf');
+ assert.equal(before.find(row=>row.id===id).hasLandscape,undefined);
+ const unprinted=shelfEntry(render.shelf(before),id);
+ assert.ok(enabledActions(unprinted).includes('没有横幅'));
+ assert.doesNotMatch(unprinted,/接着看/);
  await f.json(route,'POST',{startToken:(await f.json(route)).startToken});
  await until(async()=>(await f.json(route)).state==='completed');
  const original=(await f.json(route)).images;
@@ -580,7 +586,13 @@ test('a completed landscape set is printable from a revised story in the origina
  assert.deepEqual(selected.images,original);
  const status=await f.json(`sessions/${child}/landscape`);
  assert.equal(status.ready,0);
- assert.equal((await surfaces()).landscapeStepCompleted(status,[print]),false);
+ assert.equal(print.matchesSavedPages,false);
+ assert.equal(render.landscapeStepCompleted(status,[print]),true);
+ const shelf=await f.json('library/shelf');
+ assert.equal(shelf.find(row=>row.id===child).hasLandscape,true);
+ const previewable=shelfEntry(render.shelf(shelf),child);
+ assert.ok(enabledActions(previewable).includes('横幅'));
+ assert.doesNotMatch(previewable,/接着看/);
  assert.equal(f.control.calls.filter(call=>call.landscape).length,4);
 });
 
@@ -1240,7 +1252,9 @@ test('a portrait fault leaves an existing partial print visible and independentl
  assert.ok((await f.request(`sessions/${id}/image-health`,'POST',{page:3,image})).ok);
  const failed=await f.read(id);
  assert.equal(failed.state,'failed');
- assert.match((await surfaces()).settings(failed),/横版插图（可选）/);
+ const markup=(await surfaces()).settings(failed);
+ assert.match(markup,/>横版插图<\/strong>/);
+ assert.doesNotMatch(markup,/横版插图（可选）|按原图和分镜绘制/);
  const status=await f.json(route);assert.ok(status.retryToken);assert.equal(status.startToken,undefined);
  const dag=(await saved(f,id)).dag,before=f.control.calls.length;
  f.control.beforeImage=null;
@@ -1272,7 +1286,7 @@ test('failed re-preparation stays retryable on the shelf while the completed sto
  await control(f,id,'reprepare');
  await until(async()=>(await f.read(id)).lifecycle.faults.some(fault=>fault.stage==='prepare'));
  const render=await surfaces(),card=shelfEntry(render.shelf(await f.json('library/shelf')),id);
- assert.match(card,/重新准备失败/);assert.match(card,/接着看/);
+ assert.match(card,/重新准备失败/);assert.match(card,/没有横幅/);
  f.generation.generator=generator;
  await exitBoth(f,id,/^重试准备$/);
  await until(async()=>(await f.read(id)).lifecycle.preparationRefresh==='none');

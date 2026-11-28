@@ -80,10 +80,26 @@ ol.production-timeline--horizontal{grid-template-columns:repeat(7,minmax(0,1fr))
 .landscape-set-list p{margin:0}
 .landscape-set-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
 .landscape-set-heading>.production-stage-actions{max-inline-size:100%;margin-inline-start:auto}
-.landscape-set-title,.landscape-set-meta{display:flex;flex-wrap:wrap;gap:0 8px}
+.landscape-set-title{display:flex;flex-wrap:wrap;gap:0 8px}
 .landscape-set-title strong{color:#36543c;font-weight:600}
 .landscape-set-title span{font-variant-numeric:tabular-nums}
 [data-stage=landscape] .production-stage-actions:empty{display:none}
+/* 长套图保持原生自由滚动，移除滚动时需要反复合成的背景模糊。 */
+dialog.yu-backdrop>.yu-sheet:has(>.landscape-preview){width:min(940px,100%);touch-action:auto}
+dialog.yu-backdrop:has(>.yu-sheet>.landscape-preview)::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
+.yu-sheet:has(>.landscape-preview)>header{justify-content:flex-start;gap:8px}
+.yu-sheet:has(>.landscape-preview)>header>.yu-icon{flex:none;margin-inline-start:auto}
+.landscape-preview-set{min-width:0;max-width:100%;min-height:36px;padding:0 8px;border:1px solid #d3ddc7;border-radius:8px;background:#f6f6ec;color:inherit;font-size:14px}
+.landscape-preview{font-size:14px;line-height:1.65}
+.landscape-preview-track{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 0 12px}
+.landscape-preview-track:focus-visible{outline:2px solid #648354;outline-offset:3px}
+.landscape-preview-track figure{flex:0 0 min(82%,380px);min-width:0;margin:0;contain:paint}
+.landscape-preview-track img,.landscape-preview-missing{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;border-radius:8px;background:#ebeee2}
+.landscape-preview-track figcaption{margin-top:7px;overflow-wrap:anywhere}
+.landscape-preview-page{margin-inline-end:8px;color:var(--yu-meta);font-size:var(--yu-meta-size);font-variant-numeric:tabular-nums;white-space:nowrap}
+.landscape-preview-track .landscape-preview-missing{display:grid;place-items:center;margin:0;color:var(--yu-meta)}
+.landscape-preview-track::-webkit-scrollbar{height:8px}
+.landscape-preview-track::-webkit-scrollbar-thumb{background:#b8c2ac;border-radius:8px}
 /* 画风选项在弹窗内滚动，当前选择和确认留在底部。 */
 .yu-sheet:has(>.landscape-style-dialog){display:flex;flex-direction:column;overflow:hidden}
 .yu-sheet:has(>.landscape-style-dialog)>:is(header,.yu-handle){flex:none}

@@ -10,7 +10,7 @@ import {DISCARD_PROMPT,historySteps} from './historySteps';
 
 const sheetLocks=new Set<HTMLDialogElement>();
 let restoreSheetScroll:(()=>void)|null=null;
-export default function Sheet({title,onClose,children,busy=false,fixedHeight=false}:{title:string;onClose:()=>void;children:React.ReactNode;busy?:boolean;fixedHeight?:boolean}) {
+export default function Sheet({title,onClose,children,headerAction,hideTitle=false,busy=false,fixedHeight=false}:{title:string;onClose:()=>void;children:React.ReactNode;headerAction?:React.ReactNode;hideTitle?:boolean;busy?:boolean;fixedHeight?:boolean}) {
  const dialogRef=useRef<HTMLDialogElement>(null),contentRef=useRef<HTMLElement>(null);
  const latest=useRef({onClose,busy});latest.current={onClose,busy};
  const [under,setUnder]=useState<string|null>(null);
@@ -50,8 +50,17 @@ export default function Sheet({title,onClose,children,busy=false,fixedHeight=fal
    if(prior?.isConnected)prior.focus({preventScroll:true});
   };
  },[]);
+ const heading=hideTitle?null:<h2>{title}</h2>;
  return <dialog className="yu-backdrop" ref={dialogRef} aria-label={title} aria-modal="true" onCancel={e=>{
   if(e.target!==e.currentTarget)return;
   e.preventDefault();requestClose();
- }} onClick={e=>{if(e.target===e.currentTarget)requestClose();}}><section className={fixedHeight?'yu-sheet yu-sheet-fixed-height':'yu-sheet'} tabIndex={-1} ref={contentRef} aria-busy={busy}><div className="yu-handle"/><header>{under?<div className="yu-sheet-title"><span className="yu-sheet-return">返回「{under}」</span><h2>{title}</h2></div>:<h2>{title}</h2>}<button className="yu-icon" disabled={busy} aria-label="关闭" onClick={requestClose}><X size={21}/></button></header>{children}</section></dialog>;
+ }} onClick={e=>{if(e.target===e.currentTarget)requestClose();}}><section className={fixedHeight?'yu-sheet yu-sheet-fixed-height':'yu-sheet'} tabIndex={-1} ref={contentRef} aria-busy={busy}>
+  <div className="yu-handle"/>
+  <header>
+   {under?<div className="yu-sheet-title"><span className="yu-sheet-return">返回「{under}」</span>{heading}</div>:heading}
+   {headerAction}
+   <button className="yu-icon" disabled={busy} aria-label="关闭" onClick={requestClose}><X size={21}/></button>
+  </header>
+  {children}
+ </section></dialog>;
 }

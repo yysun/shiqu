@@ -55,6 +55,7 @@ type SnapshotInputs={
  row:SessionRow;superseded:boolean;deleted:boolean;replacementOpen:boolean;now:number;
  allJobs:ProductionJob[];faults:ReaderFault[];hasViewer:boolean;portraitRecoveries:Set<string>;
  printActivity?:ReturnType<LandscapePrints['activity']>;
+ hasEarlierLandscape?:true;
  replacementBasis?:ReturnType<typeof replacementCommitState>;
 };
 type ActiveSearch={round:number;controller:AbortController;startedAt:number;progress?:SuggestionProgress};
@@ -567,11 +568,24 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    const inputs=new Map<string,SnapshotInputs>(rows.map(row=>[row.id,{
     row,superseded:!!row.superseded,deleted,now,replacementOpen:false,allJobs:[],faults:[],hasViewer:false,portraitRecoveries:new Set(),
    }]));
+   // 书架批量识别上个版本的套图，只查存在性，打开预览时再读媒体。
+   const earlierFamilies=new Set<string>();
    for(const input of inputs.values()){
     const parsed=this.parsed(input.row);
     const print=parsed&&currentLandscapePrint(parsed.doc);
     if(!deleted&&print)input.printActivity=this.prints.activity(db,input.row,print,now);
-
+    if(id===undefined&&!deleted&&!print&&parsed?.doc.revision)earlierFamilies.add(parsed.doc.revision.rootId);
+   }
+   if(earlierFamilies.size){
+    const available=new Set(db.all<{root_id:string}>(`SELECT DISTINCT r.root_id FROM story_revisions r
+     JOIN stories ON stories.id=r.story_id AND stories.user_id=r.owner_id
+     WHERE r.owner_id=? AND r.root_id IN (SELECT value FROM json_each(?)) AND ${visibleStory}
+     AND json_type(CASE WHEN json_valid(stories.document) THEN stories.document END,'$.landscapePrints[0]')='object'`,
+     ownerId,JSON.stringify([...earlierFamilies])).map(row=>row.root_id));
+    for(const input of inputs.values()){
+     const rootId=this.parsed(input.row)?.doc.revision?.rootId;
+     if(rootId&&available.has(rootId))input.hasEarlierLandscape=true;
+    }
    }
    for(const job of db.all<ProductionJob>(`SELECT * FROM production_jobs WHERE owner_id=? AND ${bySession} AND kind!='${landscapePrintKind}' ORDER BY created_at,id`,ownerId,ids))
     inputs.get(job.session_id)!.allJobs.push(job);
@@ -691,7 +705,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    ready:printActivity.ready,total:printActivity.total,activePage:printActivity.activePage}:undefined;
   const model=print&&work?this.printModelStatus(print):undefined;
   const landscapeWork=work&&{...work,...(model?.service!=='available'?model:{})};
-  const hasLandscape=!!print;
+  const hasLandscape=!!print||input.hasEarlierLandscape;
   const state=savedComplete?'completed':active.length?'running':'idle';
   const session:SessionView={...saved,...(cliHold?{awaitingContinue:true as const,cliHold:true as const}:{}),state,error:null,lifecycle,...(hasLandscape?{hasLandscape:true as const}:{}),...(landscapeWork?{landscapeWork}:{}),...(release&&lifecycle.actions.some(action=>action.event==='override-review')?{reviewOverride:{faultId:release.faultId,title:release.title,reflection:release.reflection,needsEnding:release.needsEnding}}:{}),...(blocking?.issues.length?{reviewIssues:blocking.issues}:{}),...(superseded?{superseded:true}:{}),...(snapshotUnavailable?{snapshotUnavailable:true as const}:{}),
    ...(description?.label?{stage:`正在${description.label}`}:{}),

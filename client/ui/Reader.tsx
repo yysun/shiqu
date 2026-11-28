@@ -25,7 +25,7 @@ import {offersProductionAction} from '@/lib/production-lifecycle';
 
 import {pruneReadingCaches,type LibraryInventory} from '../reading-cache.ts';
 import StoryExportControl from './StoryExportControl';
-import StoryLandscapeStep,{landscapeSetList,landscapeSetOptions,storyLandscapeRoute} from './StoryLandscapeStep';
+import StoryLandscapeStep,{LandscapePreview,LandscapeStartDialog,landscapeSetList,landscapeSetOptions,storyLandscapeRoute,type LandscapePreviewExport,type PrintPdfFormat} from './StoryLandscapeStep';
 import type {LandscapePdfMark,LandscapePrintSetInfo} from '@/lib/reader-production';
 import StoryPublicationEditor,{StoryDownloadFormats,StoryDownloads,StoryPublicationDetails,StoryPublicationDefaults} from './StoryPublication';
 import {generationImageModelForPage,generationModelNames} from '@/lib/story-publication';
@@ -102,13 +102,13 @@ const exportOptions={
  zip:{label:'ZIP 压缩包',description:'原文、插图和制作提示词',Icon:FileArchive},
 };
 type ExportFormat=keyof typeof exportOptions;
-type PrintPdfFormat='pdf-landscape'|'pdf-letter';
 const readingExports=['pdf','png','zip'] as const;
 const printExports=['pdf-landscape','pdf-letter'] as const;
 const missingLandscapeSchema=z.object({id:z.string().uuid(),ready:z.number().int().nonnegative(),total:z.number().int().positive(),missingPages:z.array(z.number().int().positive()).min(1)});
 type PrintExportError={storyId:string;message:string;missing?:z.infer<typeof missingLandscapeSchema>};
 type LandscapeCover={index:number|null;images:readonly string[];mark?:LandscapePdfMark};
-type PrintSelection={format:PrintPdfFormat;target:Story;sourceId:string;story:Story;sets:LandscapePrintSetInfo[];cover:LandscapeCover};
+type PrintSelection={format:PrintPdfFormat;targetId:string;sourceId:string;story:Story;sets:LandscapePrintSetInfo[];cover:LandscapeCover};
+type PrintSource={id:string;story:Story;images:readonly string[];mark?:LandscapePdfMark};
 type ExportSource={id:string;story:Story|null;images?:string[];mark?:LandscapePdfMark};
 function printExportFailure(storyId:string,error:unknown):PrintExportError{
  const missing=error instanceof ResponseError&&error.status===409?missingLandscapeSchema.safeParse(error.body).data:undefined;
@@ -121,10 +121,10 @@ async function readExportSource(target:Story){
  if(missing.length)throw Error('当前版本缺少第 '+missing.join('、')+' 幅图片。');
  return {story};
 }
-async function readPrintExportSource(target:Story,format:PrintPdfFormat,setId?:string){
+async function readPrintExportSource(targetId:string,format:PrintPdfFormat,setId?:string):Promise<PrintSource>{
  const layout=format==='pdf-letter'?'letter':'landscape';
  const query=new URLSearchParams({layout,...(setId?{setId}:{})});
- const {id,story,images,mark}:ExportSource=isGenerated(target)?await request('reader/sessions/'+target.id+'/export?'+query):{id:target.id,story:target};
+ const {id,story,images,mark}:ExportSource=await request('reader/sessions/'+encodeURIComponent(targetId)+'/export?'+query);
  if(!story)throw Error('当前版本尚未保存分镜。');
  if(setId&&mark?.setId!==setId)throw Error('未能读取所选的横图套图。');
  if(!mark?.draft)assertLandscapePdfReady(story.pages.length,images);
@@ -222,6 +222,7 @@ export default function Reader(){
  const deleted=useRef(new Set<string>());
  const [exporting,setExporting]=useState<ExportFormat|null>(null),[exportProgress,setExportProgress]=useState(''),[downloadUrl,setDownloadUrl]=useState('');
  const [landscapeCover,setLandscapeCover]=useState<PrintSelection|null>(null);
+ const [shelfLandscape,setShelfLandscape]=useState<{id:string;hasSet:boolean}|null>(null);
  const [switchingPrintSet,setSwitchingPrintSet]=useState(false);
  const [printSetError,setPrintSetError]=useState('');
  const [printExportError,setPrintExportError]=useState<PrintExportError|null>(null);
@@ -454,18 +455,27 @@ export default function Reader(){
  }
 
 
+ function openPrintExport(format:PrintPdfFormat,targetId:string,sets:LandscapePrintSetInfo[],{id,story,images,mark}:PrintSource){
+  setPrintExportError(error=>error?.storyId===targetId?null:error);
+  setPrintSetError('');
+  setLandscapeCover({format,targetId,sourceId:id,story,sets,cover:{index:firstAvailableCover(images),images,mark}});
+ }
+ const exportLandscapePreview:LandscapePreviewExport=(format,storyId,sets,source)=>{
+  if(exportLock.current)return false;
+  openPrintExport(format,storyId,sets,source);
+  return true;
+ };
  async function exportStory(format:ExportFormat,output:Story,cover?:LandscapeCover){
-  if(exportLock.current)return;
+  if(exportLock.current)return false;
   exportLock.current=true;setExporting(format);setExportProgress('正在准备 '+exportOptions[format].label);
   const print=format==='pdf-landscape'||format==='pdf-letter';
   try{
    if(print&&!cover){
-    const sets=isGenerated(output)?await landscapeSetList(output.id):[];
+    if(!isGenerated(output))assertLandscapePdfReady(output.pages.length);
+    const sets=await landscapeSetList(output.id);
     const selected=sets.find(set=>set.state==='completed')??sets[0];
-    const {id,story,images,mark}=await readPrintExportSource(output,format,selected?.id);
-    setPrintExportError(error=>error?.storyId===output.id?null:error);
-    setPrintSetError('');
-    setLandscapeCover({format,target:output,sourceId:id,story,sets,cover:{index:firstAvailableCover(images),images,mark}});return;
+    openPrintExport(format,output.id,sets,await readPrintExportSource(output.id,format,selected?.id));
+    return true;
    }
    if(format==='zip'){
     const {downloadStoryZip}=await import('@/lib/reader-zip');
@@ -481,10 +491,13 @@ export default function Reader(){
     const result=await downloadStoryPdf(output,setExportProgress,layout,cover?.images,cover?.index,cover?.mark);setDownloadUrl(result.url);
     notify('PDF 已准备好，可再次下载。');
    }
+   return true;
   }catch(e){
+   if(print&&cover)throw e;
    const message=e instanceof Error?e.message:'导出失败，请保持联网后重试。';
    if(print)setPrintExportError(printExportFailure(output.id,e));
    else notify(message);
+   return false;
   }
   finally{exportLock.current=false;setExporting(null);setExportProgress('');}
  }
@@ -492,7 +505,7 @@ export default function Reader(){
   if(switchingPrintSet||current.cover.mark?.setId===setId)return;
   setSwitchingPrintSet(true);setPrintSetError('');
   try{
-   const {id,story,images,mark}=await readPrintExportSource(current.target,current.format,setId);
+   const {id,story,images,mark}=await readPrintExportSource(current.targetId,current.format,setId);
    setLandscapeCover(value=>value===current?{...current,sourceId:id,story,cover:{index:firstAvailableCover(images),images,mark}}:value);
   }catch(error){setPrintSetError(error instanceof Error?error.message:'暂时无法读取这套横图。');}
   finally{setSwitchingPrintSet(false);}
@@ -601,7 +614,7 @@ export default function Reader(){
   const print=format==='pdf-landscape'||format==='pdf-letter',Action=print?ChevronRight:Download;
   const content=<><span className="yu-download-icon" aria-hidden="true"><Icon size={17}/></span><span className="yu-download-copy"><strong>{busy?(format==='zip'?'打包中…':'导出中…'):label}</strong><small>{description}</small></span>{busy?<Loader2 size={16} className="spin" aria-hidden="true"/>:<Action size={16} aria-hidden="true"/>}</>;
   if(print)return <button key={target.id+':'+format} type="button" className="yu-download-option" aria-busy={busy} disabled={!!exporting} onClick={()=>void exportStory(format,target)}>{content}</button>;
-  return <StoryExportControl key={target.id+':'+format} loadStory={async()=>(await readExportSource(target)).story} format={format} className="yu-download-option" busy={busy} disabled={!!exporting} onExport={output=>exportStory(format,output)} onEdit={isGenerated(target)?setPublicationTarget:undefined}>{content}</StoryExportControl>;
+  return <StoryExportControl key={target.id+':'+format} loadStory={async()=>(await readExportSource(target)).story} format={format} className="yu-download-option" busy={busy} disabled={!!exporting} onExport={async output=>{await exportStory(format,output);}} onEdit={isGenerated(target)?setPublicationTarget:undefined}>{content}</StoryExportControl>;
  }
  function downloadFormats(target:Story,tone?:'dark'){
   const error=printExportError?.storyId===target.id?printExportError:null,missing=error?.missing;
@@ -666,10 +679,10 @@ export default function Reader(){
     retainKey={'setup:'+workflowSession.id}
     onReselect={()=>reselectStory(workflowSession.id)}
     onBackToDiscovery={()=>{clearRetained('discovery');forgetSetup();setAutoSearch(false);setBookChosen(true);setDiscoveryTarget(workflowSession.id);setSelection(workflowSession.selection);setUnavailable('');setConfigure(true);}}
-    progress={{busy:gen.busy,controlBusy:!!gen.controlBusy,onControl:gen.control,error:workflowError||gen.error,onRetry:retryWorkflow,onBack:backToShelf,hideBack:true,showSummary:false}}
+    progress={{busy:gen.busy,controlBusy:!!gen.controlBusy,onControl:gen.control,error:workflowError||gen.error,onRetry:retryWorkflow,onBack:backToShelf,hideBack:true,showSummary:false,onLandscapeExport:exportLandscapePreview}}
    />:<StoryPausedEditing pausedEditing={revisionResuming}
     session={workflowSession} busy={gen.busy} controlBusy={!!gen.controlBusy||creating||revision.busy} onControl={gen.control} error={workflowError||gen.error} onRetry={retryWorkflow} onBack={backToShelf} hideBack showSummary={false}
-    onLandscapeActivityChange={()=>void gen.refreshLibrary().catch(()=>{})}
+    onLandscapeActivityChange={()=>void gen.refreshLibrary().catch(()=>{})} onLandscapeExport={exportLandscapePreview}
     navigation={{source:{onClick:()=>setSource(true),disabled:!workflowSession.generationProgress?.sourceReady},reselect:{label:'替换选题',onClick:()=>void reselectStory(),disabled:creating||revision.busy||!!gen.controlBusy||!offersProductionAction(workflowSession,'open-reselection'),title:'替换当前选题，书架保留一张卡片，旧结果保留历史'},reselecting:creating}}
     onAcceptance={()=>revision.open('acceptance')} onHistory={()=>setReviewHistoryId(workflowSession.id)} onEditStyle={()=>revision.open('style')}
     timeline={{
@@ -729,7 +742,7 @@ export default function Reader(){
  {discoverSurprise}
  {discoverNote}
  {discoverStatus}</>;
- const shelfView=<ReaderShelf onControl={gen.control} onStorySettings={id=>openWorkflow(id,wide,true)} onPresentation={(id,title)=>setPresentation({id,title})} onLandscapeControl={(id,command)=>{
+ const shelfView=<ReaderShelf onControl={gen.control} onStorySettings={id=>openWorkflow(id,wide,true)} onPresentation={(id,title)=>setPresentation({id,title})} onLandscape={(id,hasSet)=>setShelfLandscape({id,hasSet})} onLandscapeControl={(id,command)=>{
   void request(storyLandscapeRoute(id),'POST',command).then(()=>gen.refreshLibrary()).catch(error=>notify(error instanceof Error?error.message:'横图状态暂未更新，请重试。'));
  }} controlBusy={gen.controlBusy} stories={shelf} pending={pendingStories} sessions={gen.sessions} progress={activeProgress} refreshing={shelfRefreshing||gen.libraryRefreshing} onRefresh={()=>{void refreshShelf();}} loading={loading||gen.libraryLoading} error={loadError||gen.libraryError} tab={shelfTab} onTab={changeShelfTab} query={shelfQuery} onQuery={changeShelfQuery} grouping={shelfGrouping} onGrouping={changeShelfGrouping} bookName={bookName} onOpen={open} onResume={session=>openWorkflow(session.id)} onRetry={(session,faultId)=>{if(session.intake&&!session.intake.selected){openWorkflow(session.id);return;}cancelOpening();setWorkflowTarget(session.id);setWorkflowError('');setStory(null);gen.retrySession(session.id,faultId).catch(e=>setWorkflowError(e.message));}} onDelete={askDelete} onFavorite={favoriteFromShelf} favoriteBusy={favoriteBusy} onCreate={()=>choose()} onDiscover={()=>setTab('discover')}/>;
  const profileView=<section className="yu-profile" aria-label="设置">
@@ -911,7 +924,11 @@ export default function Reader(){
   setPresentation(item=>item?.session?.id===session.id?{...item,session}:item);
   notify('署名与转载说明已保存。');
  }}/>}
- {landscapeCover&&<Sheet title={'导出'+exportOptions[landscapeCover.format].label} onClose={()=>setLandscapeCover(null)}>
+ {shelfLandscape&&(shelfLandscape.hasSet?<LandscapePreview key={shelfLandscape.id} storyId={shelfLandscape.id} onClose={()=>setShelfLandscape(null)} onExport={exportLandscapePreview}/>:
+  <LandscapeStartDialog key={shelfLandscape.id} storyId={shelfLandscape.id} onClose={()=>setShelfLandscape(null)} onStarted={()=>{
+   setShelfLandscape(null);void gen.refreshLibrary().catch(()=>{});
+  }}/>)}
+ {landscapeCover&&<Sheet title={'导出'+exportOptions[landscapeCover.format].label} busy={exporting===landscapeCover.format} onClose={()=>setLandscapeCover(null)}>
   <div className="yu-export-confirmation">
    <p className="yu-publication-work">{landscapeCover.story.title}</p>
    {landscapeCover.format==='pdf-letter'&&<p>打印时选 Letter 纵向、实际大小（100%）、每张一页、双面长边翻转。</p>}
@@ -928,11 +945,12 @@ export default function Reader(){
     </label>)}
    </fieldset>}
    {switchingPrintSet&&<p role="status">正在读取横图套图…</p>}
+   {exportProgress&&<p role="status">{exportProgress}</p>}
    {printSetError&&<p role="alert">{printSetError}</p>}
    <div className="yu-export-confirmation-actions">
     <StoryExportControl key={landscapeCover.cover.mark?.setId??landscapeCover.story.id} loadStory={async()=>{
-     const latest=await readPrintExportSource(landscapeCover.target,landscapeCover.format,landscapeCover.cover.mark?.setId).catch(error=>{
-      const failure=printExportFailure(landscapeCover.target.id,error);
+     const latest=await readPrintExportSource(landscapeCover.targetId,landscapeCover.format,landscapeCover.cover.mark?.setId).catch(error=>{
+      const failure=printExportFailure(landscapeCover.targetId,error);
       if(!failure.missing)throw error;
       setPrintExportError(failure);setLandscapeCover(null);return null;
      });
@@ -948,12 +966,12 @@ export default function Reader(){
       throw Error('这套横图的打印内容已更新，请核对后再次导出。');
      }
      return latest.story;
-    }} format="pdf" className="yu-primary" busy={exporting===landscapeCover.format} disabled={!!exporting||switchingPrintSet} onEdit={isGenerated(landscapeCover.target)?target=>{
+    }} format="pdf" className="yu-primary" busy={exporting===landscapeCover.format} disabled={!!exporting||switchingPrintSet} onEdit={target=>{
      setPublicationTarget({...target,id:landscapeCover.sourceId});setLandscapeCover(null);
-    }:undefined} onExport={output=>{
-     setLandscapeCover(null);return exportStory(landscapeCover.format,output,landscapeCover.cover);
+    }} onExport={async output=>{
+     if(await exportStory(landscapeCover.format,output,landscapeCover.cover))setLandscapeCover(null);
     }}>{landscapeCover.cover.mark?.draft?'导出试印稿':'导出'+exportOptions[landscapeCover.format].label}</StoryExportControl>
-    <button type="button" className="yu-revision-open" onClick={()=>setLandscapeCover(null)}>取消</button>
+    <button type="button" className="yu-revision-open" disabled={!!exporting} onClick={()=>setLandscapeCover(null)}>取消</button>
    </div>
   </div>
  </Sheet>}
