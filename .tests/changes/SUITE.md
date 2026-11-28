@@ -56,6 +56,10 @@ planned_end: UNPLANNED
 | CHANGES-C010 | 桌面接入与共享服务停服 | 0.18.0 |
 | CHANGES-C011 | 横图套图与横版、Letter PDF 试印 | 0.18.0 |
 | CHANGES-C012 | 服务在线时创建一致的书库快照 | 0.18.0 |
+| CHANGES-C013 | 横图只更新一幅并继承可用套图 | 0.19.0 |
+| CHANGES-C014 | 从书架浏览横幅并导出当前套图 | 0.19.0 |
+| CHANGES-C015 | 宿主交接后队列只处理剩余任务 | 0.19.0 |
+| CHANGES-C016 | 从独立底稿创作并保留导出出处 | 0.19.0 |
 
 ## Risks and traceability
 

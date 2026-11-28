@@ -459,3 +459,155 @@ CLI 和桌面能在服务在线且无在途任务时创建并校验快照。正�
 ### Evidence Required
 
 两种入口的结果，拒绝后的目录检查和快照校验记录。
+
+## CHANGES-C013 — 横图只更新一幅并继承可用套图
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: 3ea536fb、a4962418
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 0.19.0
+
+### Objective
+
+从原套图只重绘指定一幅，并在内容相符的修订版使用继承的套图。
+
+### Preconditions
+
+候选正式本机 API 与受控绘图提供方可用。
+
+### Test Data
+
+两套画风不同的完整横图，各有至少三幅。另有沿用画幅顺序的重绘修订及换画风修订。
+
+### Runner Instructions
+
+运行 production-reader-exit-flows 的单幅更新及继承套图用例。检查正式 PDF 数据源与图片哈希。
+
+### Expected Outcome
+
+重绘使用源套图画风。更新期间原套图仍可导出。完成后只有指定幅的图像变化，旧套图可按原 ID 导出。修订后能选用继承套图，历史套图按当时的配文和幅序导出。
+
+### Negative Assertions
+
+不给未选画幅派发，其他套图及竖图没有变化，导出无跨套图图像。
+
+### Evidence Required
+
+派发页码、图片哈希、原套图及修订版导出结果。
+
+## CHANGES-C014 — 从书架浏览横幅并导出当前套图
+
+- State: READY
+- Priority: P0
+- Type: BUSINESS_E2E
+- Requirement / Risk: b2d28f7d、6c68b53b
+- Automation: AI_BROWSER
+- Owner: Yiyi Sun
+- Target Release: 0.19.0
+
+### Objective
+
+从书架和制作步骤可打开横图套图，并按选中的套图导出。
+
+### Preconditions
+
+候选内置服务、应用内浏览器与隔离书库可用。
+
+### Test Data
+
+有竖图的三篇作品，分别有完整横图、部分横图、无横图。试印数据含不同配文。
+
+### Runner Instructions
+
+从书架和制作步骤打开套图。查看横图图片、幅号和配文，导出横版 PDF，从封面回读竖版。核对「作品导出」和「没有横幅」两个入口。
+
+### Expected Outcome
+
+书架「横幅」打开最近完成的一套。制作步骤可选择具体套图，部分套图保留缺图位置。PDF 与当前套图匹配。「没有横幅」打开画风确认。
+
+### Negative Assertions
+
+浏览及 PDF 导出不启动绘图。取消画风确认不创建套图。封面和标题仍通往竖版。
+
+### Evidence Required
+
+关联横幅入口、完整与缺图套图、横版 PDF 页序及套图选择的截图和导出文件检查。
+
+## CHANGES-C015 — 宿主交接后队列只处理剩余任务
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: 17e40aee、c64e005d
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 0.19.0
+
+### Objective
+
+由宿主处理故事工作并显式恢复队列。
+
+### Preconditions
+
+候选正式 CLI、独立回环服务、隔离书库与受控模型可用。
+
+### Test Data
+
+暂停及进行中的故事，包含在途、待领取和已经保存的画幅。
+
+### Runner Instructions
+
+通过 stories work 和 stories submit 提交并重放合法结果，尝试提交旧工作或冲突工作；使用正式恢复路径接续。
+
+### Expected Outcome
+
+有效文字和图像保存对应步骤，重放返回原回执。队列恢复后只绘其余缺图。
+
+### Negative Assertions
+
+返回无效或冲突时不得覆盖现有结果，不重复派发已保存的画幅，宿主提交不解除暂停。
+
+### Evidence Required
+
+公开 CLI 回执、保存状态及派发画幅。可复用 STORY-LIFECYCLE-C075 的同候选实测。
+
+## CHANGES-C016 — 从独立底稿创作并保留导出出处
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: 5c08a313
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 0.19.0
+
+### Objective
+
+从原创及已选网页底稿新建，交给宿主制作后导出，保持来源和署名。
+
+### Preconditions
+
+候选正式 CLI、隔离书库、受控文字与图片结果可用。
+
+### Test Data
+
+一份原创及一份带网址与许可依据的网页底稿，原作者有别于制作署名。
+
+### Runner Instructions
+
+用 stories create 创建并重放，用 stories source 读回，提交制作，导出公开 ZIP。
+
+### Expected Outcome
+
+每份输入只建一部暂停作品。确认保留暂停。导出保留正文、合适的来源字段、原作者、制作署名和全部成图。
+
+### Negative Assertions
+
+重用同一请求号提交不同内容时拒绝，尝试重选底稿时拒绝。无需回读网页或调用队列。
+
+### Evidence Required
+
+CLI 回执、两种来源的验证，以及 ZIP 的出处、署名和全幅图检查。

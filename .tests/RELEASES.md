@@ -4,6 +4,45 @@ schema: test-manager/releases/v1
 
 # Releases
 
+## 0.19.0
+
+- Candidate: 06ee54c7daa12a2aafaca5b671370d0ca8893dd2
+- Decision owner: Yiyi Sun
+- Decision: UNDECIDED
+- Decided at: —
+- Sign-off record: [0.19.0 签核记录](release-0-19/SUITE.md#签核记录)
+
+### Scope
+
+| Target | Scope | Reason |
+| --- | --- | --- |
+| smoke | IN | 用候选安装包验证核心使用路径 |
+| SMOKE-C010 | OUT | Windows x64 安装程序和包内服务由 REGRESSION-C005 验证。Windows 控制台人工交互未纳入本版范围 |
+| regression | IN | 候选代码涉及制作、CLI 与桌面发布，执行全部回归关卡 |
+| UPGRADE-C001 | IN | 验证上一正式版的格式 4 书库仍可打开 |
+| UPGRADE-C002 | OUT | 书库格式和迁移保持为 4 和 0028 |
+| UPGRADE-C003 | OUT | 本版不存在需要回退的数据库迁移 |
+| CHANGES-C013 | IN | 单幅横图更新和修订继承 |
+| CHANGES-C014 | IN | 书架横图浏览、缺图试印和导出 |
+| CHANGES-C015 | IN | 宿主接手与恢复队列 |
+| CHANGES-C016 | IN | 独立底稿及导出出处 |
+| STORY-LIFECYCLE-C070 | IN | 竖图制作与队列逐步保存等价 |
+| STORY-LIFECYCLE-C071 | IN | 宿主正式入口覆盖补验编号 |
+| STORY-LIFECYCLE-C072 | IN | 修订与结果沿用的宿主和队列对照 |
+| STORY-LIFECYCLE-C073 | IN | 制作、暂停和故障恢复的对照 |
+| STORY-LIFECYCLE-C074 | IN | 横图发起、逐幅保存、替换和导出对照 |
+| STORY-LIFECYCLE-C075 | IN | 宿主提交边界、回环 CLI 和队列接续 |
+
+### Waivers
+
+| Case ID | Reason | Impact | Expiry | Decision owner |
+| --- | --- | --- | --- | --- |
+
+### Residual risk
+
+- 故事文档格式仍为 4。旧版读取独立底稿时缺少对应的制作控制和新增出处导出。
+- 宿主生成仍为试验功能。Windows 控制台人工交互和实体打印未纳入签核范围。
+
 ## 0.18.0
 
 - Candidate: 73d6a18149c351155945d302c2aad2e981de7117
