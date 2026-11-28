@@ -911,3 +911,29 @@ test('interrupting a CLI with a stuck startup releases its pending child channel
  assert.equal(result.body.error.code,'INTERRUPTED');
  assert.equal(desktopOwner(directory),undefined);
 });
+
+test('host submits and replays a preparation result through the public CLI broker', {timeout:20000},async t=>{
+ const f=await startupFixture(t),directory=path.join(f.root,'host-submission');
+ const cli=(args,input)=>ok(command(f,directory,input===undefined?args:[...args,'--input','-'],{input}));
+ const {session:{id,lifecycle}}=await cli(['stories','create'],{
+  original:{kind:'original',title:'柳下的纸灯',text:'小路边，一盏纸灯被风吹倒了。庄周扶起纸灯，等风停下，才把它放回门前。'},
+  settings:{artStyle:'watercolor'},
+ });
+ assert.equal(lifecycle.control,'paused');
+ const {steps:[step]}=await cli(['stories','work',id]);
+ assert.equal(step.call,'prepareSuggestions');
+ const sample={
+  count:7,reason:'按起因、行动和结果组织。',storyTitle:'柳下的纸灯',
+  artRecommendation:{artStyle:'watercolor',reason:'薄色表现灯光。'},
+  storySummary:'纸灯被风吹倒，庄周扶起灯，风停后把它放回门前。',storyMatchReason:'原文交代扶灯与放回的经过。',
+  requirements:{productionPrompt:'保留灯倒、扶灯和放回的顺序。',acceptancePrompt:'画幅写出风吹倒纸灯。\n末幅交代庄周把纸灯放回门前。'},
+ };
+ const answer=Object.fromEntries(Object.entries(sample).filter(([key])=>Object.hasOwn(step.schema.properties,key)));
+ const args=['stories','submit',id,'--work',step.id,'--hash',step.hash,'--model','controlled','--request-id',crypto.randomUUID()];
+ const receipt=await cli(args,answer);
+ assert.equal(receipt.applied,'prepareSuggestions');
+ assert.deepEqual(await cli(args,answer),receipt);
+ const result=await cli(['stories','get',id]);
+ assert.equal(result.lifecycle.phase,'confirmation');
+ assert.equal(result.lifecycle.control,'paused');
+});

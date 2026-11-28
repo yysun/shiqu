@@ -141,17 +141,21 @@ test('standalone web and original manuscripts complete through host CLI and reta
 test('host and queue use the same contracts and adopt the same caption repair through completion',async t=>{
  const f=await setup(t);
  const id=await f.create();
+ const hold=await f.app.services.database.prepare("SELECT request_id FROM reader_commands WHERE session_id=? AND action='cli-hold'").bind(id).first();
+ assert.ok(hold);
+ assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'active');
  await assert.rejects(f.cli(['stories','work',id]),/暂停或停止/);
  await f.cli(['stories','pause',id]);
  const inspect=()=>f.cli(['api','GET',`reader/sessions/${id}/host-work`]);
  const before=await saved(f,id);
  await inspect();
  assert.deepEqual(await saved(f,id),before,'GET cannot initialize work');
- const bytes=createCanvas(54,96).toBuffer('image/png'),image=path.join(f.root,'portrait.png');
- await writeFile(image,bytes);
+ const supported=[[864,1536],[1024,1792],[768,1344],[54,96]];
+ const portraits=supported.map(([width,height])=>createCanvas(width,height).toBuffer('image/png'));
+ const image=path.join(f.root,'portrait.png');
  const wrong=path.join(f.root,'landscape.png'),corrupt=path.join(f.root,'corrupt.png');
  await writeFile(wrong,createCanvas(96,64).toBuffer('image/png'));
- await writeFile(corrupt,bytes.subarray(0,42));
+ await writeFile(corrupt,portraits[0].subarray(0,42));
 
  const issue={page:2,category:'caption',problem:'配文没有交代庄周醒来',instruction:'补写醒来的动作',requiresReplan:false};
  let reviews=0;
@@ -170,6 +174,8 @@ test('host and queue use the same contracts and adopt the same caption repair th
     await assert.rejects(f.cli([...args,'--image',corrupt]),/接近 9∶16/);
     rejectedImage=true;
    }
+   if(step.page>1)assert.deepEqual(await readFile(step.referenceFiles[0]),portraits[0]);
+   await writeFile(image,portraits[step.page-1]);
    await f.cli([...args,'--image',image]);
   }else{
    const snapshot=await saved(f,id);
@@ -177,6 +183,7 @@ test('host and queue use the same contracts and adopt the same caption repair th
    if(!replayed){
     await assert.rejects(f.cli(args,{}),/输出契约/);
     await assert.rejects(f.cli(submitArgs(id,{...step,hash:'0'.repeat(64)}),result),/更新|当前/);
+    await assert.rejects(f.cli(submitArgs(id,{...step,id:'0'.repeat(64)}),result),error=>error.details.status===409);
     assert.deepEqual(await saved(f,id),snapshot);
     assert.deepEqual((await f.cli(['stories','get',id])).lifecycle.faults,[]);
    }
@@ -188,6 +195,10 @@ test('host and queue use the same contracts and adopt the same caption repair th
    }
    const receipt=await f.cli(args,result);
    if(!replayed){
+    const committed=await saved(f,id),expiredId=randomUUID();
+    await assert.rejects(f.cli(submitArgs(id,step,expiredId),result),error=>error.details.status===409);
+    assert.deepEqual(await saved(f,id),committed);
+    assert.equal(await f.app.services.database.prepare('SELECT request_id FROM reader_commands WHERE request_id=?').bind(expiredId).first(),null);
     assert.deepEqual(await f.cli(args,result),receipt);
     await assert.rejects(f.cli(args,{different:true}),/编号已用于其他内容/);
     replayed=true;
@@ -204,7 +215,7 @@ test('host and queue use the same contracts and adopt the same caption repair th
  assert.equal(f.control.calls.length,0);
  const queue=await f.create(),queuePrompts=[];
  reviews=0;f.control.dagCalls.length=0;
- f.control.portraitBytes=bytes.toString('base64');
+ f.control.portraitForPage=page=>portraits[page-1].toString('base64');
  f.control.onTextJob=job=>queuePrompts.push(job);
  f.app.startGeneration();
  const queueResult=await f.cli(['run',queue,'--until','completed','--timeout','15']);
@@ -247,7 +258,9 @@ test('host landscape replaces one frame while the prior complete set remains pri
  const list=()=>f.cli(['api','GET',route+'/sets']);
  const start=async input=>f.cli(['api','POST',route],{startToken:(await status()).startToken,...input});
  await assert.rejects(start({artStyle:'watercolor'}),/阅读器/);
+ const cachedStart=(await status()).startToken;
  const first=await start({drawBy:'host',artStyle:'watercolor'});
+ await assert.rejects(f.cli(['api','POST',route],{startToken:cachedStart,drawBy:'host',artStyle:'watercolor'}),error=>error.details.status===409);
  assert.equal(first.hostWaitingPage,1);
  assert.equal((await status()).startToken,undefined);
  assert.deepEqual(await jobs(f,id),[]);
@@ -255,6 +268,18 @@ test('host landscape replaces one frame while the prior complete set remains pri
  await writeFile(image,canvas.toBuffer('image/png'));
  const {steps}=await f.cli(['stories','work',id]);
  assert.equal(steps.length,5);
+ const {id:other}=await completedStory(f,{length:5}),otherRoute=`reader/sessions/${other}/landscape`;
+ const otherStart=async()=>(await f.cli(['api','GET',otherRoute])).startToken;
+ const otherSet=await f.cli(['api','POST',otherRoute],{startToken:await otherStart(),drawBy:'host',artStyle:'watercolor'});
+ const foreign=(await f.cli(['stories','work',other])).steps[0];
+ const before=await saved(f,id),otherBefore=await saved(f,other),foreignRequest=randomUUID();
+ await assert.rejects(f.cli([...submitArgs(id,foreign,foreignRequest),'--image',image]),error=>error.details.status===409);
+ assert.deepEqual(await saved(f,id),before);
+ assert.deepEqual(await saved(f,other),otherBefore);
+ assert.deepEqual(await jobs(f,id),[]);
+ assert.deepEqual(await jobs(f,other),[]);
+ assert.equal(await f.app.services.database.prepare('SELECT request_id FROM reader_commands WHERE request_id=?').bind(foreignRequest).first(),null);
+ await f.json(`sessions/${other}/landscape`,'POST',{discardPrintId:otherSet.printId});
  for(const step of steps){
   assert.equal(step.referenceFiles.length,1);
   await f.cli([...submitArgs(id,step),'--image',image]);
@@ -262,6 +287,11 @@ test('host landscape replaces one frame while the prior complete set remains pri
  const [original]=await list();
  assert.equal(original.state,'completed');
  assert.equal(original.artStyle,'watercolor');
+ await assert.rejects(f.cli(['api','POST',otherRoute],{startToken:await otherStart(),drawBy:'host',refresh:{setId:original.id,page:5}}),
+  error=>error.details.status===404);
+ assert.deepEqual(await f.cli(['api','GET',otherRoute+'/sets']),[]);
+ assert.deepEqual(await jobs(f,other),[]);
+ assert.deepEqual(await list(),[original]);
  await start({drawBy:'host',refresh:{setId:original.id,page:5}});
  const pending=await list();
  assert.ok(pending.some(set=>set.id===original.id&&set.state==='completed'));
@@ -389,7 +419,10 @@ test('host work adopts a retained paid portrait when only the book reference cha
   VALUES(?,?,?,?,'image','dag',?,'queued',0,1,1)`).bind(spec.id,id,row.user_id,spec.kind,JSON.stringify({...spec.payload,paid})).run();
  const reference=await completedStory(f,{length:4,selection:storySelection});
  await f.cli(['stories','reference',reference.id],{page:0,starred:true});
+ const beforeGet=await saved(f,id),pendingJobs=await jobs(f,id);
  assert.ok(!(await f.cli(['api','GET',`reader/sessions/${id}/host-work`])).steps.some(step=>step.page===1));
+ assert.deepEqual(await saved(f,id),beforeGet);
+ assert.deepEqual(await jobs(f,id),pendingJobs);
  const refreshed=await f.cli(['stories','work',id]);
  assert.ok(refreshed.steps.every(step=>step.page!==1));
  assert.equal((await saved(f,id)).images[0],asset.url);
@@ -783,4 +816,57 @@ for(const action of ['pause','stop'])test(`an authorized recovery waits when the
    return receipt?.status==='succeeded';
   });
  }finally{release();}
+});
+
+test('host applies edited production, acceptance, style and frame prompts through the formal work offers',async t=>{
+ const f=await setup(t),id=await f.create();
+ await f.cli(['stories','pause',id]);
+ assert.match((await runHost(f,id)).reason,/已完成/);
+ const productionPrompt='保留庄周醒后仍有疑问的情节。',acceptancePrompt='明确写出庄周从梦中醒来。';
+ const artStylePrompt='以冷灰和淡青的湿水彩表现晨雾。',visual='庄周在柳下醒来，柳枝和淡青薄雾形成前后两层。';
+ const edit=async(parent,changes)=>{
+  const {token,plan}=await f.cli(['stories','revisions',parent]);
+  const {session}=await f.cli(['stories','edit',parent],{token,changes:typeof changes==='function'?changes(plan):changes});
+  await f.cli(['stories','continue',session.id,'--paused']);
+  return session.id;
+ };
+ const requirements=await edit(id,{productionPrompt,acceptancePrompt,artStylePrompt});
+ const revised=await runHost(f,requirements);
+ assert.match(revised.reason,/已完成/);
+ const storyboard=revised.seen.find(step=>step.call==='storyboard'),review=revised.seen.find(step=>step.call==='review');
+ assert.equal(storyboard.input.productionPrompt,productionPrompt);
+ assert.equal(review.input.acceptancePrompt,acceptancePrompt);
+ assert.ok(storyboard.input.artDirection.includes(artStylePrompt));
+ const frame=await edit(requirements,plan=>{plan.pages[1].prompt=visual;return {plan};});
+ const ran=await runHost(f,frame),draws=ran.seen.filter(step=>step.call==='draw');
+ assert.deepEqual(draws.map(step=>step.page),[2]);
+ assert.ok(draws[0].input.includes(visual));
+ assert.ok(draws[0].input.includes(artStylePrompt));
+ assert.equal((await saved(f,frame)).plan.pages[1].prompt,visual);
+ assert.deepEqual(await jobs(f,frame),[]);
+});
+
+test('host submission removes an overlapping unclaimed queue job and resume draws only the missing pages',async t=>{
+ const f=await setup(t,{imageWorkers:1}),id=await f.create();
+ await f.cli(['stories','pause',id]);
+ const {step}=await runHost(f,id,{until:work=>work.call==='draw'});
+ assert.equal(step.page,1);
+ await f.cli(['stories','resume',id]);
+ await f.demand(id);
+ const pending=(await jobs(f,id)).find(job=>job.kind==='dag-draw'&&JSON.parse(job.payload).page===0);
+ assert.equal(pending?.state,'queued');
+ const paused=(await f.cli(['stories','pause',id])).session;
+ assert.equal(paused.lifecycle.control,'paused');
+ assert.ok((await jobs(f,id)).some(job=>job.id===pending.id&&job.state==='queued'));
+ const image=path.join(f.root,'portrait.png'),bytes=createCanvas(54,96).toBuffer('image/png');
+ await writeFile(image,bytes);
+ await f.cli([...submitArgs(id,step),'--image',image]);
+ assert.ok(!(await jobs(f,id)).some(job=>job.id===pending.id));
+ const first=(await saved(f,id)).images[0];
+ assert.ok(first);
+ f.app.startGeneration();
+ await f.cli(['stories','resume',id]);
+ assert.equal((await f.cli(['run',id,'--timeout','15'])).reason,'completed');
+ assert.deepEqual(f.control.calls.map(call=>call.page),[1,2,3]);
+ assert.equal((await saved(f,id)).images[0],first);
 });

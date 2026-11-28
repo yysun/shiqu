@@ -2906,3 +2906,42 @@ DAG 1、2、3、4、6、9、12、13、14、15、16、19、28、30、31、36、40
 ### Evidence Required
 
 各检查点、实际提示词与参考图验证、执行构建和日志。
+
+## STORY-LIFECYCLE-C075 — 宿主提交边界与恢复队列
+
+<a id="case-c075"></a>
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · CLI 契约和队列接续
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+补证宿主步骤、可编辑提示词、图像校验、请求冲突与普通待领取任务的接续规则。
+
+### Preconditions
+
+独立 SQLite，正式 CLI、Reader API 与受控提供方。横图发起时图片服务不可用。
+
+### Test Data
+
+四幅和五幅样本，含三种竖图尺寸、损坏图片、两部作品各自的横图套图及保留的待领取任务。
+
+### Runner Instructions
+
+运行 [宿主入口集成测试](../../tests/host-work.test.mjs)。验证进行状态下 CLI 保持禁止宿主写入，有星标时读操作不更改制作状态；通过修订更新制作要求、验收、画风和单幅画面描述；提交三种标准尺寸的竖图。尝试重复发起或使用另一作品的横图步骤和套图。保存有普通重叠排队任务的宿主图片，显式恢复队列至完成。 独立回环进程执行 [CLI broker 用例](../../tests/cli-service.test.mjs)，核对保存及重放后仍暂停待确认。
+
+### Expected Outcome
+
+下一步提示使用已保存的输入，受影响的单幅修改只绘该幅。有效图片按原样保存。重叠的普通排队任务移除，恢复后只绘其余缺图。横图发起与替换保留套图归属和已完成结果。
+
+### Negative Assertions
+
+非法结果、错误编号、过期令牌和跨作品步骤拒绝，原产物及任务不变，跨作品提交无回执。已授权恢复任务与在途任务不能被宿主接管。
+
+### Evidence Required
+
+测试构建、操作路径、实际产物和派发断言、执行日志。
