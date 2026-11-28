@@ -5,37 +5,10 @@ import path from 'node:path';
 import {readFile,writeFile} from 'node:fs/promises';
 import {createCanvas} from '@napi-rs/canvas';
 import {unzipSync} from 'fflate';
-import {jobs,runHost,setup,submitArgs} from './fixtures/host-driver.mjs';
+import {jobs,prepare,runHost,submitArgs} from './fixtures/host-driver.mjs';
 import {saved} from './fixtures/production-dag-story.mjs';
 import {until} from './fixtures/production.mjs';
 import {referenceImageKey} from '../lib/reader-image-assets.ts';
-
-async function prepare(t,mode,options={}){
- const f=await setup(t,{imageWorkers:1});
- f.control.portraitBytes=createCanvas(54,96).toBuffer('image/png').toString('base64');
- const host=mode==='host';
- const details=id=>f.cli(['stories','get',id]);
- const revisions=id=>f.cli(['stories','revisions',id]);
- const edit=async(id,change)=>{
-  const previous=await revisions(id);
-  const {session}=await f.cli(['stories','edit',id],{token:previous.token,changes:typeof change==='function'?change(previous):change});
-  return session.id;
- };
- const drive=async id=>{
-  const session=await details(id);
-  if(session.lifecycle.continuation)await f.cli(['stories','continue',id,...(host?['--paused']:[])]);
-  if(host){
-   if((await details(id)).lifecycle.control==='active')await f.cli(['stories','pause',id]);
-   await runHost(f,id);
-  }else{
-   f.app.startGeneration();
-   await f.cli(['run',id,'--until','completed','--timeout','15']);
-  }
-  return details(id);
- };
- const id=await f.create(options);
- return {...f,id,drive,details,revisions,edit};
-}
 
 test('DAG 8: editing production and acceptance after the opening batch fences the remaining old work',async t=>{
  const productionPrompt='交代梦醒之后叙事者的犹疑。',acceptancePrompt='开篇交代庄周入梦。';
@@ -93,7 +66,7 @@ test('DAG 17 and 35: an appearance edit redraws the visually present cast, not p
    if(name!=='storyboard')return;
    return {...result,characters:[...result.characters,{name:'惠施',aliases:[],text:'战国时宋国人，身穿灰白布衣，神情沉静。'}],
     frames:result.frames.map((frame,index)=>index===1?{...frame,prompt:'惠施穿灰白布衣，独自站在院中，晨光初照，中景。',drawn:['惠施']}
-     :{...frame,caption:'庄周想起惠施说过的话，在柳树下久久沉思。'})};
+     :{...frame,caption:index===2?'庄周想起惠施说过的话，在柳树下久久沉思。':'庄周想起旧友的一句话，在柳树下久久沉思。'})};
   };
   assert.equal((await f.drive(id)).lifecycle.phase,'completed');
   const prompts=(await f.cli(['stories','prompts',id])).records.filter(record=>record.step==='dag:draw');
@@ -113,7 +86,18 @@ test('DAG 17 and 35: an appearance edit redraws the visually present cast, not p
   assert.equal(after.lifecycle.phase,'completed');
   assert.match(doc.plan.characters,/深蓝长袍/);
   assert.ok(changed.includes(2));
-  outcomes.push({plan:doc.plan,renewed,review:after.lifecycle.review});
+  const onlyCaption=await f.edit(child,({plan})=>{
+   plan.pages[0].caption+=' 此时惠施的话又浮现在他脑海里。';
+   return {plan};
+  });
+  const mentioned=await f.drive(onlyCaption),mentionedDoc=await saved(f,onlyCaption);
+  assert.equal(mentioned.lifecycle.phase,'completed');
+  assert.equal(mentionedDoc.usage.filter(call=>call.step==='dag:draw'&&!call.originId).length,0);
+  for(const key of doc.dag.order){
+   assert.deepEqual(mentionedDoc.dag.frames[key].drawn,doc.dag.frames[key].drawn);
+   assert.deepEqual(mentionedDoc.dag.products[`frameImage:${key}`],doc.dag.products[`frameImage:${key}`]);
+  }
+  outcomes.push({plan:mentionedDoc.plan,renewed,review:after.lifecycle.review});
  }
  assert.deepEqual(outcomes[0],outcomes[1]);
 });
@@ -142,26 +126,52 @@ test('DAG 18: approval of a blocked conclusion expires when its acceptance input
  assert.deepEqual(outcomes[0],outcomes[1]);
 });
 
-test('DAG 26 and phase 0: both executors adopt a family outline when earlier inputs return',async t=>{
+test('DAG 26 and phase 0: both executors recover the text and image when earlier inputs return',async t=>{
  const outcomes=[];
  for(const mode of ['host','queue']){
   const f=await prepare(t,mode),{id}=f;
   const initial=await f.drive(id),original=await saved(f,id);
+  const image=async(version,doc)=>Buffer.from((await f.media.get(referenceImageKey(version,doc.images[1]))).body);
+  const originalImage=await image(id,original);
+  const tinted=createCanvas(54,96),context=tinted.getContext('2d');
+  context.fillStyle='navy';context.fillRect(0,0,54,96);
+  const changedImage=tinted.toBuffer('image/png');
+  f.control.beforeText=(name,_,_schema,result)=>name==='storyboard'?{...result,
+   outline:{...result.outline,summary:'庄周不确定自己是梦见蝴蝶，还是蝴蝶梦见了自己。'},
+   frames:result.frames.map(frame=>frame.number===2?{...frame,prompt:frame.prompt+' 此处改为雨夜。'}:frame),
+  }:undefined;
   const changed=await f.edit(id,{productionPrompt:'突出人物在梦里看到的变化。'});
+  f.control.portraitForPage=()=>changedImage.toString('base64');
+  if(mode==='host'){
+   await f.cli(['stories','continue',changed,'--paused']);
+   await runHost(f,changed,{portraitForPage:()=>changedImage});
+  }
   assert.equal((await f.drive(changed)).lifecycle.phase,'completed');
+  const other=await saved(f,changed);
+  assert.notDeepEqual(other.dag.outline,original.dag.outline);
+  assert.deepEqual(await image(changed,other),changedImage);
+  const invoked=[],draws=f.control.calls.length;
+  f.control.beforeText=name=>{invoked.push(name);};
   const restored=await f.edit(changed,{productionPrompt:initial.selection.productionPrompt});
-  const outlined=[];
-  let outlines=0;
-  f.control.beforeText=(name,payload)=>{
-   if(name==='outline')outlines++;
-   if(name==='storyboard')outlined.push(payload.outline);
-  };
-  assert.equal((await f.drive(restored)).lifecycle.phase,'completed');
-  assert.equal(outlines,0);
-  assert.ok(outlined.every(outline=>outline?.title===original.dag.outline.title));
+  let offered,seen;
+  if(mode==='host'){
+   await f.cli(['stories','continue',restored,'--paused']);
+   offered=(await f.cli(['stories','work',restored])).steps.map(step=>step.call);
+   seen=(await runHost(f,restored)).seen.map(step=>step.call);
+  }else await f.drive(restored);
+  assert.equal((await f.details(restored)).lifecycle.phase,'completed');
+  assert.equal(f.control.calls.length,draws);
+  assert.ok(invoked.every(call=>['review','reflection'].includes(call)),JSON.stringify(invoked));
   const savedAgain=await saved(f,restored);
   assert.deepEqual(savedAgain.dag.outline,original.dag.outline);
-  outcomes.push({outline:savedAgain.dag.outline,rendered:savedAgain.images.filter(Boolean).length});
+  assert.deepEqual(await image(restored,savedAgain),originalImage);
+  const performed=savedAgain.usage.filter(entry=>!entry.originId).map(entry=>entry.step.replace('dag:',''));
+  assert.ok(performed.every(call=>['review','ending'].includes(call)),JSON.stringify(performed));
+  if(offered){
+   assert.deepEqual(offered,performed.slice(0,offered.length));
+   assert.deepEqual(seen,performed);
+  }
+  outcomes.push({outline:savedAgain.dag.outline,rendered:savedAgain.images.filter(Boolean).length,performed});
  }
  assert.deepEqual(outcomes[0],outcomes[1]);
 });
@@ -240,14 +250,21 @@ test('DAG 33 and 34: CLI previews lost redraw notes and retains untouched identi
 test('DAG 47 and 48: a moved reveal blocks drawing and an ending-only edit leaves frame verdicts and images intact',async t=>{
  const outcomes=[];
  for(const mode of ['host','queue']){
-  const f=await prepare(t,mode,{length:6}),{id}=f;
+  const f=await prepare(t,mode,{length:6,acceptancePrompt:'结语呼应开篇。'}),{id}=f;
   await f.drive(id);
   const original=await saved(f,id),ending='他醒来以后，愿意让疑问留在心里。';
+  f.control.beforeText=(name,input)=>{
+   if(name!=='review')return;
+   assert.equal(input.plan.reflection,ending);
+   assert.equal(input.acceptancePrompt,'结语呼应开篇。');
+   return {issues:[],acceptanceResults:[{criterion:1,status:'passed',pages:[0,1],evidence:'结语保留了开篇关于梦境的疑问。'}]};
+  };
   const endingId=await f.edit(id,({plan})=>({plan:{...plan,reflection:ending}}));
   const edited=await f.drive(endingId),done=await saved(f,endingId);
   assert.equal(edited.lifecycle.phase,'completed');
   assert.equal(done.dag.ending.confirmed.ending,ending);
   assert.equal(edited.story.reflection,ending);
+  assert.deepEqual(done.dag.verdicts['narrativeVerdict:'].acceptance[0].pages,[0,1]);
   const frameVerdicts=doc=>doc.dag.order.map(key=>doc.dag.products[`frameVerdict:${key}`]);
   assert.deepEqual(frameVerdicts(done),frameVerdicts(original));
   assert.notEqual(done.dag.products['narrativeVerdict:'].inputs.endingConfirmed,original.dag.products['narrativeVerdict:'].inputs.endingConfirmed);

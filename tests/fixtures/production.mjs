@@ -19,7 +19,9 @@ export async function productionFixture(t,provider='codex',variables={},storage=
  const control={textVia:new Set(),dagCalls:[],calls:[],plans:[],outlines:[],batches:[],reflections:[],reflectionRepairs:[],frameReviews:[],reviews:[],structures:[],repairs:[],recommendations:[],hold:true,autoLength:8,active:0,maxActive:0,beforeText:null};
  async function image(prompt,reference,via){
   const page=Number(prompt.match(/Scene (\d+):/)[1])-1,gate=deferred();
-  const landscape=prompt.includes('3:2 landscape'),bytes=landscape?createCanvas(96,64).toBuffer('image/png').toString('base64'):control.portraitForPage?.(page+1)??control.portraitBytes??encoded;
+  const landscape=prompt.includes('3:2 landscape'),bytes=landscape
+   ?control.landscapeForPage?.(page+1)??createCanvas(96,64).toBuffer('image/png').toString('base64')
+   :control.portraitForPage?.(page+1)??control.portraitBytes??encoded;
   const call={page,reference,prompt,via,landscape,...gate,done:false,bytes};
   control.calls.push(call);control.active++;control.maxActive=Math.max(control.maxActive,control.active);
   try{control.beforeImage?.(call);if(control.hold)await gate.promise;return call.bytes;}finally{call.done=true;control.active--;}

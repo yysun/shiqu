@@ -49,3 +49,39 @@ export async function runHost(f,id,{until=()=>false,limit=100,portraitForPage=()
  }
  assert.fail('Host fixture exceeded its step budget');
 }
+
+export async function prepare(t,mode,options={},requestId){
+ const f=await setup(t,{imageWorkers:1});
+ f.control.portraitBytes=createCanvas(54,96).toBuffer('image/png').toString('base64');
+ const host=mode==='host';
+ const details=id=>f.cli(['stories','get',id]);
+ const revisions=id=>f.cli(['stories','revisions',id]);
+ const edit=async(id,change)=>{
+  const previous=await revisions(id);
+  const {session}=await f.cli(['stories','edit',id],{token:previous.token,changes:typeof change==='function'?change(previous):change});
+  return session.id;
+ };
+ const drive=async id=>{
+  const session=await details(id);
+  if(session.lifecycle.continuation)await f.cli(['stories','continue',id,...(host?['--paused']:[])]);
+  if(host){
+   if((await details(id)).lifecycle.control==='active')await f.cli(['stories','pause',id]);
+   await runHost(f,id);
+  }else{
+   f.app.startGeneration();
+   await f.cli(['run',id,'--until','completed','--timeout','15']);
+  }
+  return details(id);
+ };
+ const id=await f.create(options,requestId);
+ return {...f,id,drive,details,revisions,edit};
+}
+
+
+// 两份独立书库共用作品编号，固定调用的变化种子。
+export async function compareExecutors(t,options,exercise){
+ const id=randomUUID(),outcomes=[];
+ for(const mode of ['host','queue'])outcomes.push(await exercise(await prepare(t,mode,options,id),mode==='host'));
+ assert.deepEqual(outcomes[0],outcomes[1]);
+}
+export const currentPromptRecords=async(f,id)=>(await f.cli(['stories','prompts',id])).records.filter(record=>record.originId===id);

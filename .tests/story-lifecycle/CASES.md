@@ -2789,3 +2789,120 @@ PDF 不选用旧画风的失效横图。
 ### Evidence Required
 
 每个用例的原编号、分支、运行结果和构建信息。
+
+## STORY-LIFECYCLE-C072 — 宿主与队列的修订分支
+
+<a id="case-c072"></a>
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · 准备、修订与依赖失效
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+DAG 1、2、3、4、6、9、12、13、14、15、16、19、28、30、31、36、40、42、43、52 的现行分支逐案对照，补证 8、18、26、34。
+
+### Preconditions
+
+正式 CLI 和后台队列分别使用独立 SQLite 和同一受控提供方输出。
+
+### Test Data
+
+核对过的本地原文，4–40 幅故事，手改配文与画面描述，丢失和可读图像，以及在途受控回执。
+
+### Runner Instructions
+
+运行 [修订分支](../../tests/host-dag-revision-parity.test.mjs)。经 CLI 和读者 API 保存、重选、继续和标记丢图；逐例比较可读产物、派发清单、审核结论、版本和原图。
+
+### Expected Outcome
+
+准备回到制作确认。改验收、配文或画面时只更新受影响的产品。新版本必须显式继续；重复提交只保存一次。手改受保护，新幅仅在绘图输入相同时复用原图，重绘其余图等待新首幅。
+
+### Negative Assertions
+
+旧审核不能授权新版本。范围外问题不清除旧放行。缺失的历史重排和配文联动界面不计入本项。
+
+### Evidence Required
+
+编号场景、每次受控请求的断言、测试构建与执行结果。
+
+## STORY-LIFECYCLE-C073 — 宿主与队列的制作与恢复分支
+
+<a id="case-c073"></a>
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · 制作调用与审核放行
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+补齐 DAG 10、25、37、41、49、56、58 的正式入口对照。
+
+### Preconditions
+
+一次真实逻辑派发使用受控提供方，书库和图像均独立。
+
+### Test Data
+
+8 和 25 幅故事，固定准备建议，写入失败，可恢复图像，结构核对与 20 次修复。
+
+### Runner Instructions
+
+运行 [制作与恢复分支](../../tests/host-dag-execution-parity.test.mjs)。核对正式调用的请求与保存的硬输入。对完成稿运行正式准备刷新，对暂停和恢复两种状态核对修复额度授权。
+
+### Expected Outcome
+
+保存重试不重复绘图，复原文件免费沿用，建议更新保留正式稿。首批和后续批次的依赖正确。审核放行按当前结论各自绑定，首次标题和结语用用户指定内容；修订重置额度。
+
+### Negative Assertions
+
+队列保留付费回执，宿主可重交同一结果文件。首次选定标题和结语的分支以第 5 幅结构核对阻断触发；完整审片报告本身会选定结语。
+
+### Evidence Required
+
+编号场景、调用与修复次数、放行目标、测试构建与执行结果。
+
+## STORY-LIFECYCLE-C074 — 横图逐次保存一致
+
+<a id="case-c074"></a>
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: [Host generation](../../.docs/reqs/2026/11/28/req-host-generation.md) · 横图 DAG、打印和参考竖图
+- Automation: AUTOMATED
+- Owner: UNASSIGNED
+
+### Objective
+
+从空套图到四幅完成，再替换第 2 幅横图，核对每次持久化与读者可打印状态。
+
+### Preconditions
+
+两份独立书库、单队列绘图工作线程；按幅控制结果，等任务状态写为 succeeded 后再读取。
+
+### Test Data
+
+四幅内容可区分的竖图和横图，第二套只返回一幅新图。
+
+### Runner Instructions
+
+运行 [横图逐步测试](../../tests/host-landscape-equivalence.test.mjs)。读取正式读者状态、套图、导出、数据库任务回执与实际文件。核对宿主生成提示词、队列提示词与对应幅的参考图。
+
+### Expected Outcome
+
+已完成幅数依次为 0、1、2、3、4、3、4；替换过程保留旧版可打印，完成后只有第 2 幅图像字节改变。两条路径的待制作幅号、保存的请求、复用和导出一致，竖图作品仍完成。
+
+### Negative Assertions
+
+横图请求不读配文和制作要求。宿主未完成时展示等待幅号，没有新的发起令牌。宿主完成行没有队列尝试次数。
+
+### Evidence Required
+
+各检查点、实际提示词与参考图验证、执行构建和日志。

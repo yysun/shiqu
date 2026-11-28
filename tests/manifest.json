@@ -56,7 +56,18 @@
         "server/reader-revisions.ts",
         "tests/fixtures/host-driver.mjs",
         "tests/fixtures/production.mjs",
-        "tests/fixtures/production-dag-story.mjs"
+        "tests/fixtures/production-dag-story.mjs",
+        "lib/production-dag/runner.ts",
+        "lib/reader-image-assets.ts",
+        "lib/story-publication.ts",
+        "lib/story-webp-metadata.ts",
+        "server/app.ts",
+        "server/reader-commands.ts",
+        "tests/fixtures/book-reference.mjs",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-dag-runner.mjs",
+        "tests/fixtures/production-data.mjs"
       ]
     },
     {
@@ -78,7 +89,12 @@
         "server/production-products.ts",
         "server/reader-production.ts",
         "tests/fixtures/host-driver.mjs",
-        "tests/fixtures/production.mjs"
+        "tests/fixtures/production.mjs",
+        "lib/production-dag/fingerprint.ts",
+        "lib/reader-image-assets.ts",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-data.mjs"
       ]
     },
     {
@@ -101,7 +117,138 @@
         "server/story-export.ts",
         "tests/fixtures/host-driver.mjs",
         "tests/fixtures/production.mjs",
-        "tests/fixtures/production-dag-story.mjs"
+        "tests/fixtures/production-dag-story.mjs",
+        "lib/reader-image-assets.ts",
+        "tests/fixtures/book-reference.mjs",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-dag-runner.mjs",
+        "tests/fixtures/production-data.mjs"
+      ]
+    },
+    {
+      "file": "tests/host-dag-revision-parity.test.mjs",
+      "groups": [
+        "preparation",
+        "production",
+        "review",
+        "reader",
+        "storage",
+        "media"
+      ],
+      "level": "integration",
+      "cost": "standard",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "suite": "unit",
+      "pr": "affected",
+      "gates": [],
+      "covers": [
+        "lib/production-dag/runner.ts",
+        "lib/reader-api.ts",
+        "lib/reader-intake.ts",
+        "lib/reader-revision.ts",
+        "server/dag-production.ts",
+        "server/dag-revisions.ts",
+        "server/headless-cli.ts",
+        "server/host-work.ts",
+        "server/reader-intake.ts",
+        "server/reader-reselection.ts",
+        "server/reader-revisions.ts",
+        "tests/fixtures/host-driver.mjs",
+        "tests/fixtures/production.mjs",
+        "tests/fixtures/production-dag-story.mjs",
+        "lib/reader-image-assets.ts",
+        "tests/fixtures/book-reference.mjs",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-dag-runner.mjs",
+        "tests/fixtures/production-data.mjs"
+      ]
+    },
+    {
+      "file": "tests/host-dag-execution-parity.test.mjs",
+      "groups": [
+        "preparation",
+        "production",
+        "review",
+        "storage",
+        "media"
+      ],
+      "level": "integration",
+      "cost": "standard",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "suite": "unit",
+      "pr": "affected",
+      "gates": [],
+      "covers": [
+        "lib/production-dag/calls.ts",
+        "lib/production-dag/engine.ts",
+        "lib/production-dag/requests.ts",
+        "lib/production-dag/runner.ts",
+        "lib/reader-api.ts",
+        "server/dag-production.ts",
+        "server/headless-cli.ts",
+        "server/host-work.ts",
+        "server/production-products.ts",
+        "server/production-queue.ts",
+        "server/reader-image-health.ts",
+        "tests/fixtures/host-driver.mjs",
+        "tests/fixtures/production.mjs",
+        "tests/fixtures/production-dag-story.mjs",
+        "lib/production-dag/fingerprint.ts",
+        "lib/reader-image-assets.ts",
+        "server/app.ts",
+        "tests/fixtures/book-reference.mjs",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-dag-runner.mjs",
+        "tests/fixtures/production-data.mjs"
+      ]
+    },
+    {
+      "file": "tests/host-landscape-equivalence.test.mjs",
+      "groups": [
+        "production",
+        "reader",
+        "storage",
+        "media"
+      ],
+      "level": "integration",
+      "cost": "fast",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "suite": "unit",
+      "pr": "affected",
+      "gates": [],
+      "covers": [
+        "lib/production-dag/calls.ts",
+        "lib/reader-api.ts",
+        "lib/reader-image-assets.ts",
+        "server/dag-production.ts",
+        "server/headless-cli.ts",
+        "server/host-work.ts",
+        "server/landscape-print.ts",
+        "server/production-queue.ts",
+        "server/story-export.ts",
+        "tests/fixtures/host-driver.mjs",
+        "tests/fixtures/production.mjs",
+        "tests/fixtures/production-dag-story.mjs",
+        "tests/fixtures/book-reference.mjs",
+        "tests/fixtures/gemini-evidence.mjs",
+        "tests/fixtures/images.mjs",
+        "tests/fixtures/production-dag-runner.mjs",
+        "tests/fixtures/production-data.mjs"
       ]
     },
     {

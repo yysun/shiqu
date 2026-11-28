@@ -18,7 +18,7 @@ planned_end: UNPLANNED
 
 方法：业务端到端走界面；只有协议竞态用例可直接发送命令，API 和 SQLite 只读核对界面保存的结果。受控回执经正式提供方与引擎执行，不调用付费服务。
 
-宿主协议补验 [C070](CASES.md#case-c070) 与 [C071](CASES.md#case-c071) 经正式 CLI 和队列执行，隔离 SQLite 用于核对保存后的状态。
+宿主协议补验用正式 CLI 和队列在隔离 SQLite 中核对。[竖图逐步保存 C070](CASES.md#case-c070) · [先前编号补验 C071](CASES.md#case-c071) · [修订分支 C072](CASES.md#case-c072) · [制作与恢复 C073](CASES.md#case-c073) · [横图逐步保存 C074](CASES.md#case-c074)
 
 依赖：Node24、pnpm、Playwright Chromium、生产SQLite/媒体和受控模型adapter；无外部账号/密钥。构建6c791fa起的工作区，实现完成后记录hash/diff。
 

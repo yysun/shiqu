@@ -75,7 +75,7 @@ function observe(f,id){
   });
   const repairs=(await f.app.services.database.prepare(`SELECT detail FROM production_attempt_events
    WHERE session_id=? AND event='repair-applied'`).bind(id).all()).results
-   .reduce((total,{detail})=>total+JSON.parse(detail).used,0);
+   .map(({detail})=>JSON.parse(detail));
   const reread=await production.repository.get(id,ownerId);
   assert.deepEqual([reread.document,reread.selection],[row.document,row.selection],'A later save crossed the observation checkpoint');
   steps.push(normalize({call,original:doc.original,dag:productionDag,plan:doc.plan,images:doc.images,
@@ -135,7 +135,7 @@ for(const intakeFlow of [true,false])test(`host and queue persist an equivalent 
   trace.push(observation.steps);
  }
  const [host,queue]=trace;
- assert.equal(host.at(-1).repairs,1);
+ assert.deepEqual(host.at(-1).repairs,[{used:1}]);
  assert.deepEqual(host.map(step=>step.call),queue.map(step=>step.call));
  for(const needed of [intakeFlow?'prepareSuggestions':'verifySource','storyboard','ending','frameCheck','review','sceneRepair','draw'])assert.ok(host.some(step=>step.call===needed),needed);
  for(const [index,step] of host.entries())assert.deepEqual(step,queue[index],`accepted step ${index+1}: ${step.call}`);
