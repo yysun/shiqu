@@ -445,7 +445,7 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     if(path.length===3&&req.method==='GET')return json(await production.hostWork(uid,id,localBooks));
     if(path.length===4&&path[3]==='refresh'&&req.method==='POST'){
      const {requestId}=z.object({requestId:uuid}).strict().parse(await body(req));
-     return json(await saveStory(id,requestId,()=>production.hostWork!(uid,id,localBooks,true)));
+     return json(await saveStory(id,requestId,()=>production.hostWork!(uid,id,localBooks,true),{select:report=>report.completed?'':id}));
     }
     if(path.length===3&&req.method==='POST'){
      const digest=z.string().regex(/^[a-f0-9]{64}$/);

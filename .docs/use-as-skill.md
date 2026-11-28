@@ -412,3 +412,5 @@ pnpm cli stories submit STORY_ID --work STEP_ID --hash HASH --model CODEX --requ
 ```
 
 宿主按步骤的内置提示词和 schema 生成，并在新会话执行审片。图像步骤传 `--image FILE`。每次提交后重新列出步骤，沿用当前的参考图和哈希。需要继续已保存的修订时，先执行 `stories continue REVISION_ID --paused`。
+
+暂停失败时先读取当前版本与 `lifecycle.control`。宿主操作结束后保留控制；若仍需队列制作，由读者明确恢复。

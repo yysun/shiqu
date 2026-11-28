@@ -31,7 +31,7 @@ export interface ReaderProduction{
  referencesChanged?():void;
  wake():void;
  control(ownerId:string,id:string,action:ProductionAction,requestId?:string,checkService?:boolean,accepted?:()=>void,paused?:boolean):Promise<SessionView>;
- hostWork?(ownerId:string,id:string,books:LocalBooks,refresh?:boolean):Promise<{steps:HostPrompt[];reason?:string}>;
+ hostWork?(ownerId:string,id:string,books:LocalBooks,refresh?:boolean):Promise<{steps:HostPrompt[];reason?:string;completed?:true}>;
  submitHost?(ownerId:string,id:string,submission:HostSubmission,books:LocalBooks):Promise<{requestId:string;applied:string}>;
  overrideReview(ownerId:string,id:string,command?:ReviewOverride,accepted?:()=>void):Promise<SessionView>;
  request(ownerId:string,id:string,viewerId:string,page:number,retry?:boolean):Promise<SessionView>;

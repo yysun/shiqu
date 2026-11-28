@@ -483,7 +483,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   if(action==='delete')return await api(app,'DELETE',`library/${id}`);
   if(['restore','favorite','reference'].includes(action))return await api(app,'POST',`library/${id}/${action}`,data);
   if(action==='work'){
-   const result=await api(app,'POST',route+'/host-work/refresh',{requestId}) as {steps:HostPrompt[];reason?:string};
+   const result=await api(app,'POST',route+'/host-work/refresh',{requestId}) as {steps:HostPrompt[];reason?:string;completed?:true};
    const media=app.services.media;
    return {...result,steps:await Promise.all(result.steps.map(async step=>({...step,referenceFiles:media instanceof FileMedia?
     await Promise.all(step.references.map(key=>media.localFile(key))):[]})))};

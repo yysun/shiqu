@@ -479,3 +479,202 @@ test('DAG 19 and 43: host review cannot rewrite a protected manual visual',async
  assert.equal(current.story.pages[1].prompt,manual);
  assert.deepEqual(await jobs(f,session.id),[]);
 });
+
+test('DAG 1 and 2: reselect a verified source, preserve a cleared acceptance field, and prepare before confirmation',async t=>{
+ const f=await setup(t),id=await f.create();
+ await f.cli(['stories','pause',id]);
+ assert.match((await runHost(f,id)).reason,/已完成/);
+ const original=await saved(f,id);
+ const {session:draft}=await f.cli(['stories','reselect',id]);
+ const otherSource={...source,sectionId:'zhuangzi-03',firstUnit:'zhuangzi-03-002',lastUnit:'zhuangzi-03-008'};
+ const {session:staged}=await f.cli(['stories','setup',draft.id],{
+  generation:draft.intake.generation,action:'conditions',conditions:{
+   bookId:'zhuangzi',theme:'循理而行',source:otherSource,
+   sourceCard:{title:'庖丁解牛',description:'庖丁给文惠君解牛，刀声合于古乐。文惠君由他的解释领会养生。'},
+   productionPrompt:'交代文惠君如何从用刀领会养生。',
+  },
+ });
+ assert.deepEqual((await f.cli(['stories','list'])).map(session=>session.id),[id]);
+ const next=await f.cli(['stories','replace',id,draft.id],{...staged.intake.selected,generation:staged.intake.generation});
+ await f.cli(['stories','pause',next.id]);
+ const preparing=await f.cli(['stories','get',next.id]);
+ await f.cli(['stories','setup',next.id],{
+  generation:preparing.intake.generation,action:'draft',draftToken:preparing.intake.draftToken,
+  requirementsEdited:{acceptancePrompt:true},settings:{artStyle:'ink-pencil',narrativeDetail:'balanced',length:'auto',productionPrompt:preparing.selection.productionPrompt,acceptancePrompt:''},
+ });
+ const prepared=await runHost(f,next.id);
+ assert.match(prepared.reason,/等待读者确认/);
+ const view=await f.cli(['stories','get',next.id]);
+ assert.equal(view.intake.phase,'confirming');
+ assert.equal(view.intake.draft.acceptancePrompt,'');
+ assert.equal(view.lifecycle.phase,'confirmation');
+ assert.deepEqual((await saved(f,id)).images,original.images);
+ assert.deepEqual(await jobs(f,next.id),[]);
+});
+
+test('DAG 28 and 40: restyle preserves the manual visual and records the new style dependency',async t=>{
+ const f=await setup(t),id=await f.create();
+ await f.cli(['stories','pause',id]);
+ assert.match((await runHost(f,id)).reason,/已完成/);
+ const first=await f.cli(['stories','revisions',id]),plan=structuredClone(first.plan);
+ const manual='庄周倚在半开的木门旁，蝴蝶停在窗槛，斜阳把影子留在木地板上。';
+ plan.pages[1].prompt=manual;
+ async function revise(parent,changes){
+  const {token}=await f.cli(['stories','revisions',parent]);
+  const {session}=await f.cli(['stories','edit',parent],{token,changes});
+  await f.cli(['stories','continue',session.id,'--paused']);
+  return session.id;
+ }
+ const manualId=await revise(id,{plan});
+ assert.match((await runHost(f,manualId)).reason,/已完成/);
+ const before=await saved(f,manualId),key=before.dag.order[1],target=`visual:${key}`;
+ const transforms=[];
+ f.control.beforeText=(name,payload)=>{
+  if(name!=='restyle')return;
+  transforms.push(...payload.frames.map(frame=>frame.scenePrompt));
+  return {frames:payload.frames.map(frame=>({number:frame.number,prompt:frame.scenePrompt+' 把窗光改成透明的水彩晕染。',drawn:['庄周']}))};
+ };
+ const styled=await revise(manualId,{artStyle:'watercolor'}),end=await runHost(f,styled);
+ assert.match(end.reason,/已完成/);
+ assert.deepEqual(end.seen.filter(step=>step.call==='restyle').length,1);
+ assert.equal(end.seen.filter(step=>step.call==='draw').length,4);
+ assert.ok(transforms.includes(manual));
+ const next=await saved(f,styled);
+ assert.equal(next.dag.products[target].handEdited,true);
+ assert.notEqual(next.dag.products[target].inputs.style,before.dag.products[target].inputs.style);
+ assert.ok(next.dag.frames[key].visual.startsWith(manual));
+ assert.deepEqual(await jobs(f,styled),[]);
+});
+
+test('DAG 30, 31, 36 and 52: host review batches local visual edits and discards findings outside the allowed pages',async t=>{
+ const f=await setup(t);
+ const {session}=await f.cli(['stories','create'],{selection:{...storySelection,length:40},intake:false});
+ const id=session.id;
+ await f.cli(['stories','pause',id]);
+ assert.match((await runHost(f,id)).reason,/已完成/);
+ const issue={page:30,category:'composition',problem:'远处桌案的方向不清。',instruction:'核对该处位置。',requiresReplan:false};
+ f.control.beforeText=name=>name==='review'?{issues:[issue]}:undefined;
+ async function revise(parent,indices){
+  const {token,plan}=await f.cli(['stories','revisions',parent]);
+  for(const index of indices)plan.pages[index].prompt+=' 远处加一处明亮留白，让人物轮廓更清楚。';
+  const {session}=await f.cli(['stories','edit',parent],{token,changes:{plan}});
+  await f.cli(['stories','continue',session.id,'--paused']);
+  return session.id;
+ }
+ const first=await saved(f,id),local=await revise(id,[9]),localRun=await runHost(f,local);
+ assert.match(localRun.reason,/已完成/);
+ const reviews=localRun.seen.filter(step=>step.call==='review');
+ assert.equal(reviews.length,1);
+ assert.ok(reviews[0].instructions.includes('允许清单内画幅（9、10、11）'));
+ assert.ok(localRun.seen.every(step=>!step.call.endsWith('Repair')));
+ const localDoc=await saved(f,local),unaffected=`frameVerdict:${first.dag.order[29]}`;
+ assert.deepEqual(localDoc.dag.products[unaffected],first.dag.products[unaffected]);
+ const batch=await revise(local,Array.from({length:15},(_,index)=>index)),batchRun=await runHost(f,batch);
+ assert.match(batchRun.reason,/已完成/);
+ assert.equal(batchRun.seen.filter(step=>step.call==='review').length,1);
+ assert.ok(batchRun.seen.every(step=>!step.call.endsWith('Repair')));
+ assert.deepEqual((await saved(f,batch)).dag.products[unaffected],first.dag.products[unaffected]);
+ assert.deepEqual(await jobs(f,batch),[]);
+});
+
+test('a finished active story reports completion when pause is unavailable',async t=>{
+ const {completedStory}=await import('./fixtures/production-dag-story.mjs');
+ const f=await setup(t),{id}=await completedStory(f,{length:4});
+ await assert.rejects(f.cli(['stories','pause',id]),error=>error.details.status===409);
+ assert.deepEqual(await f.cli(['stories','work',id]),{steps:[],reason:'故事已完成。',completed:true});
+ assert.equal(await f.app.services.database.prepare("SELECT request_id FROM reader_commands WHERE session_id=? AND action='cli-hold'").bind(id).first(),null);
+ assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'active');
+ assert.deepEqual(await jobs(f,id),[]);
+});
+
+test('cross-surface queue controls persist and host completion leaves the reader control in place',async t=>{
+ const f=await setup(t),id=await f.create();
+ assert.equal((await f.cli(['stories','stop',id])).session.lifecycle.control,'stopped');
+ assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'stopped');
+ assert.equal((await f.cli(['stories','run',id])).reason,'paused');
+ assert.ok((await f.cli(['stories','work',id])).steps.length);
+ await f.restart();
+ assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'stopped');
+ assert.equal((await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'})).lifecycle.control,'active');
+ await assert.rejects(f.cli(['stories','work',id]),/暂停或停止/);
+ assert.equal((await f.json(`sessions/${id}/production-control`,'POST',{action:'pause'})).lifecycle.control,'paused');
+ assert.match((await runHost(f,id)).reason,/已完成/);
+ const view=await f.cli(['stories','get',id]);
+ assert.equal(view.lifecycle.phase,'completed');
+ assert.equal(view.lifecycle.control,'paused');
+});
+
+test('reader can discard an unfinished host landscape set without changing the story control',async t=>{
+ const {completedStory}=await import('./fixtures/production-dag-story.mjs');
+ const f=await setup(t),{id}=await completedStory(f,{length:4});
+ const route=`sessions/${id}/landscape`;
+ const {startToken}=await f.cli(['api','GET','reader/'+route]);
+ const started=await f.cli(['api','POST','reader/'+route],{startToken,drawBy:'host',artStyle:'watercolor'});
+ assert.equal(started.hostWaitingPage,1);
+ await assert.rejects(f.cli(['api','POST','reader/'+route],{printId:started.printId,control:'resume'}),error=>error.details.status===409);
+ const dismissed=await f.json(route,'POST',{discardPrintId:started.printId});
+ assert.equal(dismissed.printId,undefined);
+ assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'active');
+ assert.deepEqual(await f.cli(['stories','work',id]),{steps:[],reason:'故事已完成。',completed:true});
+ assert.deepEqual(await jobs(f,id),[]);
+});
+
+test('reader pause can preempt CLI scope while resume waits for that scope to exit',async t=>{
+ const f=await setup(t),id=await f.create(),production=f.app.services.production;
+ const scope=await production.beginCliRun(f.app.services.ownerId,id,true);
+ try{
+  const paused=await f.json(`sessions/${id}/production-control`,'POST',{action:'pause'});
+  assert.equal(paused.lifecycle.control,'paused');
+  const resume=await f.request(`sessions/${id}/production-control`,'POST',{action:'resume'});
+  assert.equal(resume.status,409);
+  assert.match((await resume.json()).error,/正在由 CLI 制作/);
+  assert.equal((await f.cli(['stories','get',id])).lifecycle.control,'paused');
+ }finally{scope.finish('hold');}
+ const resumed=await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});
+ assert.equal(resumed.lifecycle.control,'active');
+ assert.equal(await f.app.services.database.prepare("SELECT request_id FROM reader_commands WHERE session_id=? AND action='cli-hold'").bind(id).first(),null);
+});
+
+test('DAG 25 and 56: automatic length receives a real frame-count check through the host contract',async t=>{
+ const f=await setup(t);
+ const {session}=await f.cli(['stories','create'],{selection:{...storySelection,length:'auto'},intake:false});
+ await f.cli(['stories','pause',session.id]);
+ const result=await runHost(f,session.id,{until:step=>step.call==='draw'});
+ const counts=result.seen.filter(step=>step.call==='frameCheck');
+ assert.equal(counts.length,1);
+ assert.ok(counts[0].schema.properties.frameCountReview);
+ assert.equal(counts[0].input.plan.pages.length,f.control.autoLength);
+ const history=await f.cli(['stories','prompts',session.id]);
+ assert.ok(history.records.some(item=>item.step==='dag:frameCheck'&&item.model==='host:controlled'));
+ const review=await f.cli(['stories','review-history',session.id]);
+ assert.ok(review.length>0||review.entries?.length>0);
+ assert.deepEqual(await jobs(f,session.id),[]);
+});
+
+test('an authorized recovery stays queued when a reader pauses with the story open',async t=>{
+ const f=await setup(t);
+ const id=randomUUID();
+ await f.json('sessions','POST',{requestId:id,selection:storySelection});
+ await f.demand(id);
+ f.control.beforeText=name=>{if(name==='brief')throw Error('controlled recovery case');};
+ f.app.startGeneration();
+ let failed;
+ await until(async()=>{failed=await f.read(id);return failed.lifecycle.faults.some(fault=>fault.state==='pending');});
+ const fault=failed.lifecycle.faults.find(fault=>fault.state==='pending');
+ const release=f.app.services.production.suspendDispatch();
+ try{
+  const recovery=await f.cli(['stories','retry',id],{faultId:fault.id});
+  assert.ok((await jobs(f,id)).some(job=>job.recovery_id===recovery.requestId&&job.state==='queued'));
+  await f.json(`sessions/${id}/production-control`,'POST',{action:'pause'});
+  await f.app.services.production.tick();
+  assert.ok((await jobs(f,id)).some(job=>job.recovery_id===recovery.requestId&&job.state==='queued'));
+  assert.match((await f.cli(['stories','work',id])).reason,/已有恢复授权/);
+  f.control.beforeText=null;
+  await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});
+  release();
+  await until(async()=>{
+   const receipt=await f.app.services.database.prepare('SELECT status FROM reader_commands WHERE request_id=?').bind(recovery.requestId).first();
+   return receipt?.status==='succeeded';
+  });
+ }finally{release();}
+});

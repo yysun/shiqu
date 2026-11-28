@@ -238,7 +238,7 @@ export class DagProduction{
  /** 为一篇故事安排工作；返回 true 表示已由 DAG 路径处理。 */
  async schedule(row:SessionRow,opened=false):Promise<boolean>{
   const story=await this.story(row);if(!story)return false;
-  const queued=(await this.deps.database.prepare(`SELECT id,payload FROM production_jobs WHERE session_id=? AND owner_id=? AND kind IN ('${dagTextKind}','${dagDrawKind}') AND state='queued'`).bind(row.id,row.user_id).all<{id:string;payload:string}>()).results;
+  const queued=(await this.deps.database.prepare(`SELECT id,payload,recovery_id FROM production_jobs WHERE session_id=? AND owner_id=? AND kind IN ('${dagTextKind}','${dagDrawKind}') AND state='queued'`).bind(row.id,row.user_id).all<Pick<ProductionJob,'id'|'payload'|'recovery_id'>>()).results;
   if(story.dag.continuation){await this.drop(queued.map(job=>job.id));return true;}
   // 升级转换的故事没有快照：首次安排时以当前设置补记（决策 7：转换的旧故事以转换时的设置作为快照）。
   if(story.confirmed&&!story.dag.modelSnapshot&&!finished(story)&&await this.recordSnapshot(row))return true;
@@ -275,6 +275,8 @@ export class DagProduction{
    }));
   const retained=new Set<string>();
   for(const job of queued){
+   // 暂停和停止让已授权的重试等待，阅读中的重建不能撤销其任务。
+   if(!execution.available&&job.recovery_id){retained.add(job.id);continue;}
    const {work:item,paid}=JSON.parse(job.payload) as {work:Work;paid?:Paid};
    if(!paid||!this.currentDrawingReceipt(story,item)||item.instances.some(instance=>running.has(instance.id)))continue;
    retained.add(job.id);
@@ -647,7 +649,7 @@ export class DagProduction{
   catch{return '参考竖图暂时无法读取，请稍后重试。';}
  }
 
- async hostWork(ownerId:string,id:string,books:LocalBooks,refresh=false):Promise<{steps:HostPrompt[];reason?:string}>{
+ async hostWork(ownerId:string,id:string,books:LocalBooks,refresh=false):Promise<{steps:HostPrompt[];reason?:string;completed?:true}>{
   for(let attempt=0;attempt<200;attempt++){
    const state=await this.hostState(ownerId,id),{row,story,star,referenceProblem}=state;
    if(!story){
@@ -694,8 +696,9 @@ export class DagProduction{
     steps.push(await captureHostPrompt(story,item,books,this.deps.media,star?.key,recovering?.id));
    }
    if(progressed)continue;
+   if(!steps.length&&!story.dag.repreparing&&finished(story))return {steps,reason:'故事已完成。',completed:true};
    const reason=running?'队列任务正在收尾或已有恢复授权，请先处理该任务。':waitForImage?'图片正在核对，请稍后重试。':
-    drawingProblem??(freePending?'请使用 stories work 保存无需生成的制作步骤。':story.faults.length?'请先处理当前制作故障。':finished(story)?'故事已完成。':
+    drawingProblem??(freePending?'请使用 stories work 保存无需生成的制作步骤。':story.faults.length?'请先处理当前制作故障。':
     story.doc.intake?.phase==='confirming'?'等待读者确认制作。':(this.reviewBlock(story).reasons.length?'当前审片需要读者处理。':'当前没有可提交的步骤。'));
    return steps.length?{steps}:{steps,reason};
   }

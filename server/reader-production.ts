@@ -422,10 +422,20 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   return lifecycle?.phase==='completed'&&lifecycle.version==='current';
  }
  async hostWork(ownerId:string,id:string,books:LocalBooks,refresh=false){
-  const row=await this.repository.get(id,ownerId);
-  if(currentLandscapePrint(decodeDocument(row))?.drawBy==='host'&&await this.hostLandscapeComplete(row)){
-   const landscape=await this.prints.hostSteps(row);
-   if(landscape)return {steps:landscape.steps.map(({step})=>step),reason:landscape.unavailable?'横版插图暂时无法读取，请稍后重试。':landscape.referenceProblem??(landscape.steps.length?undefined:'宿主套图已完成。')};
+  const row=await this.repository.get(id,ownerId),doc=decodeDocument(row);
+  const hostLandscape=currentLandscapePrint(doc)?.drawBy==='host';
+  if((hostLandscape||row.production_complete===1||row.generation_control==='active')&&await this.hostLandscapeComplete(row)){
+   if(hostLandscape){
+    const landscape=await this.prints.hostSteps(row);
+    if(landscape){
+     const steps=landscape.steps.map(({step})=>step);
+     const reason=landscape.unavailable?'横版插图暂时无法读取，请稍后重试。':landscape.referenceProblem;
+     if(steps.length||reason)return {steps,reason};
+     if(!doc.dag?.repreparing)return {steps,reason:'宿主套图已完成。',completed:true as const};
+    }
+   }
+   // 已完成版本没有可暂停的工作；查询结果应直接说明完成。
+   if(!doc.dag?.repreparing)return {steps:[],reason:'故事已完成。',completed:true as const};
   }
   return this.dag.hostWork(ownerId,id,books,refresh);
  }

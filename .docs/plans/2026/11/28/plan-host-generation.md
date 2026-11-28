@@ -88,29 +88,29 @@ AR review round: 2; reviewer: reused
 
 ### 阶段 1 · 提取共用代码，行为不变
 
-- [ ] `server/dag-production.ts`：从 `run()` 提出 `resolveFree()` 与 `commit()`，`run()` 改用它们。`commit()` 始终带修订额度上下文。
-- [ ] `server/generation.ts`：提出订阅提供方共用的 `textCall`、`recommend`、`recommendArt` 构造，以传输为参数；Codex、Claude 改用它。
-- [ ] 完成条件：现有 DAG 场景测试与 Codex、Claude 提供方测试不改一行照常通过，`pnpm typecheck`、`pnpm lint` 通过。
+- [x] `server/dag-production.ts`：从 `run()` 提出 `resolveFree()` 与 `commit()`，`run()` 改用它们。`commit()` 始终带修订额度上下文。
+- [x] `server/generation.ts`：提出订阅提供方共用的 `textCall`、`recommend`、`recommendArt` 构造，以传输为参数；Codex、Claude 改用它。
+- [x] 完成条件：现有 DAG 场景测试与 Codex、Claude 提供方测试不改一行照常通过，`pnpm typecheck`、`pnpm lint` 通过。
 
 ### 阶段 2 · 宿主文字与竖图
 
-- [ ] `server/host-work.ts`（新）：记录式与重放式传输、请求哈希、图片核对（新增 9∶16）与保存、拒绝原因、重放回执、同形 `paid-result` 事件。
-- [ ] `server/dag-production.ts`：宿主 refresh、步骤列表与写入，包括派发门槛、在途实例排除、「步骤仍在当前 `work()`」核对、删除覆盖同一实例的排队任务、等待图片的原因。
-- [ ] `server/dag-production.ts`、`lib/reader-api.ts`、`server/headless-cli.ts`：`stories continue --paused` 在同一事务中清除修订等待并保持暂停，有重放回执。`production-control` 的严格请求 schema 为 `continue` 增加 `paused:true` 字段。
-- [ ] `lib/reader-api.ts`：`GET sessions/<id>/host-work`、`POST sessions/<id>/host-work/refresh`、`POST sessions/<id>/host-work`（JSON 结果或图片上传，含步骤编号、请求哈希和操作编号），经 `saveStory` 执行，冲突返回 409 并说明原因。
-- [ ] `server/headless-cli.ts`：`stories work <id>`（写入命令：先 refresh 再列出步骤）与 `stories submit <id> --work <编号> --hash <请求哈希> --model <声明> --request-id <UUID> (--input result.json | --image 文件)`，`help --json` 给出示例。
+- [x] `server/host-work.ts`（新）：记录式与重放式传输、请求哈希、图片核对（新增 9∶16）与保存、拒绝原因、重放回执、同形 `paid-result` 事件。
+- [x] `server/dag-production.ts`：宿主 refresh、步骤列表与写入，包括派发门槛、在途实例排除、「步骤仍在当前 `work()`」核对、删除覆盖同一实例的排队任务、等待图片的原因。
+- [x] `server/dag-production.ts`、`lib/reader-api.ts`、`server/headless-cli.ts`：`stories continue --paused` 在同一事务中清除修订等待并保持暂停，有重放回执。`production-control` 的严格请求 schema 为 `continue` 增加 `paused:true` 字段。
+- [x] `lib/reader-api.ts`：`GET sessions/<id>/host-work`、`POST sessions/<id>/host-work/refresh`、`POST sessions/<id>/host-work`（JSON 结果或图片上传，含步骤编号、请求哈希和操作编号），经 `saveStory` 执行，冲突返回 409 并说明原因。
+- [x] `server/headless-cli.ts`：`stories work <id>`（写入命令：先 refresh 再列出步骤）与 `stories submit <id> --work <编号> --hash <请求哈希> --model <声明> --request-id <UUID> (--input result.json | --image 文件)`，`help --json` 给出示例。
 - [ ] 宿主驱动夹具 `tests/fixtures/host-driver.mjs`：现有 `replies()` 返回的是解析后的 DAG 值，宿主入口要的是提供方原始 JSON。为每种调用写一个反向编码器（例如编排的 `frames[{number,…}]`、审片的问题与验收报告），宿主驱动用它生成提交，队列对照副本用同一编码器构造受控 `textCall`。夹具循环执行 refresh、生成、写入，直到没有步骤或需要读者处理。
 - [ ] 等价测试 `tests/host-work-equivalence.test.mjs`（竖图部分）：一篇 4 幅故事以两个独立作品家族各制作一份，一份经队列，一份经宿主，结果来自同一编码器。每步之后比较 DAG 文档、`work()`、`lifecycle`、审核状态和完成判定，直到 completed。归一化规则：画幅编号按顺序对应，图片按内容哈希比较，忽略模型名、带作品编号的种子与请求标识、任务与尝试记录、读者控制与 CLI 保持。其余任何差异即失败。
 - [ ] 测试 `tests/host-work.test.mjs`（文字与竖图部分）：派发门槛（进行中的故事被拒，只有 CLI 保持、控制为进行的故事同样被拒，暂停与停止可用）、有星标参考时的 `GET` 不写入、文字写入与 schema 拒绝、竖图比例拒绝、旧哈希与错步骤拒绝、操作编号重放、`stories continue --paused`、全程无队列任务、图片头有效但实际图像损坏时拒绝、已确认的宿主图片丢失后重新提交。
 - [ ] 登记：本阶段的测试文件登记到 `tests/manifest.json` 并写明 `covers`；`scripts/test-plan.mjs` 映射 `server/host-work.ts` 与 `tests/fixtures/host-driver.mjs`。
-- [ ] 文档（同一提交）：`skills/shiqu/SKILL.md` 增加标为试验的宿主入口一节（暂停或 `continue --paused`、`stories work` 是写入命令、提交、审片须在新会话、拒绝后的处理；宿主写入后故事带 CLI 保持，CLI `stories resume` 之后须 `stories run` 才派发，在阅读器中恢复会解除保持），并改写「同一生产实现」一条；`.docs/use-as-skill.md` 加一个示例；`.docs/story-production-dag.md` 写明宿主结果的写入路径与免费复用；`.docs/story-production-lifecycle.md` 写明派发门槛与 `continue --paused`；`.docs/user-guide.md` 的 CLI 用法。
+- [x] 文档（同一提交）：`skills/shiqu/SKILL.md` 增加标为试验的宿主入口一节（暂停或 `continue --paused`、`stories work` 是写入命令、提交、审片须在新会话、拒绝后的处理；宿主写入后故事带 CLI 保持，CLI `stories resume` 之后须 `stories run` 才派发，在阅读器中恢复会解除保持），并改写「同一生产实现」一条；`.docs/use-as-skill.md` 加一个示例；`.docs/story-production-dag.md` 写明宿主结果的写入路径与免费复用；`.docs/story-production-lifecycle.md` 写明派发门槛与 `continue --paused`；`.docs/user-guide.md` 的 CLI 用法。
 
 ### 阶段 3 · 宿主横图
 
-- [ ] `server/landscape-print.ts`、`server/reader-production.ts`：宿主套图的发起、单幅替换与逐幅写入，按上文「横图」各条，包括未完成宿主套图的原因显示、服务端拒绝再次发起、不提供「应用当前模型」。
-- [ ] `lib/reader-api.ts`：横图发起与单幅替换增加 `drawBy:'host'` 严格选项，仅这两项对 CLI 放开。`server/headless-cli.ts`：`api` 白名单加入现有的 `GET sessions/<id>/landscape`、`GET …/landscape/sets` 和 `POST sessions/<id>/landscape`；`stories work` 列出横图步骤；`help --json` 给出「替换横图套图 X 的第 5 幅」示例。
+- [x] `server/landscape-print.ts`、`server/reader-production.ts`：宿主套图的发起、单幅替换与逐幅写入，按上文「横图」各条，包括未完成宿主套图的原因显示、服务端拒绝再次发起、不提供「应用当前模型」。
+- [x] `lib/reader-api.ts`：横图发起与单幅替换增加 `drawBy:'host'` 严格选项，仅这两项对 CLI 放开。`server/headless-cli.ts`：`api` 白名单加入现有的 `GET sessions/<id>/landscape`、`GET …/landscape/sets` 和 `POST sessions/<id>/landscape`；`stories work` 列出横图步骤；`help --json` 给出「替换横图套图 X 的第 5 幅」示例。
 - [ ] 测试：`tests/host-work.test.mjs` 补宿主整套横图、指定套图第 5 幅替换（其余字节不变、原套图在完成前可打印）、未完成宿主套图不提供新的发起、不带 `drawBy:'host'` 的 CLI 横图发起仍被拒；`tests/production-reader-exits.test.mjs` 补未完成宿主套图的原因与删除，按项目规则归档前后视觉证据；等价测试补一次横图单幅替换后的套图比较。
-- [ ] 文档（同一提交）：`skills/shiqu/SKILL.md` 的横图整套与单幅；`.docs/story-production-lifecycle.md` 的宿主套图；`.docs/user-guide.md`。
+- [x] 文档（同一提交）：`skills/shiqu/SKILL.md` 的横图整套与单幅；`.docs/story-production-lifecycle.md` 的宿主套图；`.docs/user-guide.md`。
 
 ### 阶段 4 · DAG 场景覆盖
 
@@ -164,3 +164,8 @@ AR review round: 2; reviewer: reused
 - CR risk: non-low — existing queue jobs and persisted paid results.
 - CR review round: 4; reviewer: reused
 - 仍需逐项核对阶段 4 中所有适用和部分适用的编号。上述流程对照和实测没有替代该验收范围。
+
+
+- 第一阶段实现提交 `17e40aee`。队列控制复核补上已完成查询无新保持、前端恢复等待 CLI 操作退出、以及打开阅读器时暂停仍保留已授权重试。
+- 复核通过的补充路径包括重选后确认前准备、清空验收字段、手改画面换画风、40 幅局部和批量审片、范围外问题丢弃、自动幅数核对及提示词和审核历史读回。这些是宿主路径的定向证据。
+- VR incomplete: 逐步归一化 DAG 对照和全部编号场景的队列副本仍待核验。隔离真实试制及队列控制核验已有独立证据。
