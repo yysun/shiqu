@@ -92,12 +92,18 @@ test('单独安装向量先要求原典与正确的本机 Qwen，原典下载不
  await assert.rejects(readFile(path.join(books.directory,classicsVectors)),{code:'ENOENT'});
  assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),undefined);
  await assert.rejects(installClassics({...vectors,fetcher:async()=>{throw Error('连接被拒绝');}}),/Ollama/);
- const vectorArchive=buildClassicsVectorsPackage(path.join(source,classicsVectors),options.version);
+ const vectorArchive=buildClassicsVectorsPackage(path.join(source,classicsVectors),source,options.version);
  const fetcher=async url=>{
   if(url.endsWith('/api/tags'))return Response.json({models:[{name:classicsEmbedding.name,digest:classicsEmbedding.digest,modified_at:'fixture'}]});
   if(url.endsWith('/api/show'))return Response.json({capabilities:['embedding'],model_info:{'qwen3.embedding_length':classicsEmbedding.dimensions}});
   return release(vectorArchive,'vectors')(url);
  };
+ const title=path.join(source,'story-cards',encodeURIComponent(readerBooks[0].id)+'.json'),old=await readFile(title,'utf8');
+ await writeFile(title,old.replace('原文','另一个来源'));
+ const unrelated=buildClassicsVectorsPackage(path.join(source,classicsVectors),source,options.version);
+ await assert.rejects(installClassics({...vectors,fetcher:async url=>String(url).startsWith('http:')?fetcher(url):release(unrelated,'vectors')(url)}),/不匹配/);
+ assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),undefined);
+ assert.equal(installedClassics(options.settingsFile,options.version),books.directory);
  const installed=await installClassics({...vectors,fetcher});
  assert.notEqual(installed.directory,books.directory);
  assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),installed.directory);

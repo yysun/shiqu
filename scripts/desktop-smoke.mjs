@@ -15,6 +15,8 @@ assert.equal(process.versions.node.split('.')[0],'24','Run smoke checks using No
 const args=process.argv.slice(2).filter(value=>value!=='--');
 const source=path.resolve(args.find(value=>!value.startsWith('--'))||'desktop/resources/runtime');
 const archive=args.find(value=>value.startsWith('--classics='))?.slice('--classics='.length);
+const vectors=args.find(value=>value.startsWith('--vectors='))?.slice('--vectors='.length);
+assert.ok(!vectors||archive,'--vectors requires --classics and a local Ollama/Qwen installation.');
 const temporary=await mkdtemp(path.join(os.tmpdir(),'shiqu relocated desktop ')),root=path.join(temporary,'runtime');
 const home=path.join(temporary,'用户 目录');
 const env={PATH:'/shiqu-no-system-node',HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),SYSTEMROOT:process.env.SYSTEMROOT||''};
@@ -97,6 +99,15 @@ try{
   const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version);
   assert.equal(result.directory,await realpath(expected));
   assert.equal(classics('status').directory,result.directory);
+  if(vectors){
+   env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
+   assert.equal(classics('status',{resource:'vectors'}).directory,null);
+   assert.equal(classics('info',{resource:'vectors'}).bytes,(await lstat(vectors)).size);
+   const result=classics('install',{resource:'vectors',worksDirectory:settings.dataDirectory});
+   const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version,'vectors');
+   assert.equal(result.directory,await realpath(expected));
+   assert.equal(classics('status',{resource:'vectors'}).directory,result.directory);
+  }
  }
  const second=await start(settings);assert.equal(second.url,origin);assert.equal((await request(origin+'/api/reader/sessions')).status,200);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions')).json(),[]);

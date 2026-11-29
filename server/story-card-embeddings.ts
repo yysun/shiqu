@@ -22,6 +22,7 @@ const embedSchema=z.object({embeddings:z.array(z.array(z.number().finite()).min(
 const encodeCard=(card:IndexableCard)=>`故事标题：${card.title.trim()}\n故事梗概：${card.summary.trim()}`;
 const encodeQuery=(query:string)=>`Instruct: Given a natural-language query in Chinese, retrieve story cards whose plot satisfies it.\nQuery: ${query.trim()}`;
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const storyCardVectorHash=(edition:string,card:IndexableCard)=>hash([edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source]);
 const modelStamp=(identity:ModelIdentity)=>JSON.stringify(identity);
 
 export function validateOllamaUrl(value:string){
@@ -104,7 +105,7 @@ export class StoryCardEmbeddingStore{
      const vector=embedded[batchIndex];
      if(vector.length!==current.identity.dimensions)throw Error(`《${card.title}》的向量维度与模型信息不一致。`);
      const identity=current.identity,index=offset+batchIndex;
-     vectors.push({bookId:book.id,edition:book.edition,cardKey:card.id,cardHash:hash([book.edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source]),sourceKey:localSourceKey({...card.source,edition:book.edition}),title:card.title.trim(),summary:card.summary.trim(),identity,vector});
+     vectors.push({bookId:book.id,edition:book.edition,cardKey:card.id,cardHash:storyCardVectorHash(book.edition,card),sourceKey:localSourceKey({...card.source,edition:book.edition}),title:card.title.trim(),summary:card.summary.trim(),identity,vector});
      onProgress({completed:index+1,total:cards.length,title:card.title});
     }
    }
@@ -152,7 +153,7 @@ export class StoryCardEmbeddingStore{
  private compatibleRows(book:EmbeddingBook,cards:IndexableCard[],identity:ModelIdentity){
   const results=new Map<string,IndexRow>();
   if(!cards.length)return results;
-  const current=new Map(cards.map(card=>[card.id,hash([book.edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source])]));
+  const current=new Map(cards.map(card=>[card.id,storyCardVectorHash(book.edition,card)]));
   this.readIndexes((db,official)=>{
    const match=official?`json_valid(identity) AND json_extract(identity,'$.digest')=? AND json_extract(identity,'$.encoding')=?`:'identity=?';
    const rows=db.prepare(`SELECT card_key,card_hash,source_key,vector FROM vectors WHERE book_id=? AND edition=? AND dimensions=? AND ${match}`)

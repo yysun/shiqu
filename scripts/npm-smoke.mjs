@@ -25,6 +25,8 @@ const packageName = source.publishConfig.name;
 const args = process.argv.slice(2).filter(value=>value !== '--');
 const requested = args.find(value=>!value.startsWith('--'));
 const classics = args.find(value=>value.startsWith('--classics='))?.split('=').slice(1).join('=');
+const vectors = args.find(value=>value.startsWith('--vectors='))?.split('=').slice(1).join('=');
+assert.ok(!vectors||classics,'--vectors requires --classics and a local Ollama/Qwen installation.');
 const archive = requested ? path.resolve(requested) : path.join(root, 'outputs/npm', packageName.replace(/^@/, '').replace('/', '-') + '-' + source.version + '.tgz');
 await lstat(archive);
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'shiqu installed npm '));
@@ -153,6 +155,14 @@ try {
     assert.match(found.results[0]?.excerpt||'',/梨/);
     await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
     console.log('Installed the optional classics package and queried the verified original without opening a works database.');
+    if(vectors){
+      fixture.env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
+      const result=receipt(['books','install-vectors','--data-dir',searchDirectory],90000,fixture);
+      assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,source.version,'vectors')));
+      await lstat(path.join(result.directory,'story-card-vectors.sqlite'));
+      await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
+      console.log('Installed the separate vectors with the matching local Ollama model.');
+    }
   }
   const skill=command(bin,['skill','show']);assert.equal(skill.status,0,skill.stderr);assert.equal(skill.stdout,await readFile(path.join(installed,'skills/shiqu/SKILL.md'),'utf8'));
   const skillInstall=receipt(['skill','install','--scope','project']);assert.equal(await readFile(skillInstall.path,'utf8'),skill.stdout);await rm(path.join(cwd,'.agents'),{recursive:true});const globalSkill=receipt(['skill','install','--scope','global']);assert.equal(globalSkill.path,path.join(home,'.agents/skills/shiqu/SKILL.md'));assert.equal(await readFile(globalSkill.path,'utf8'),skill.stdout);assert.equal(receipt(['skill','install','--scope','global']).unchanged,true);
