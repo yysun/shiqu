@@ -17,7 +17,7 @@ export function installedClassics(settingsFile:string,version:unknown,resource:C
  if(!stableClassicsVersion(version))return;
  const target=classicsInstallDirectory(settingsFile,version,resource);
  try{
-  if(lstatSync(path.dirname(target)).isDirectory()&&lstatSync(target).isDirectory()&&lstatSync(path.join(target,classicsManifest)).isFile())return realpathSync(target);
+  if(lstatSync(path.dirname(target)).isDirectory()&&lstatSync(target).isDirectory()&&lstatSync(path.join(target,classicsManifest)).isFile())return realpathSync.native(target);
  }catch{/* 第一次下载和启动无需古典书库。 */}
 }
 

@@ -207,10 +207,11 @@ export async function installClassics(options:{version:string;settingsFile:strin
  if(directory&&!directory.isDirectory())throw Error('古典书库资源目录无法使用。');
  const relative=(parent:string,child:string)=>{const rel=path.relative(parent,child);return !rel||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
  const overlaps=(a:string,b:string)=>relative(a,b)||relative(b,a);
- const canonical=(file:string):string=>fileInfo(file)?realpathSync(file):path.join(canonical(path.dirname(file)),path.basename(file));
+ // Windows 的临时目录可能使用 8.3 名称，统一比较文件系统解析后的实际路径。
+ const canonical=(file:string):string=>fileInfo(file)?realpathSync.native(file):path.join(canonical(path.dirname(file)),path.basename(file));
  if(overlaps(canonical(state),canonical(root))||overlaps(canonical(state),canonical(worksDirectory)))throw Error('古典书库资源目录与应用或作品数据目录重叠。');
  const destination=path.join(canonical(state),path.basename(target));
- const result=(manifest:Manifest)=>({version:manifest.version,directory:destination,books:manifest.books.length});
+ const result=(manifest:Manifest)=>({version:manifest.version,directory:realpathSync.native(destination),books:manifest.books.length});
  const readInstalled=()=>{
   const existing=fileInfo(destination);
   if(!existing)return;
@@ -234,7 +235,7 @@ export async function installClassics(options:{version:string;settingsFile:strin
  const files=readArchive(archive),manifest=checkedManifest(files,version,resource);
  if(bookManifest)verifyCorpus(bookManifest,manifest);
  mkdirSync(state,{recursive:true,mode:0o700});
- if(!lstatSync(state).isDirectory()||realpathSync(state)!==path.dirname(destination))throw Error('古典书库资源目录已变化，请重试。');
+ if(!lstatSync(state).isDirectory()||realpathSync.native(state)!==path.dirname(destination))throw Error('古典书库资源目录已变化，请重试。');
  const gate=new DatabaseSync(path.join(state,'install.sqlite'));
  try{
   gate.exec('PRAGMA busy_timeout=5000; BEGIN EXCLUSIVE');
