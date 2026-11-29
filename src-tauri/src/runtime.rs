@@ -403,6 +403,10 @@ pub fn launch(
         "OPENAI_API_KEY",
         "OPENAI_TEXT_MODEL",
         "OPENAI_IMAGE_MODEL",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_TEXT_MODEL",
+        "SHIQU_LOCAL_MODEL",
+        "SHIQU_LOCAL_MODEL_BASE_URL",
         "CODEX_BIN",
         "CODEX_MODEL",
         "SHIQU_CODEX_HOME",
@@ -455,10 +459,6 @@ fn startup_response(
     receive: &mpsc::Receiver<Value>,
     timeout: Duration,
     on_status: impl Fn(Value),
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_TEXT_MODEL",
-        "SHIQU_LOCAL_MODEL",
-        "SHIQU_LOCAL_MODEL_BASE_URL",
 ) -> Option<Value> {
     let mut upgrading = false;
     loop {

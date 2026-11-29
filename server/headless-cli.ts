@@ -321,6 +321,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    }finally{resume?.();}
   }
   let effective:Record<string,string|undefined>={...variables,SHIQU_AI_PROVIDER:'readonly'};
+  const hasSavedSettings=!shared&&(running||cardTask||cardEstimate)&&!context.generation&&existsSync(locations.settings);
   if(!shared&&(running||cardTask||cardEstimate)&&!context.generation){
    if(hasSavedSettings){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{effective=effectiveProviderVariables(store,variables);}finally{store.close();}}
    else effective={...variables,SHIQU_AI_PROVIDER:variables.SHIQU_AI_PROVIDER||'readonly'};
@@ -334,7 +335,6 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   const application=shared||createApplication({root,dataDirectory:directory,variables:effective,snapshotVariables:savedSnapshotVariables,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
   app=context.host?{...application,handle:request=>application.handle(request,true)}:application;
   if(running||taskSignal){
-  const hasSavedSettings=!shared&&(running||cardTask||cardEstimate)&&!context.generation&&existsSync(locations.settings);
    if(!context.host){process.once('SIGINT',interrupt);process.once('SIGTERM',interrupt);}
    context.signal?.addEventListener('abort',interrupt,{once:true});
    if(context.signal?.aborted)interrupt();

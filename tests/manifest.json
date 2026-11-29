@@ -4507,6 +4507,7 @@
         "npm"
       ],
       "covers": [
+        "lib/local-model-settings.ts",
         "lib/system-settings.ts",
         "server/cli-setup.ts",
         "server/system-settings.ts"
@@ -4528,7 +4529,6 @@
       "suite": "books",
       "pr": "affected",
       "gates": [],
-        "lib/local-model-settings.ts",
       "covers": [
         "server/local-book-inputs.ts",
         "server/local-book-wyg.ts",
