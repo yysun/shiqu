@@ -71,7 +71,7 @@
 .yu-desktop .yu-backdrop{align-items:center;padding:24px}
 .yu-desktop .yu-sheet{width:min(600px,100%);max-height:calc(100dvh - 48px);border-radius:20px;border-bottom:1px solid #fff9;padding-bottom:28px}
 .yu-desktop .yu-sheet .yu-handle{display:none}
-.yu-desktop .yu-sheet:has(.yu-provider-settings){width:min(820px,100%);padding-bottom:0}
+.yu-desktop .yu-sheet:has(>.yu-provider-settings){width:min(920px,100%);padding:0}
 
 /* 提示与撤销条锚定在主区底部，不压住顶栏 */
 .yu-desktop .yu-toast{bottom:28px}

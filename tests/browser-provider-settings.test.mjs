@@ -68,6 +68,26 @@ test('partial provider, model, per-task and key updates preserve omitted custom 
  assert.deepEqual(f.settingsStore.settings(),before);assert.equal(f.settingsStore.key('openai'),'replacement-secret');assert.equal(f.settingsStore.key('gemini'),googleKey);
 });
 
+test('仅保存关闭生成时保留模型、独立图片服务和密钥',async t=>{
+ const f=await fixture(t);
+ const initial=await f.view();
+ const configured=await f.save(body(initial,{imageProvider:'openai'}));
+ assert.equal(configured.status,200);
+ const active=await safeJson(configured);
+
+ const disabled=await f.save(body(active,{provider:'readonly'}));
+ assert.equal(disabled.status,200);
+ const reopened=await f.view();
+ assert.deepEqual(reopened.settings,{...active.settings,provider:'readonly'});
+ assert.deepEqual(reopened.keyPresent,active.keyPresent);
+
+ const restored=await f.save(body(reopened,{provider:'gemini'}));
+ assert.equal(restored.status,200);
+ assert.deepEqual((await safeJson(restored)).settings,active.settings);
+ assert.equal(f.settingsStore.key('gemini'),googleKey);
+ assert.equal(f.settingsStore.key('openai'),openaiKey);
+});
+
 test('invocation overrides report names only and drift follows the effective active provider',async t=>{
  const f=await fixture(t,{GEMINI_API_KEY:'override-private-key',GEMINI_TEXT_MODEL:'override-text'}),current=await f.view();
  assert.equal(current.runtime.models.text,'override-text');assert.equal(current.restartRequired,false);assert.deepEqual(current.overrides,['GEMINI_API_KEY','GEMINI_TEXT_MODEL']);assert.ok(!JSON.stringify(current).includes('override-private-key'));

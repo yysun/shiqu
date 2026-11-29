@@ -22,9 +22,14 @@
 | 2 · Claude API 正式制作 | 受控通过。正式应用经 Messages 保存分镜、审片、做一次修订并通过复审，零绘图。协议测试覆盖鉴权、余额、限流、重定向和安全提示。维护者明确暂缓真实 Claude API，实际组织账单、结构化输出及真实故事审核仍待测。 |
 | 3 · 离线文字与绘图交接 | 通过。真实离线 CLI 在审核批准后返回 `reviewed`，零绘图派发。受控浏览器入口完成准备、确认与审核。保存图片设置及重启后仍停在原步骤，显式应用后仍需授权继续。续跑复用文字结果。 |
 | 4 · 本地地址与失败隔离 | 通过。真实 Ollama 元数据检查及正式审核探针使用 Chat Completions 与 JSON Schema。两端口用同一模型和输入执行真实选题适配，各自产生提取与匹配结果并复用自己的缓存。实际回环 HTTP 307 的目标接到零请求。模型缺失、无效 JSON、截断、响应体超时和取消均有受控覆盖。 |
-| 5 · Codex 和既有图片快照 | 受控通过。验证默认和自定义登录目录、明确启动覆盖、Codex 图文、Codex 文字搭配 Gemini 图片及只读。切到本地文字后，独立 CLI 用旧快照及原 Gemini 密钥完成四幅图，不重新审片。空的显式密钥覆盖仍阻止绘图。 |
+| 5 · Codex 和既有图片快照 | 受控通过。验证默认和自定义登录目录、明确启动覆盖、Codex 图文、Codex 文字搭配 Gemini 图片及只读。切到本地文字后，独立 CLI 用旧快照及原 Gemini 密钥完成四幅图，不重新审片。空的显式密钥覆盖仍阻止绘图。隔离设置回归覆盖界面的最小关闭请求和恢复，验证原模型、独立图片和两个合成密钥保留。 |
 | 6 · 共享设置备份回退 | 通过。使用临时设置库和合成密钥。Node v3 保存前验证 v2 备份，失败保存保留原设置。历史基线 `70b99a39` 的 TypeScript 与 Rust 读取均拒绝实际 v3 文件，并能在恢复 v2 后读到原提供方、修订和密钥。 |
-| 7 · 个人订阅 | 待定。现有官方资料未确认 Claude Code 或 Gemini Antigravity ACP 的个人订阅可用于拾趣制作队列及续跑。尚无该场景的真实用量证据。 |
+| 7 · 个人订阅 | 部分技术证据已取得。Google ACP 离线握手通过，Google 对个人 OAuth 的授权只覆盖用户直接发提示的交互会话，现有正式编排无法进入订阅试验。Claude 受控预检拒绝非第一方原生登录，实际推理进程的认证来源和真实用量仍待验收。 |
+
+### 个人订阅接入探针
+
+- **Gemini。** ACP Registry 列出的 macOS ARM64 归档 `1.5.2` 从 `dl.google.com` 下载，SHA-256 为 `123a16d5c40a8ac99e20f01a62b68dd860fd96b1c528dfb8eaa37ca8733d4845`。两份可执行文件均在可访问 macOS 信任服务的环境通过签名验证，发布者为 Google LLC。协议探针另用临时目录和清洁环境运行，禁止出网、Mach 服务查询和访问真实用户目录。协议 v1 `initialize` 成功，列出 `oauth-personal`。随后 `session/new` 返回 `-32000 Authentication required`。探针只执行这两个请求。Google 要求个人 OAuth 会话由用户直接发送提示，自动编排和排队使用需另有合规凭据。 [归档来源](https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json) · [Google 对个人 OAuth 使用范围的说明](https://discuss.ai.google.dev/t/tos-clarification-is-opencode-antigravity-acp-official-agy-acp-in-opencode-permitted-under-the-antigravity-terms-of-service/202970/2)
+- **Claude。** 正式 CLI 的受控生产用例完成审片和定向修订，零绘图。合成认证状态覆盖未登录、API key、API helper、独立 token、第三方、非第一方及缺失方法，均未执行推理子进程。此前《火焰山》比较有真实订阅额度触顶记录和 67 幅保存草稿，完整审片没有开始。现有预检与推理进程分离，供应商说明登录到期可尝试已保存的其他凭据。历史证据不足以验证正式订阅接入。 [既有比较](../done/2026/11/05/claude-cli-comparison.md) · [Anthropic 登录到期行为](https://code.claude.com/docs/en/authentication#after-the-login-expires)
 
 ### Ollama 实机
 
@@ -36,10 +41,10 @@ Ollama 0.24.0，`OLLAMA_NO_CLOUD=1`，16,384 上下文，服务与请求端都�
 
 ### 验收复核
 
-VR incomplete: A2 real Claude API acceptance deferred; S1 Claude and Gemini personal-subscription production scope and real usage unverified.
+VR incomplete: A2 real Claude API acceptance deferred by the maintainer. S1 Gemini personal OAuth does not cover automatic story orchestration. Claude production credential binding and real subscription usage remain unverified.
 
 VR risk: non-low — real production routing, credentials, and settings migration.
 
-VR review round: 2; reviewer: reused.
+VR review round: 3; reviewer: reused.
 
-独立复核认定 A1、L1、L2 与既有 Codex 回归通过。复核读取隔离数据库，确认图片派发记录为零，也没有人工放行。影响检查 841 通过、3 跳过、0 失败。模型套件 497 通过，启动 218 通过，回环 185 通过，原生 32 通过，安全保障检查通过。
+独立复核认定 A1、L1、L2 与既有 Codex 回归通过。复核读取隔离数据库，确认图片派发记录为零，也没有人工放行。原实现的影响检查 841 通过、3 跳过、0 失败。模型套件 497 通过，启动 218 通过，回环 185 通过，原生 32 通过，安全保障检查通过。本轮定向模型回归 29 项、设置回归 33 项、影响检查 203 项通过，类型检查和 lint 通过。

@@ -30,7 +30,12 @@ import {appendFileSync,readFileSync} from 'node:fs';
 const args=process.argv.slice(2),at=key=>args[args.indexOf(key)+1],mode=${JSON.stringify(mode)};
 let input='';for await(const chunk of process.stdin)input+=chunk;
 appendFileSync(${JSON.stringify(log)},JSON.stringify({args,input,pid:process.pid,cwd:process.cwd(),instructions:args.includes('--system-prompt-file')?readFileSync(at('--system-prompt-file'),'utf8'):null,envNames:Object.keys(process.env)})+'\\n');
-if(args.includes('auth')){console.log(JSON.stringify({loggedIn:mode!=='signed-out',authMethod:mode==='api'?'api_key':'claude.ai',apiProvider:'firstParty'}));process.exit(mode==='signed-out'?1:0);}
+if(args.includes('auth')){
+ const authMethods={api:'api_key',helper:'api_key_helper',token:'oauth_token',thirdParty:'third_party'};
+ const authMethod=mode==='missing-auth'?undefined:authMethods[mode]||'claude.ai';
+ console.log(JSON.stringify({loggedIn:mode!=='signed-out',authMethod,apiProvider:mode==='alternate-provider'?'bedrock':'firstParty'}));
+ process.exit(mode==='signed-out'?1:0);
+}
 const emit=value=>console.log(JSON.stringify(value));
 emit({type:'system',subtype:'init',tools:mode==='unsafe'?['Bash']:[],mcp_servers:[],model:'claude-test'});
 if(mode==='hang'){setInterval(()=>{},1000);}
@@ -71,8 +76,9 @@ test('Claude subprocess preserves structured result, actual model and usage with
  assert.equal(claudeEnvironment(environment).CLAUDE_CONFIG_DIR,'/explicit-claude-config');await assert.rejects(readFile(path.join(call.cwd,'instructions.txt')),error=>error.code==='ENOENT');
 });
 
-test('Claude auth rejects missing subscription or API credentials before inference',async t=>{
- for(const [mode,reason] of [['signed-out','CLAUDE_LOGIN_REQUIRED'],['api','SUBSCRIPTION_REQUIRED']]){
+test('Claude auth requires a first-party native subscription login before inference',async t=>{
+ const cases=[['signed-out','CLAUDE_LOGIN_REQUIRED'],...['api','helper','token','thirdParty','alternate-provider','missing-auth'].map(mode=>[mode,'SUBSCRIPTION_REQUIRED'])];
+ for(const [mode,reason] of cases){
   const fake=await fakeCli(t,mode),runner=createClaudeRunner({CLAUDE_BIN:fake.binary});assert.deepEqual(await runner.status(),{configured:false,reason});
   await assert.rejects(runner.run(job),error=>error.message===reason);assert.ok((await fake.calls()).every(call=>call.args.includes('auth')));
  }

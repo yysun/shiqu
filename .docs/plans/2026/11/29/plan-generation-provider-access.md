@@ -17,7 +17,7 @@ SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16
 - 两个新选项只负责文字。未选图片服务时，读者可以用现有浏览器入口准备及确认故事，也可以经 `run --until reviewed` 达到文字停点。绘图缺少配置时在所属步骤说明如何设置。全局只读权限、文字就绪及当前绘图选项与版本快照各自按实际用途判断。梳理 `lib/reader-api.ts` 当前检查组合提供方的文字入口、`server/headless-cli.ts` 的停点判定和 `server/reader-production.ts` 的绘图派发，避免两侧互相阻塞。已确认版本继续用原绘图快照和自己的凭据。新的无图版本在读者明确选定并应用图片模型、授权继续前不发图像请求。已有三种图文提供方沿用同服务默认。
 - 共享设置由 `lib/system-settings.ts`、`server/system-settings.ts`、`src-tauri/src/config.rs` 和桌面运行输入共同约束。v2 的密钥表只接受 Gemini 和 OpenAI，旧版两端也会拒绝新增设置字段或提供方。计划在首次明确保存新选项时事务升级共享设置，先备份并校验原设置，继续读取未启用新选项的 v2。升级后旧版 CLI 和桌面会拒读该配置，回退须停用占用设置的服务并恢复已核对的升级前配置，升级后新增设置需重新填写。实施触及格式升级前由维护者决定是否接受这一代价。首轮适配探针可使用隔离配置及启动覆盖先行验证。作品库、作品格式和公开导出无迁移。
 - 继续采用现有同源及可信局域网边界。Claude 密钥仅发往 Anthropic 官方域名，模型元数据和 Messages 请求都拒绝重定向。密钥不进入浏览器读取、日志、书库或桌面公开状态。本地地址沿用现有 Ollama 本机与容器宿主边界，接受约定的 `/v1` 路径与端口，拒绝凭据、任意路径、查询、片段和重定向，不发送云端密钥。回环只约束拾趣的直接请求目标，运行器仍可能转发。首批 Ollama 按官方说明启用本地模式（`OLLAMA_NO_CLOUD=1` 或等效配置），选择预装本地权重，并在进入生产请求前拒绝可识别的 Ollama 云模型选择。用户指南写明本地执行取决于所选运行器和模型。设置保存和连接检查分别验证配置与模型元数据，遵循已保存值与覆盖优先级，两项操作本身不提交生成请求。[Ollama 云端与本地执行](https://docs.ollama.com/cloud#use-only-local-models) · [关闭 Ollama 云功能](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
-- 当前材料仅支持 Claude 与 Gemini 个人订阅的范围核验，未覆盖拾趣队列与续跑。S1 依供应商逐项执行，先记录官方依据，再决定能否进入经授权的隔离试验。首批交付不引入这两个订阅选项或额外运行器。
+- S1 依供应商逐项执行，首批交付独立。Google 已明确个人 ACP 订阅限用户直接发提示的交互会话，外部应用注入系统提示、自动循环和队列均超出该范围。拾趣正式制作需要覆盖这些用途的授权。Claude Code 仍需确认集成适用范围与能约束实际计费来源的入口。[Google 对个人 ACP 的说明](https://discuss.ai.google.dev/t/tos-clarification-is-opencode-antigravity-acp-official-agy-acp-in-opencode-permitted-under-the-antigravity-terms-of-service/202970/2)
 
 ## Phased Tasks
 
@@ -42,6 +42,12 @@ SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16
 - [x] 按[验收场景](../../../../tests/test-generation-provider-access.md)补充现有用例并登记覆盖。通过影响检查、类型检查、lint、原生 32 项、模型 497 项、启动 218 项、本机 loopback 185 项和安全保障检查。新加的端口缓存、实际 307、超时及 Codex 登录目录断言另行定向通过。
 - [ ] 验收 Ollama 断网至文字审核并回归已有 Codex 默认或自定义目录、文字和绘图组合、已有 Gemini/OpenAI 密钥及老图片快照。按授权安排一次隔离 Claude API 短故事至审核通过，保留请求和用量回执中的非敏感证据。未获准的真实调用保留待验，不能由 mock 或连接检查替代。仅在 S1 的官方适用范围内执行相应订阅试验，记录已确认的能力与用量。
 
+### 5. 验证订阅运行器的接入前提
+
+- [ ] 核对既有 Claude Code 启动适配器的认证配置。Anthropic 将 `forceLoginMethod` 定义为限制登录方式。拟移除该参数时，同环境的 `auth status` 只证明前一个进程的状态。后续推理进程仍可在 OAuth 过期、撤销或切换后重新选择 Console profile。独立架构复核要求先确认官方支持的认证约束能够覆盖实际推理进程，再改变既有派发或开放界面入口。继续用受控进程验证现有 API 认证拒绝和环境隔离。[登录优先级](https://code.claude.com/docs/en/authentication#anthropic-profiles-and-federation-credentials) · [登录设置](https://code.claude.com/docs/en/settings-reference#forceloginmethod)
+- [x] 从 ACP Registry 确认 Google 官方原版二进制来源、归档哈希及 macOS 签名。临时环境禁止出网、系统服务查询和读写真实用户目录。只发送 `initialize` 与 `session/new`，记录能力和未登录错误。后续生产流程仍按 S1 验收。[探针结果](../../../../tests/test-generation-provider-access.md#个人订阅接入探针)
+- [x] 用隔离设置处理器提交「关闭生成」的最小保存请求，验证已有模型、独立图片和密钥均可在选回文本服务后复用。「关闭时暂停新派发」继续由正式生产测试覆盖。[界面复测](../../../../reviews/2026/11/29/model-settings-generation-off/review.md)
+
 ## 架构审查
 
 AR fixed: clarified local inference, image authorization and Claude credential boundaries; rerun result passed
@@ -52,8 +58,18 @@ AR review round: 2; reviewer: reused
 
 独立复审核对了本地云转发边界、浏览器和 CLI 的无图文字入口、仅保存图片设置及重启时的派发行为，以及 Claude 请求的重定向和真实 schema 探针。共享设置升级与真实 Claude 调用的授权仍在相应步骤前确认。本阶段只更新计划及验收文档。
 
+AR blocked: Claude 登录预检无法约束实际推理进程使用的凭据。
+
+AR risk: non-low — 涉及用户计费、原生凭据和生产派发。
+
+AR review round: 3; reviewer: reused.
+
+独立复核确认可以分开执行 Google 断网探针和关闭生成回归。Claude 派发保持现状，现有启动入口和新增受控测试只验证发起前的登录检测。维护者再次确认暂缓真实 Claude API。
+
 ## 实现复核
 
 CR passed: no major findings. 第 3 轮独立复核覆盖浏览器地址复位、文字与绘图就绪分工、CLI 旧快照凭据和响应体取消，再核对受控 Claude 审片修订。
+
+CR passed: no major findings. 第 4 轮独立复核核对 Google 离线证据、Claude 认证拒绝用例和关闭生成保存回归。范围涉及凭据和计费，复用原审阅者。
 
 本地和受控验收证据见[验收记录](../../../../tests/test-generation-provider-access.md#验收记录)。真实 Claude API 按维护者决定暂缓。Claude 和 Gemini 个人订阅的正式队列与续跑适用性仍待 S1。
