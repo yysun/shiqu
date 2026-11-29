@@ -262,17 +262,17 @@ async function classicsMain(){
  const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
  const send=(value:unknown)=>process.stdout.write(JSON.stringify(value)+'\n');
  const absolute=z.string().max(8192).refine(value=>path.isAbsolute(value)&&!/[\0\r\n]/.test(value));
- const schema=z.object({operation:z.enum(['status','info','install','attach']),settingsFile:absolute,worksDirectory:absolute.optional(),target:absolute.optional(),zip:absolute.optional()}).strict();
+ const schema=z.object({operation:z.enum(['status','info','install']),settingsFile:absolute,worksDirectory:absolute.optional()}).strict();
  for await(const line of lines){
   try{
    if(line.length>40000)throw Error('古典书库请求太长。');
-   const {operation,settingsFile,target,zip,worksDirectory}=schema.parse(JSON.parse(line));
+   const {operation,settingsFile,worksDirectory}=schema.parse(JSON.parse(line));
    const root=process.cwd(),version=JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).version;
-   if(operation==='status')send({result:{version,directory:installedClassics(settingsFile)??null}});
+   if(operation==='status')send({result:{version,directory:installedClassics(settingsFile,version)??null}});
    else if(operation==='info')send({result:await classicsReleaseInfo(version,settingsFile)});
    else{
-    if(!target||!worksDirectory)throw Error('请选择目标目录。');
-    send({result:await installClassics({root,version,settingsFile,target,zip,worksDirectory,existing:operation==='attach',progress:progress=>{send({progress});}})});
+    if(!worksDirectory)throw Error('无法读取作品数据目录。');
+    send({result:await installClassics({root,version,settingsFile,worksDirectory,progress:progress=>{send({progress});}})});
    }
   }catch(error){send({error:error instanceof Error?error.message:'无法安装古典书库。'});}
   finally{lines.close();}

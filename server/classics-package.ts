@@ -1,12 +1,12 @@
 // 官方书库发布与安装共用清单格式；仅接受可验证的普通文件。
-import {createHash,randomUUID} from 'node:crypto';
-import {lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmdirSync,rmSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {lstatSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {unzipSync,zipSync} from 'fflate';
 import {z} from 'zod';
 import {readerBooks} from '../lib/reader-books.ts';
-import {classicsArchive,classicsLocation,classicsManifest,classicsVectors,installedClassics} from './classics-paths.ts';
+import {classicsArchive,classicsInstallDirectory,classicsManifest,classicsVectors,installedClassics,stableClassicsVersion} from './classics-paths.ts';
 
 const maxBytes=512*1024*1024,maxFiles=4096;
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
@@ -127,13 +127,13 @@ export function buildClassicsPackage(source:string,vectors:string,version:string
 
 const releaseUrl=(version:string,name:string)=>`https://github.com/yysun/shiqu/releases/download/v${version}/${name}`;
 async function releaseFile(url:string,fetcher:typeof fetch,method='GET'){
- const response=await fetcher(url,{method,signal:AbortSignal.timeout(10*60*1000)});
- if(!response.ok)throw Error(`同版古典书库下载暂不可用（HTTP ${response.status}）。可以重试或安装本地 ZIP。`);
+ const response=await fetcher(url,{method,signal:AbortSignal.timeout(method==='HEAD'?15000:10*60*1000)});
+ if(!response.ok)throw Error(`同版古典书库下载暂不可用（HTTP ${response.status}）。请稍后重试。`);
  return response;
 }
 export async function classicsReleaseInfo(version:string,settingsFile:string,fetcher:typeof fetch=fetch){
  const response=await releaseFile(releaseUrl(version,classicsArchive),fetcher,'HEAD');
- return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile)??null};
+ return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile,version)??null};
 }
 async function downloadArchive(version:string,fetcher:typeof fetch,progress:(value:ClassicsProgress)=>void){
  const checks=await releaseFile(releaseUrl(version,'SHA256SUMS.txt'),fetcher);
@@ -153,49 +153,42 @@ async function downloadArchive(version:string,fetcher:typeof fetch,progress:(val
  return zip;
 }
 
-function activate(location:string,directory:string){
- const temporary=location+'.'+randomUUID();
- try{writeFileSync(temporary,JSON.stringify({directory})+'\n',{flag:'wx',mode:0o600});renameSync(temporary,location);}
- finally{rmSync(temporary,{force:true});}
-}
-
-export async function installClassics(options:{version:string;settingsFile:string;target:string;zip?:string;existing?:boolean;worksDirectory?:string;root:string;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
- const {version,settingsFile,zip,existing,root,worksDirectory,fetcher=fetch,progress=()=>{}}=options;
- const target=path.resolve(options.target);
+export async function installClassics(options:{version:string;settingsFile:string;worksDirectory:string;root:string;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
+ const {version,settingsFile,root,worksDirectory,fetcher=fetch,progress=()=>{}}=options;
+ if(!stableClassicsVersion(version))throw Error('只有正式版本支持下载古典书库。');
+ const target=classicsInstallDirectory(settingsFile,version),state=path.dirname(target),directory=fileInfo(state);
+ if(directory&&!directory.isDirectory())throw Error('古典书库资源目录无法使用。');
  const relative=(parent:string,child:string)=>{const rel=path.relative(parent,child);return !rel||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
  const overlaps=(a:string,b:string)=>relative(a,b)||relative(b,a);
  const canonical=(file:string):string=>fileInfo(file)?realpathSync(file):path.join(canonical(path.dirname(file)),path.basename(file));
- const destination=canonical(target);
- if(fileInfo(target)?.isSymbolicLink()||overlaps(destination,canonical(root))||worksDirectory&&overlaps(destination,canonical(worksDirectory)))throw Error('请选择与应用及作品数据分开的古典书库目录。');
- if(zip&&(!fileInfo(zip)?.isFile()||lstatSync(zip).size>maxBytes))throw Error('请选择可读取的古典书库 ZIP。');
- const archive=existing?undefined:zip?readFileSync(zip):await downloadArchive(version,fetcher,progress);
+ if(overlaps(canonical(state),canonical(root))||overlaps(canonical(state),canonical(worksDirectory)))throw Error('古典书库资源目录与应用或作品数据目录重叠。');
+ const destination=path.join(canonical(state),path.basename(target));
+ const result=(manifest:Manifest)=>({version:manifest.version,directory:destination,books:manifest.books.length});
+ const readInstalled=()=>{
+  const existing=fileInfo(destination);
+  if(!existing)return;
+  if(!existing.isDirectory())throw Error('古典书库版本目录已被占用。');
+  return checkedManifest(readTree(destination,['']),version);
+ };
  progress({phase:'verifying'});
- const files=archive?readArchive(archive):readTree(destination,['']);
- const manifest=checkedManifest(files,version);
- const location=classicsLocation(settingsFile),state=path.dirname(location);
+ const installed=readInstalled();
+ if(installed)return result(installed);
+ const archive=await downloadArchive(version,fetcher,progress);
+ progress({phase:'verifying'});
+ const files=readArchive(archive),manifest=checkedManifest(files,version);
  mkdirSync(state,{recursive:true,mode:0o700});
- const gate=new DatabaseSync(path.join(state,'classics-install.sqlite'));
+ if(!lstatSync(state).isDirectory()||realpathSync(state)!==path.dirname(destination))throw Error('古典书库资源目录已变化，请重试。');
+ const gate=new DatabaseSync(path.join(state,'install.sqlite'));
  try{
   gate.exec('PRAGMA busy_timeout=5000; BEGIN EXCLUSIVE');
-  if(!existing){
-   progress({phase:'installing'});
-   const current=fileInfo(destination);
-   if(current&&!current.isDirectory())throw Error('古典书库目标不是目录。');
-   if(current&&readdirSync(destination).length){
-    const saved=readTree(destination,['']);checkedManifest(saved,version);
-    if(hash(saved.get(classicsManifest)!)!==hash(files.get(classicsManifest)!))throw Error('该目录已包含其他书库版本，请选择新目录。');
-   }else{
-    if(current&&installedClassics(settingsFile)===destination)throw Error('当前书库目录缺少内容，请选择新目录。');
-    const parent=path.dirname(destination);mkdirSync(parent,{recursive:true});
-    const temporary=mkdtempSync(path.join(parent,'.classics-'));
-    try{
-     for(const [name,bytes] of files){const file=path.join(temporary,name);mkdirSync(path.dirname(file),{recursive:true});writeFileSync(file,bytes,{flag:'wx'});}
-     if(current)rmdirSync(destination);
-     try{renameSync(temporary,destination);}catch(error){if(current&&!fileInfo(destination))mkdirSync(destination);throw error;}
-    }finally{rmSync(temporary,{recursive:true,force:true});}
-   }
-  }
-  activate(location,destination);
-  return {version:manifest.version,directory:destination,books:manifest.books.length};
+  const concurrent=readInstalled();
+  if(concurrent)return result(concurrent);
+  progress({phase:'installing'});
+  const temporary=mkdtempSync(path.join(state,'.install-'));
+  try{
+   for(const [name,bytes] of files){const file=path.join(temporary,name);mkdirSync(path.dirname(file),{recursive:true});writeFileSync(file,bytes,{flag:'wx'});}
+   renameSync(temporary,destination);
+  }finally{rmSync(temporary,{recursive:true,force:true});}
+  return result(manifest);
  }finally{gate.close();}
 }

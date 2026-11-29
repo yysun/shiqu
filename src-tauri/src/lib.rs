@@ -195,7 +195,6 @@ async fn choose_path(app: tauri::AppHandle, kind: String) -> Result<Option<Strin
         let dialog = app.dialog().file();
         let chosen = match kind.as_str() {
             "codex" | "cloudflared" => dialog.blocking_pick_file(),
-            "classicsZip" => dialog.add_filter("ZIP", &["zip"]).blocking_pick_file(),
             "data" | "codexHome" => dialog.blocking_pick_folder(),
             _ => return Err("文件选择类型无效。".into()),
         };
@@ -221,7 +220,7 @@ async fn classics_operation(
         let root = resource_root(&app)?;
         let (settings_file, _) = config::directories(&app)?;
         let operation = request["operation"].as_str().unwrap_or_default();
-        let writes = matches!(operation, "install" | "attach");
+        let writes = operation == "install";
         let fields = request.as_object_mut().ok_or("古典书库请求无效。")?;
         fields.insert("settingsFile".into(), json!(settings_file));
         if writes {

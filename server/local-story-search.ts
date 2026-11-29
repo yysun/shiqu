@@ -15,7 +15,7 @@ import {indexFilename,officialVectorFormat,storyCardsPath,storyIndexDirectory} f
 import {isImportedBookId} from '../lib/reader-books.ts';
 import {StoryCardEmbeddingStore} from './story-card-embeddings.ts';
 import type {IndexableCard} from './story-card-embeddings.ts';
-import {classicsDirectory,classicsVectors} from './classics-paths.ts';
+import {sourceClassics,classicsVectors} from './classics-paths.ts';
 
 export const storyEmbeddingModel='qwen3-embedding:0.6b';
 export const storyEmbeddingQuery=(text:string)=>`Instruct: Given a natural-language query in Chinese, retrieve stories whose plot satisfies it.\nQuery: ${text}`;
@@ -35,7 +35,7 @@ export const storyCardsSchema=z.object({
 export const storyIndexText=(book:LocalBook,source:LocalSourceReference)=>sourceParts(book,source)
  .flatMap(part=>part.units.map(unit=>unit.text)).join('');
 
-export function applicationStorySearch(root:string,directory:string,books:()=>LocalBooks,fetcher:typeof fetch=fetch,classics=classicsDirectory(root)){
+export function applicationStorySearch(root:string,directory:string,books:()=>LocalBooks,fetcher:typeof fetch=fetch,classics=sourceClassics(root)){
  return new LocalStorySearch(path.join(directory,'story-search.sqlite'),{
   root,book:id=>books().book(selectionSchema.parse({bookId:id,theme:'原典故事'})),importedCards:book=>isImportedBookId(book.id)?books().imported.readCards(book.id):Promise.resolve(null),
   cardsDirectory:path.join(classics,'story-cards'),embeddings:new StoryCardEmbeddingStore(directory,fetcher,path.join(classics,classicsVectors)),

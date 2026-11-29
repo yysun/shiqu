@@ -15,6 +15,8 @@ import {SystemSettingsStore} from '../server/system-settings.ts';
 import {emptyPublication} from '../lib/story-publication.ts';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {desktopLibraryPaths} from '../server/library-directory.ts';
+import {classicsInstallDirectory} from '../server/classics-paths.ts';
 
 assert.equal(process.versions.node.split('.')[0], '24', 'Run npm smoke checks with Node 24.');
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -57,8 +59,8 @@ const runtimeEnv = {
   HOME:home, USERPROFILE:home, LOCALAPPDATA:path.join(home, 'local'), APPDATA:path.join(home, 'roaming'),
   XDG_DATA_HOME:path.join(home, 'xdg'), SYSTEMROOT:process.env.SYSTEMROOT || '', SHIQU_AI_PROVIDER:'readonly',
 };
-function command(bin, parameters, timeout=10000) {
-  return spawnSync(process.execPath, [bin, ...parameters], {cwd, env:runtimeEnv, encoding:'utf8', timeout});
+function command(bin, parameters, timeout=10000, fixture={}) {
+  return spawnSync(process.execPath, [...(fixture.node??[]),bin, ...parameters], {cwd, env:{...runtimeEnv,...fixture.env}, encoding:'utf8', timeout});
 }
 async function start(bin, parameters, env = {}) {
   logs = '';
@@ -131,7 +133,7 @@ try {
   assert.deepEqual(await readdir(home), []);
   assert.deepEqual(await readdir(cwd), []);
   // Exercise the installed bundle, not source wrappers, with a completed story from the production dispatcher.
-  function receipt(parameters,timeout){const result=command(bin,parameters,timeout);assert.equal(result.status,0,result.stderr+'\n'+result.stdout);const saved=JSON.parse(result.stdout);assert.equal(saved.ok,true);return saved.data;}
+  function receipt(parameters,timeout,fixture){const result=command(bin,parameters,timeout,fixture);assert.equal(result.status,0,result.stderr+'\n'+result.stdout);const saved=JSON.parse(result.stdout);assert.equal(saved.ok,true);return saved.data;}
   assert.ok(receipt(['help','--json']).commands.length>10);
   const searchDirectory=path.join(temporary,'unused search library');
   assert.deepEqual(receipt(['catalog','--data-dir',searchDirectory]).books,[]);
@@ -140,8 +142,9 @@ try {
   assert.equal(JSON.parse(absent.stdout).ok,false);
   await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
   if(classics){
-    const destination=path.join(temporary,'原典 目录');
-    const installedClassics=receipt(['books','install',path.resolve(classics),'--books-dir',destination,'--data-dir',searchDirectory],60000);
+    const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings,destination=classicsInstallDirectory(settingsFile,source.version);
+    const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:source.version,SHIQU_SMOKE_CLASSICS_ARCHIVE:path.resolve(classics)}};
+    const installedClassics=receipt(['books','install','--data-dir',searchDirectory],90000,fixture);
     assert.equal(installedClassics.version,source.version);
     assert.equal(installedClassics.directory,await realpath(destination));
     assert.equal(receipt(['catalog','--data-dir',searchDirectory]).books.length,26);

@@ -44,7 +44,7 @@ const commands=[
  ['init','Optional: create the library directory and database at --data-dir (shiqu.sqlite plus media). Does not change the saved default; library commands also initialize automatically.','init --data-dir /private/library'],
  ['status','Library integrity/counts and runtime metadata; no cloud readiness request.','status'],
  ['catalog','Books, themes and styles. books contents BOOK --query words reads local sources.','books contents zhuangzi'],
- ['books install','Install the matching official books, story cards and vectors from GitHub or a local ZIP. --books-dir selects a directory separate from private works. Restart a running service to use the new location.','books install [ZIP] --books-dir /private/classics'],
+ ['books install','Install the matching official books, story cards and vectors from GitHub. Restart a running service to use it.','books install'],
  ['books imported','List user-imported books and their status.','books imported'],
  ['books import','Import local files or URLs into a draft. Rights acceptance is required; adjust structure, then confirm.','books import ./novel.txt --title "书名" --accept-rights'],
  ['books structure','Read or save a draft chapter structure using JSON {chapters:[...]}.','books structure DRAFT_ID --input structure.json'],
@@ -113,7 +113,7 @@ const inputs={
 type Application=ReturnType<typeof createApplication>;
 type Context={host?:{directory:string;application?:Application;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
 function parse(args:string[]){return parseArgs({args,allowPositionals:true,strict:true,options:Object.fromEntries([
- ...['data-dir','books-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
+ ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
  ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes','paused'].map(k=>[k,{type:'boolean'}]),
  ]) as Record<string,{type:'string'|'boolean'}>});}
 async function readInput(filename?:string,cwd=process.cwd()){
@@ -215,9 +215,8 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  if(command==='verify-backup'){need(action,'BACKUP_PATH_REQUIRED','Specify a backup directory.');const verified=verifyBackupForMaintenance(path.resolve(action));return {verified:true,files:verified.files.length,createdAt:verified.createdAt};}
  const directory=context.host?.directory||resolve(value('data-dir')||variables.SHIQU_DATA_DIR||savedDesktopLibraryDirectory({variables,home:context.home})||locations.library);
  if(command==='books'&&action==='install'){
-  const target=value('books-dir');
-  need(target&&p.length<=3,'INVALID_INPUT','Use books install [ZIP] --books-dir DIRECTORY.');
-  try{return await installClassics({root,version:appVersion,settingsFile:locations.settings,target:resolve(target),zip:id?resolve(id):undefined,worksDirectory:directory});}
+  need(p.length===2,'INVALID_INPUT','Use books install.');
+  try{return await installClassics({root,version:appVersion,settingsFile:locations.settings,worksDirectory:directory});}
   catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装古典书库。',4);}
  }
  const classics=classicsDirectory(root,locations.settings);

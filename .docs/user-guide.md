@@ -845,13 +845,13 @@ pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.j
 
 ### 安装古典书库
 
-在桌面控制台「本机与存储」打开「安装古典书库」，选择独立原典目录后，下载同版资源，或选本地 ZIP 安装。已有解压目录可直接接入。用 CLI 安装时，`--books-dir` 指定古典原典位置，`--data-dir` 继续指向作品和媒体。
+在桌面控制台「本机与存储」打开「安装古典书库」，直接下载同版资源。拾趣自动安装到当前用户的版本化原典目录，`--data-dir` 继续指向作品和媒体。
 
 ```sh
-npx @apprun/shiqu books install --books-dir "/path/to/classics"
+npx @apprun/shiqu books install
 ```
 
-如果已有同版 `shiqu-classics.zip`，将它作为 `books install` 后的参数。安装成功后启动或重启服务，桌面和 CLI 使用同一原典位置。从 0.19 升级后，旧作品、原文快照和用户导入仍在原来的作品库。未保存原文的旧草稿需要对应原典时，安装同版原典后继续。
+安装成功后启动或重启服务，桌面和 CLI 使用同一原典位置。从 0.19 升级后，旧作品、原文快照和用户导入仍在原来的作品库。未保存原文的旧草稿需要对应原典时，安装同版原典后继续。
 
 ### 直接选择故事或章节
 

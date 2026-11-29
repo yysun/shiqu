@@ -50,7 +50,7 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
  const shutdown=new AbortController(),baseTransport=options.transport||fetch;
  const transport:typeof fetch=(input,init)=>baseTransport(input,{...init,signal:init?.signal?AbortSignal.any([init.signal,shutdown.signal]):shutdown.signal});
  const media=new LibraryMedia(path.join(options.dataDirectory,'media'),local.database);
- const classics=classicsDirectory(options.root,options.classicsSettings??desktopLibraryPaths({variables:options.variables}).settings);
+ const classics=classicsDirectory(options.root,options.classicsSettings??desktopLibraryPaths({variables:{...process.env,...options.variables}}).settings);
  const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,classics);
  const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory,classics);
  const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch);

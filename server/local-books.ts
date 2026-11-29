@@ -24,7 +24,7 @@ import {parseErkeVolume} from './local-book-erke.ts';
 import {parseWygVolume} from './local-book-wyg.ts';
 import {parseAdditionalSections,additionalBookSpecs,localLines,supplementBody,chapterNumber} from './local-book-parsers.ts';
 import {correctShishuo} from './local-book-corrections.ts';
-import {classicsDirectory} from './classics-paths.ts';
+import {sourceClassics} from './classics-paths.ts';
 
 export type LocalUnit={id:string;text:string;narrative?:boolean;unreadable?:boolean;url?:string;provider?:string};
 export type LocalSection={id:string;title:string;units:LocalUnit[];url?:string;provider?:string;sourceBreaks?:ReadonlySet<string>};
@@ -71,7 +71,7 @@ export class LocalBooks{
  private importedCache=new Map<string,{stamp:string;promise:Promise<LocalBook>}>();
  readonly imported:ImportedBooks;
  readonly storySearch?:LocalStorySearch;
- constructor(root:string,storySearch?:LocalStorySearch,dataDirectory?:string,directory=classicsDirectory(root)){this.directory=directory;this.storySearch=storySearch;this.imported=new ImportedBooks(dataDirectory?path.resolve(dataDirectory):this.directory);}
+ constructor(root:string,storySearch?:LocalStorySearch,dataDirectory?:string,directory=sourceClassics(root)){this.directory=directory;this.storySearch=storySearch;this.imported=new ImportedBooks(dataDirectory?path.resolve(dataDirectory):this.directory);}
  availableBooks(){
   try{
    const {books}=JSON.parse(readFileSync(path.join(this.directory,'catalog.json'),'utf8')) as {books:BookEntry[]};

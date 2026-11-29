@@ -892,7 +892,7 @@ export default function Reader(){
  {settingsDialogOpen&&<StorySettingsPanel {...settingsProps} onClose={()=>{setSettings(false);closeWorkflow();}}/>}
  {embeddingSheet}
  {importSheet}
- {classicsHelp&&<Sheet title="安装古典书库" onClose={()=>setClassicsHelp(false)}><p>桌面版在控制台选择「安装古典书库」。CLI 可运行下方命令，安装后重启拾趣服务。</p><p><code>npx @apprun/shiqu books install --books-dir &lt;目录&gt;</code></p><a className="story-flow-link" href="https://github.com/yysun/shiqu/releases" target="_blank" rel="noopener noreferrer">查看发布页</a></Sheet>}
+ {classicsHelp&&<Sheet title="安装古典书库" onClose={()=>setClassicsHelp(false)}><p>桌面版在控制台选择「安装古典书库」。CLI 可运行下方命令，安装后重启拾趣服务。</p><p><code>npx @apprun/shiqu books install</code></p><a className="story-flow-link" href="https://github.com/yysun/shiqu/releases" target="_blank" rel="noopener noreferrer">查看发布页</a></Sheet>}
  {storySheets}
  {story&&redrawPage!==null&&<Sheet title={firstImage?"替换首幅":"重新生图"} busy={redraw.busy} onClose={()=>setRedrawPage(null)}>
   <p className="yu-sheet-intro">{firstImage?'确认后保存所选图片为首幅竖图。':`确认后立即重绘第 ${redrawPage+1} 幅竖图。`}{(!firstImage||redrawFromFirst)&&'重绘可能消耗额度。'}</p>

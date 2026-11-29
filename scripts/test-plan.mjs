@@ -62,6 +62,7 @@ const rules=[
  [/^lib\/(?:reader-home|reader-navigation|reader-production-client|reader-request|reader-snapshots|reader-styles|reader-prompt-format|reader-prompt-records|reader-random-id|shelf-[\w-]+|content|utils)\.ts$/,['reader']],
  // 已知独立工具按责任域运行。
  [/^scripts\/export-story\.mjs$/,['media','tooling']],
+ [/^scripts\/classics-smoke-transport\.mjs$/,['books','desktop','tooling']],
  [/^scripts\/(?:desktop-node|desktop-resources|desktop-smoke)\.mjs$/,['desktop'],true],
  [/^scripts\/eval-story-discovery\.mjs$/,['discovery']],
  [/^scripts\/(?:prepare-reading-blocks|experiment-soushen-search|build-chapter-story-cards)\.mjs$/,['books','discovery']],
