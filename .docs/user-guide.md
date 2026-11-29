@@ -851,7 +851,9 @@ pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.j
 npx @apprun/shiqu books install
 ```
 
-安装成功后启动或重启服务，桌面和 CLI 使用同一原典位置。语义检索另行下载预制向量。先在嵌入模型设置连接本机 Ollama 并配置 `qwen3-embedding:0.6b`，再从桌面下载，或运行 `npx @apprun/shiqu books install-vectors` 并启用向量检索。从 0.19 升级后，旧作品、原文快照和用户导入仍在原来的作品库。未保存原文的旧草稿需要对应原典时，安装同版原典后继续。
+启动或重启服务后，桌面和 CLI 优先读取用户应用数据目录里的同版古典书库。用户目录没有同版书库时，继续读取当前程序目录中留存的 `data/library`。两处都没有时，发现页显示安装入口。
+
+语义检索另行下载预制向量。先在嵌入模型设置连接本机 Ollama 并配置 `qwen3-embedding:0.6b`，再从桌面下载，或运行 `npx @apprun/shiqu books install-vectors` 并启用向量检索。从 0.19 升级后，旧作品、原文快照和用户导入仍在原来的作品库。未保存原文的旧草稿需要对应原典时，安装同版原典后继续。
 
 ### 直接选择故事或章节
 

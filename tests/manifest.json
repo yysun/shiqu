@@ -3695,8 +3695,13 @@
       "covers": [
         "server/classics-package.ts",
         "server/classics-paths.ts",
+        "server/app.ts",
+        "server/headless-cli.ts",
         "server/local-books.ts",
-        "lib/reader-books.ts"
+        "lib/reader-books.ts",
+        "lib/reader-api.ts",
+        "tests/fixtures/book-library.mjs",
+        "tests/fixtures/startup.mjs"
       ]
     },
     {

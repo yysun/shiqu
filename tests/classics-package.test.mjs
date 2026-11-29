@@ -1,7 +1,7 @@
 // 同版下载、原子安装、双进程回退与旧作品配置彼此隔离。
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -11,6 +11,10 @@ import {readerBooks} from '../lib/reader-books.ts';
 import {buildClassicsPackage,buildClassicsVectorsPackage,installClassics,classicsReleaseInfo} from '../server/classics-package.ts';
 import {classicsAsset,classicsEmbedding,classicsInstallDirectory,installedClassics,classicsVectors} from '../server/classics-paths.ts';
 import {LocalBooks} from '../server/local-books.ts';
+import {createApplication} from '../server/app.ts';
+import {executeHeadless} from '../server/headless-cli.ts';
+import {copyBookLibrary} from './fixtures/book-library.mjs';
+import {startupFixture} from './fixtures/startup.mjs';
 
 async function fixture(t){
  const root=await mkdtemp(path.join(tmpdir(),'shiqu-classics-test-'));
@@ -60,6 +64,43 @@ test('同版下载并安装，读取资源与位置而不创建或改变作品�
  assert.deepEqual(await installClassics({...options,fetcher:()=>assert.fail('同版已安装，不需要重新下载')}),result);
  await assert.rejects(readFile(options.settingsFile),{code:'ENOENT'});
  assert.equal(await readFile(works,'utf8'),'保留');
+});
+
+test('阅读端与 CLI 先读用户同版原典，缺失时继续读取程序目录的旧原典',async t=>{
+ const {options,source}=await fixture(t);
+ const startup=await startupFixture(t);
+ const {home,env,locations}=startup,root=path.join(startup.root,'runtime');
+ await mkdir(root);
+ for(const name of ['drizzle','docker'])await rename(path.join(startup.root,name),path.join(root,name));
+ await writeFile(path.join(root,'package.json'),JSON.stringify({version:options.version}));
+ const legacy=await copyBookLibrary(root,['zhuangzi']);
+ const legacyCatalog=JSON.parse(await readFile(path.join(legacy,'catalog.json'),'utf8'));
+ const legacyBook=legacyCatalog.books.find(book=>book.id==='zhuangzi');
+ const catalogFile=path.join(source,'catalog.json'),catalog=JSON.parse(await readFile(catalogFile,'utf8'));
+ const installedTitle='用户目录版《庄子》';
+ catalog.books=catalog.books.map(book=>book.id==='zhuangzi'?{...legacyBook,title:installedTitle}:book);
+ await writeFile(catalogFile,JSON.stringify(catalog));
+ const original=path.join(source,legacyBook.originalFile);
+ await mkdir(path.dirname(original),{recursive:true});
+ await cp(path.join(legacy,legacyBook.originalFile),original,{recursive:true});
+ const archive=buildClassicsPackage(source,options.version);
+ const dataDirectory=locations.library,settingsFile=locations.settings;
+ async function expectBook(title){
+  const cli=await executeHeadless(root,['books','contents','zhuangzi','--query','庖丁'],{home,variables:env});
+  assert.equal(cli.title,title);
+  assert.ok(cli.entries.length>0);
+  const reader=createApplication({root,dataDirectory,classicsSettings:settingsFile,variables:{SHIQU_AI_PROVIDER:'readonly'}});
+  try{
+   const response=await reader.handle(new Request('http://localhost/api/reader/books/zhuangzi/contents?q='+encodeURIComponent('庖丁')));
+   assert.equal(response.status,200);
+   assert.deepEqual(await response.json(),cli);
+  }finally{await reader.close();}
+ }
+ await expectBook(legacyBook.title);
+ const installed=await installClassics({root,version:options.version,settingsFile,worksDirectory:dataDirectory,fetcher:release(archive)});
+ await expectBook(installedTitle);
+ await rename(installed.directory,path.join(path.dirname(installed.directory),'暂存测试原典'));
+ await expectBook(legacyBook.title);
 });
 
 test('各版本独立，验证失败和目录冲突保留已有资源，并发安装只生成一个完整目录',async t=>{
