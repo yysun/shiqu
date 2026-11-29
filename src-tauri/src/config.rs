@@ -59,6 +59,12 @@ pub struct Settings {
     pub openai_text_model: String,
     #[serde(default = "openai_image_model")]
     pub openai_image_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub claude_api_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub local_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub local_model_base_url: String,
     pub node_path: String,
     pub data_directory: String,
     pub port: u16,
@@ -98,6 +104,9 @@ impl Settings {
             provider_configured: false,
             openai_text_model: openai_text_model(),
             openai_image_model: openai_image_model(),
+            claude_api_model: String::new(),
+            local_model: String::new(),
+            local_model_base_url: String::new(),
             node_path: String::new(),
             data_directory: data.join("library").to_string_lossy().into(),
             port: 3000,
@@ -119,7 +128,9 @@ impl Settings {
     pub fn effective_image_provider(&self) -> &str {
         if self.provider == "readonly" {
             ""
-        } else if self.image_provider.is_empty() {
+        } else if self.image_provider.is_empty()
+            && ["gemini", "codex", "openai"].contains(&self.provider.as_str())
+        {
             &self.provider
         } else {
             &self.image_provider
@@ -142,7 +153,15 @@ impl Settings {
             return Err("请选择有效的 Codex 推理档位，或跟随 Codex 默认。".into());
         }
         if self.port < 1024
-            || !["gemini", "codex", "openai", "readonly"].contains(&self.provider.as_str())
+            || ![
+                "gemini",
+                "codex",
+                "openai",
+                "readonly",
+                "claude-api",
+                "local",
+            ]
+            .contains(&self.provider.as_str())
         {
             return Err("请选择有效的提供方与 1024–65535 之间的端口。".into());
         }
@@ -173,6 +192,45 @@ impl Settings {
             || self.openai_image_model.is_empty()
         {
             return Err("请填写文本和图片模型。".into());
+        }
+        for (model, punctuation) in [
+            (&self.claude_api_model, &b"_.-"[..]),
+            (&self.local_model, &b"_.-/:"[..]),
+        ] {
+            if !model.is_empty()
+                && (model.len() > 160
+                    || !model.as_bytes()[0].is_ascii_alphanumeric() && model.as_bytes()[0] != b'_'
+                    || !model
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || punctuation.contains(&b)))
+            {
+                return Err("文本模型 ID 无效。".into());
+            }
+        }
+        if self
+            .local_model
+            .split([':', '/', '-'])
+            .any(|part| part.eq_ignore_ascii_case("cloud"))
+        {
+            return Err("请选择本地模型，云端模型不可用。".into());
+        }
+        if !self.local_model_base_url.is_empty() {
+            let url = tauri::Url::parse(&self.local_model_base_url)
+                .map_err(|_| "请填写本机模型服务的 /v1 地址。")?;
+            if self.local_model_base_url.len() > 300
+                || url.scheme() != "http"
+                || !matches!(
+                    url.host_str(),
+                    Some("127.0.0.1" | "localhost" | "[::1]" | "::1" | "host.docker.internal")
+                )
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || !matches!(url.path(), "/v1" | "/v1/")
+            {
+                return Err("请填写本机模型服务的 /v1 地址。".into());
+            }
         }
         for value in [
             &self.cloudflared_path,
@@ -347,7 +405,7 @@ impl Store {
                 [serde_json::to_string(&settings).map_err(|_| STORE_ERROR)?],
             )
             .map_err(|_| STORE_ERROR)?;
-        } else if version != 2 {
+        } else if version != 2 && version != 3 {
             return Err(SCHEMA_ERROR.into());
         }
         let value: String = tx
@@ -405,7 +463,7 @@ impl Store {
         Ok((settings, revision, gemini, openai))
     }
     pub fn key_for(&self, provider: &str) -> Result<String, String> {
-        if !["gemini", "openai"].contains(&provider) {
+        if !["gemini", "openai", "claude-api"].contains(&provider) {
             return Ok(String::new());
         }
         self.db
@@ -448,7 +506,7 @@ impl Store {
             if matches!(change, KeyChange::Keep) {
                 continue;
             }
-            if !["gemini", "openai"].contains(provider)
+            if !["gemini", "openai", "claude-api"].contains(provider)
                 || (*provider != settings.provider
                     && *provider != settings.effective_image_provider())
             {
@@ -465,6 +523,17 @@ impl Store {
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| STORE_ERROR)?;
+        let version: i64 = tx
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|_| STORE_ERROR)?;
+        if version == 2
+            && (["local", "claude-api"].contains(&settings.provider.as_str())
+                || !settings.claude_api_model.is_empty()
+                || !settings.local_model.is_empty()
+                || !settings.local_model_base_url.is_empty())
+        {
+            return Err("请先在生成服务设置中保存新的提供方。".into());
+        }
         let revision: i64 = tx
             .query_row(
                 "SELECT revision FROM desktop_settings WHERE id=1",
@@ -519,6 +588,9 @@ impl Store {
         settings.image_model = defaults.image_model;
         settings.openai_text_model = defaults.openai_text_model;
         settings.openai_image_model = defaults.openai_image_model;
+        settings.claude_api_model.clear();
+        settings.local_model.clear();
+        settings.local_model_base_url.clear();
         settings.codex_path.clear();
         settings.codex_home.clear();
         settings.codex_reasoning_effort.clear();
@@ -891,6 +963,40 @@ mod tests {
         assert_eq!(fs::read(target).unwrap(), b"untouched");
         fs::remove_dir_all(folder).unwrap();
     }
+    #[test]
+    fn reads_shared_v3_and_preserves_claude_key_when_saving_native_settings() {
+        let folder = folder();
+        let file = folder.join("desktop.sqlite");
+        let mut store = Store::open(&file, &folder).unwrap();
+        let mut settings = store.settings().unwrap();
+        settings.provider = "claude-api".into();
+        settings.claude_api_model = "claude-fixture".into();
+        assert!(store.save(&settings, KeyChange::Keep).is_err());
+        // 使用 Node 升级后的表约束和设置行验证原生读取和保存。
+        store.db.execute_batch("ALTER TABLE desktop_credentials RENAME TO old_credentials; CREATE TABLE desktop_credentials (name TEXT PRIMARY KEY CHECK(name IN ('gemini','openai','claude-api')), value TEXT NOT NULL); INSERT INTO desktop_credentials SELECT * FROM old_credentials; DROP TABLE old_credentials; INSERT INTO desktop_credentials VALUES('claude-api','fixture-private-key'); PRAGMA user_version=3;").unwrap();
+        store
+            .db
+            .execute(
+                "UPDATE desktop_settings SET value=?1, revision=12 WHERE id=1",
+                [serde_json::to_string(&settings).unwrap()],
+            )
+            .unwrap();
+        drop(store);
+
+        let mut store = Store::open(&file, &folder).unwrap();
+        let mut saved = store.settings().unwrap();
+        assert_eq!(saved.provider, "claude-api");
+        assert_eq!(saved.claude_api_model, "claude-fixture");
+        assert_eq!(store.key_for("claude-api").unwrap(), "fixture-private-key");
+        saved.port = 3456;
+        store.save_at(&saved, KeyChange::Keep, Some(12)).unwrap();
+        assert_eq!(store.revision().unwrap(), 13);
+        assert_eq!(store.settings().unwrap().port, 3456);
+        assert_eq!(store.key_for("claude-api").unwrap(), "fixture-private-key");
+        drop(store);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn version_one_migrates_preserving_keys_and_revision_rejects_stale_saves() {
         let folder = folder();

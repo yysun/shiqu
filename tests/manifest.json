@@ -2500,6 +2500,9 @@
         "server/generation.ts",
         "server/media.ts",
         "server/openai-provider.ts",
+        "server/http-text-provider.ts",
+        "server/provider-runtime.ts",
+        "lib/local-model-settings.ts",
         "tests/fixtures/gemini-evidence.mjs",
         "tests/fixtures/images.mjs",
         "tests/fixtures/production.mjs",
@@ -3442,6 +3445,7 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "server/headless-cli.ts",
         "server/app.ts",
         "server/reader-production.ts",
         "tests/fixtures/gemini-evidence.mjs",
@@ -3471,6 +3475,7 @@
         "lib/codex-settings.ts",
         "lib/reader-limits.ts",
         "lib/system-settings.ts",
+        "lib/local-model-settings.ts",
         "server/cli-setup.ts",
         "server/desktop.ts",
         "server/generation.ts",
@@ -4523,6 +4528,7 @@
       "suite": "books",
       "pr": "affected",
       "gates": [],
+        "lib/local-model-settings.ts",
       "covers": [
         "server/local-book-inputs.ts",
         "server/local-book-wyg.ts",

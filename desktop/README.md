@@ -28,7 +28,7 @@ macOS 最低版本为 **13.5**，与当前捆绑 Node 的实际最低系统版�
 
 CLI 和桌面版使用同一份 `com.shiqu.desktop/desktop.sqlite`。桌面窗口是一页服务控制台，负责启动、停止、重启、打开浏览器、故事数据目录、端口、手机访问、cloudflared 路径、Codex 可执行文件与登录目录，以及退出。没有书架统计、生成队列、故事删除或生成配置表单。未配置提供方也能启动并阅读；生成操作会提示先配置，不会留下半启动的制作记录。
 
-通过本机 `http://127.0.0.1:端口` 或可信局域网地址打开「设置 → 生成服务与模型」，或点击控制台中的同名入口。这里配置 Codex / OpenAI API / Gemini / 只读、独立图片服务、模型、推理档位和 API 密钥；本机路径仍只能在控制台停止服务后修改。控制台运行时显示新任务使用的生成配置，停止时显示标为「已保存」的配置。
+通过本机 `http://127.0.0.1:端口` 或可信局域网地址打开「设置 → 生成服务与模型」，或点击控制台中的同名入口。Claude API 和本地模型可作为文字服务，图片服务可留空。这里也可配置现有服务、独立图片服务、模型、推理档位和 API 密钥。本机路径仍只能在控制台停止服务后修改。控制台运行时显示新任务使用的生成配置，停止时显示标为「已保存」的配置。
 
 **API 密钥以明文存储，由本机文件权限保护，并非加密存储。** Unix 配置目录/数据库权限为 0700/0600，Windows 使用用户配置目录 ACL。新输入的密钥通过本机或可信局域网 HTTP 提交，保存后只返回存在状态，永不返回原文。可保留、替换或移除密钥，切换提供方保留其他配置。可信 LAN 地址与手机可读取和修改生成设置，互联网隧道和跨站页面仍被拒绝。LAN 设备共享配置、阅读与生成权限，仅限可信网络；不要把设置入口通过自建反代或端口转发暴露到公网。
 
@@ -36,7 +36,7 @@ CLI 和桌面版使用同一份 `com.shiqu.desktop/desktop.sqlite`。桌面窗�
 
 环境变量覆盖本次启动与连接检查，不自动保存。支持 `SHIQU_AI_PROVIDER`、`SHIQU_IMAGE_PROVIDER`、对应密钥与模型、Codex 路径/模型/登录目录及推理设置；浏览器只列覆盖项名称，不列值。Finder/Dock 通常不继承终端环境，普通使用在浏览器保存即可；桌面版不执行 shell 或读取 `.zshrc`、项目 `.env`。原生进程将精确的设置库位置通过私有 stdin 交给子进程，不由 Node 重新推断平台目录；HTTP 遇到库缺失或不可读会拒绝，不创建替代库。
 
-数据库协议版本 2 继续使用 `desktop_settings`（非密钥 JSON 与 `revision`）和 `desktop_credentials`（按 gemini/openai 分开存密钥）。版本 1 在事务中迁移，保留旧 Gemini 密钥与书库；更旧非密钥 `settings.json` 在新库建立时迁入，原文件保留。损坏、未知或未来版本拒绝启动而不重建。桌面保存通过 revision 比较拒绝过期快照；CLI 在事务内修改最新行。另一入口修改后可用「重新读取设置」刷新再保存。旧版程序可能拒绝版本 2，回退需恢复对应备份。
+共享设置仍由 `desktop_settings` 保存 JSON 与 `revision`，由 `desktop_credentials` 按提供方保存密钥。已有 v2 在首次保存 Claude API 或本地模型时先备份校验再升级到 v3。v1 仍可迁到 v2，保留旧 Gemini 密钥与书库。损坏或未知格式会被拒绝。桌面与 CLI 都保护修订冲突。需要回退到只支持 v2 的版本时按[设置回退步骤](../.docs/user-guide.md#配置生成服务)操作。
 
 默认书库位置：macOS 为 `~/Library/Application Support/com.shiqu.desktop/library`，Windows 为 `%APPDATA%\com.shiqu.desktop\library`，Linux 数据目录通常为 `~/.local/share/com.shiqu.desktop/library`。Linux 设置数据库则在 `~/.config/com.shiqu.desktop/`，可由 XDG 路径覆盖。API 密钥与全局设置不在故事目录里；共享故事不会自动携带设置，备份 `desktop.sqlite` 则包含密钥。更换数据目录只切换书架，不搬移或合并。
 

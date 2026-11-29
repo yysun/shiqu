@@ -3,7 +3,7 @@ import {beforePaidSend,recordPaidResponse,readDrawingReference} from './paid-dis
 import {formatSystemPrompt} from '../lib/reader-prompt-format.ts';
 import {promptRecord} from '../lib/reader-prompt-records.ts';
 import {discoveryCall} from '../lib/reader-discovery-call.ts';
-import {createOpenAIProvider,createDeepSeekProvider} from './openai-provider.ts';
+import {createOpenAIProvider,createDeepSeekProvider,createHttpTextProvider} from './openai-provider.ts';
 import {preparesSelectedStory,frameRecommendationOutputSchema,frameRecommendationOutputJson,frameRecommendationPrompt,frameRecommendationPayload} from '../lib/reader-frame-recommendation.ts';
 import {configuredModels,makeGenerator,suggestStories,safeGeminiError,recommendStoryArt,matchStoryThemes,verifyStoryThemes} from '../lib/reader-gemini.ts';
 import {ReaderError} from '../lib/reader-model.ts';
@@ -118,7 +118,8 @@ function createSingleProvider(name:string,variables:Record<string,string|undefin
  }
  if(name==='openai')return createOpenAIProvider(variables,media,transport);
  if(name==='deepseek')return createDeepSeekProvider(variables,media,transport);
- if(name!=='gemini'&&name!=='codex'&&name!=='claude')throw Error('SHIQU_AI_PROVIDER must be gemini, codex, claude, openai, deepseek or readonly');
+ if(name==='claude-api'||name==='local')return createHttpTextProvider(name,variables,media,transport);
+ if(name!=='gemini'&&name!=='codex'&&name!=='claude')throw Error('SHIQU_AI_PROVIDER must be gemini, codex, claude, claude-api, local, openai, deepseek or readonly');
  const taskReasoningEfforts=configuredTaskReasoning(variables);
  if(name==='gemini'){
   const key=variables.GEMINI_API_KEY?.trim()||'',models=configuredModels(variables);

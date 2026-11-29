@@ -1,15 +1,18 @@
-// 共用原生 v2 设置库，事务内合并并校验修订号；已存密钥不进入公开视图。
+// 共用原生设置库。首次启用新提供方时保留已校验的 v2 副本，再提交 v3 设置和凭据。
 // 桌面 HTTP 只打开已有库，缺失或损坏时拒绝访问，不创建替代配置。
 import {DatabaseSync} from 'node:sqlite';
-import {existsSync,mkdirSync,lstatSync,openSync,closeSync,chmodSync,constants,readFileSync} from 'node:fs';
+import {existsSync,mkdirSync,lstatSync,openSync,closeSync,chmodSync,constants,readFileSync,fsyncSync,unlinkSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
-import {defaultSystemSettings,systemSettingsSchema,validApiKey,resetProviderSettings,effectiveImageProvider} from '../lib/system-settings.ts';
+import {defaultSystemSettings,systemSettingsSchema,validApiKey,resetProviderSettings,effectiveImageProvider,isApiProvider} from '../lib/system-settings.ts';
 import type {SystemSettings,ProviderName,ApiProviderName} from '../lib/system-settings.ts';
 export type KeyChange={provider:ApiProviderName;value:string|null};
 const failure='无法读取或保存共享设置数据库；请检查权限或使用兼容版本，不会自动重建已有配置。';
 export class SystemSettingsStore{
  private db:DatabaseSync;
+ private filename:string;
  constructor(filename:string,library:string,options:{existingOnly?:boolean}={}){
+  this.filename=filename;
   if(options.existingOnly&&(!existsSync(filename)||!lstatSync(filename).isFile()))throw Error(failure);
   const folder=path.dirname(filename);mkdirSync(folder,{recursive:true,mode:0o700});
   if(!lstatSync(folder).isDirectory())throw Error(failure);
@@ -36,7 +39,7 @@ export class SystemSettingsStore{
     settings.libraryConfigured=true;settings.providerConfigured=settings.provider==='codex'||this.key('gemini').length>0;
     this.db.exec("ALTER TABLE desktop_settings ADD COLUMN revision INTEGER NOT NULL DEFAULT 0; ALTER TABLE desktop_credentials RENAME TO old_credentials; CREATE TABLE desktop_credentials(name TEXT PRIMARY KEY CHECK(name IN ('gemini','openai')),value TEXT NOT NULL); INSERT INTO desktop_credentials SELECT * FROM old_credentials; DROP TABLE old_credentials; PRAGMA user_version=2;");
     this.db.prepare('UPDATE desktop_settings SET value=? WHERE id=1').run(JSON.stringify(settings));
-   }else if(version!==2)throw Error();
+   }else if(version!==2&&version!==3)throw Error();
    this.settings();this.revision();this.db.prepare('SELECT name,value FROM desktop_credentials LIMIT 0').all();
    if(this.db.prepare('PRAGMA quick_check').get()!.quick_check!=='ok')throw Error();
    this.db.exec('COMMIT');
@@ -57,19 +60,48 @@ export class SystemSettingsStore{
  }
  revision(){return Number(this.db.prepare('SELECT revision FROM desktop_settings WHERE id=1').get()!.revision);}
  snapshot(){
-  const row=this.db.prepare("SELECT value,revision,EXISTS(SELECT 1 FROM desktop_credentials WHERE name='gemini' AND length(value)>0) AS gemini,EXISTS(SELECT 1 FROM desktop_credentials WHERE name='openai' AND length(value)>0) AS openai FROM desktop_settings WHERE id=1").get()!;
-  return {settings:this.validate(JSON.parse(row.value as string)),revision:Number(row.revision),keyPresent:{gemini:!!row.gemini,openai:!!row.openai}};
+  const row=this.db.prepare("SELECT value,revision,EXISTS(SELECT 1 FROM desktop_credentials WHERE name='gemini' AND length(value)>0) AS gemini,EXISTS(SELECT 1 FROM desktop_credentials WHERE name='openai' AND length(value)>0) AS openai,EXISTS(SELECT 1 FROM desktop_credentials WHERE name='claude-api' AND length(value)>0) AS claude FROM desktop_settings WHERE id=1").get()!;
+  return {settings:this.validate(JSON.parse(row.value as string)),revision:Number(row.revision),keyPresent:{gemini:!!row.gemini,openai:!!row.openai,'claude-api':!!row.claude}};
  }
  key(provider:ProviderName){
-  if(provider!=='gemini'&&provider!=='openai')return '';
+  if(!isApiProvider(provider))return '';
   return (this.db.prepare('SELECT value FROM desktop_credentials WHERE name=?').get(provider)?.value as string|undefined)||'';
+ }
+ private v2Backup(){
+  const backupFile=path.join(path.dirname(this.filename),'settings-v2-backup-'+randomUUID()+'.sqlite');
+  closeSync(openSync(backupFile,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600));
+  try{
+   this.db.prepare('VACUUM INTO ?').run(backupFile);
+   const backup=new DatabaseSync(backupFile,{readOnly:true});
+   let revision:number;
+   try{
+    const row=backup.prepare('SELECT value,revision FROM desktop_settings WHERE id=1').get()!;
+    this.validate(JSON.parse(row.value as string));
+    backup.prepare('SELECT name,value FROM desktop_credentials LIMIT 0').all();
+    if(backup.prepare('PRAGMA user_version').get()!.user_version!==2||backup.prepare('PRAGMA quick_check').get()!.quick_check!=='ok')throw Error();
+    revision=Number(row.revision);
+   }finally{backup.close();}
+   const fd=openSync(backupFile,'r+');try{fsyncSync(fd);}finally{closeSync(fd);}
+   return {backupFile,revision};
+  }catch(error){try{unlinkSync(backupFile);}catch{/* 只清理本次创建的副本。 */}throw error;}
  }
  // Key changes may target the text provider or a separate image provider, never an unused provider.
  save(patch:Partial<SystemSettings>,key?:KeyChange|KeyChange[],expectedRevision?:number){
-  this.db.exec('BEGIN IMMEDIATE');
+  let backup:ReturnType<SystemSettingsStore['v2Backup']>|undefined,writing=false;
   try{
+   const newProvider=patch.provider==='local'||patch.provider==='claude-api';
+   if(newProvider&&this.db.prepare('PRAGMA user_version').get()!.user_version===2){
+    if(expectedRevision!==undefined&&this.revision()!==expectedRevision)throw Error('SETTINGS_CHANGED');
+    backup=this.v2Backup();
+   }
+   this.db.exec('BEGIN IMMEDIATE');writing=true;
    if(expectedRevision!==undefined&&this.revision()!==expectedRevision)throw Error('SETTINGS_CHANGED');
    const settings=this.validate({...this.settings(),...patch}),changes=key?Array.isArray(key)?key:[key]:[];
+   const version=this.db.prepare('PRAGMA user_version').get()!.user_version;
+   if(version===2&&(settings.claudeApiModel||settings.localModel||settings.localModelBaseUrl||newProvider)){
+    if(!backup||backup.revision!==this.revision())throw Error('SETTINGS_CHANGED');
+    this.db.exec("ALTER TABLE desktop_credentials RENAME TO old_credentials; CREATE TABLE desktop_credentials(name TEXT PRIMARY KEY CHECK(name IN ('gemini','openai','claude-api')),value TEXT NOT NULL); INSERT INTO desktop_credentials SELECT name,value FROM old_credentials; DROP TABLE old_credentials; PRAGMA user_version=3;");
+   }
    const active=new Set([settings.provider,effectiveImageProvider(settings)]);
    if(changes.some(change=>!active.has(change.provider))||new Set(changes.map(change=>change.provider)).size!==changes.length)throw Error();
    for(const change of changes){
@@ -78,7 +110,11 @@ export class SystemSettingsStore{
    }
    this.db.prepare('UPDATE desktop_settings SET value=?,revision=revision+1 WHERE id=1').run(JSON.stringify(settings));
    this.db.exec('COMMIT');return settings;
-  }catch(error){this.db.exec('ROLLBACK');throw Error((error as Error).message==='SETTINGS_CHANGED'?'设置已由另一入口修改，请重新读取后保存。':failure);}
+  }catch(error){
+   if(writing)this.db.exec('ROLLBACK');
+   if(backup)try{unlinkSync(backup.backupFile);}catch{/* 已有副本留待人工检查。 */}
+   throw Error((error as Error).message==='SETTINGS_CHANGED'?'设置已由另一入口修改，请重新读取后保存。':failure);
+  }
  }
  resetProviders(expectedRevision?:number,preservePaths=false){
   this.db.exec('BEGIN IMMEDIATE');

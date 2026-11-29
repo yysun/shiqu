@@ -72,7 +72,7 @@ export function createApplication(options:{root:string;dataDirectory:string;vari
   if(cancel){cancels.add(cancel);if(draining)queueMicrotask(cancel);}
   return work.finally(()=>{active--;if(cancel)cancels.delete(cancel);});
  }
- const services:Services={trackWork,db:local.db,database:local.database,media,variables:options.variables||{},ownerId:localOwnerId,localBooks,transport:transport,generation,production,commandOnly:options.commandOnly};
+ const services:Services={trackWork,db:local.db,database:local.database,media,variables:options.variables||{},ownerId:localOwnerId,localBooks,transport:transport,generation,textGeneration:textProvider,production,commandOnly:options.commandOnly};
  const api=createApi(services),publicDirectory=path.resolve(options.root,'dist/client');
  let closed=false,closing:Promise<void>|undefined;
  function pauseMaintenance(otherWork:()=>boolean){

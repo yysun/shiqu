@@ -52,15 +52,17 @@ fn resource_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn settings_view(app: &tauri::AppHandle, control: &mut Control) -> Result<Value, String> {
     let store = open_store(app, control)?;
     let (settings, revision, gemini, openai) = store.settings_snapshot()?;
+    let claude = !store.key_for("claude-api")?.is_empty();
     let present = |provider: &str| match provider {
         "gemini" => gemini,
         "openai" => openai,
+        "claude-api" => claude,
         _ => false,
     };
     let key_present = present(&settings.provider);
     let image_key_present = present(settings.effective_image_provider());
     Ok(
-        json!({"settings":settings,"revision":revision,"keyPresent":key_present,"imageKeyPresent":image_key_present,"providerKeys":{"gemini":gemini,"openai":openai},"runtimeConfigured":provider_configuration(&store).map(|(settings,key,image_key)| provider_ready(&settings,&key,&image_key)).unwrap_or(false),"credentialError":null,"platform":std::env::consts::OS}),
+        json!({"settings":settings,"revision":revision,"keyPresent":key_present,"imageKeyPresent":image_key_present,"providerKeys":{"gemini":gemini,"openai":openai,"claude-api":claude},"runtimeConfigured":provider_configuration(&store).map(|(settings,key,image_key)| provider_ready(&settings,&key,&image_key)).unwrap_or(false),"credentialError":null,"platform":std::env::consts::OS}),
     )
 }
 fn open_store(app: &tauri::AppHandle, control: &mut Control) -> Result<config::Store, String> {
@@ -72,10 +74,12 @@ fn open_store(app: &tauri::AppHandle, control: &mut Control) -> Result<config::S
 }
 // Read-only needs nothing; each active API provider needs its own credential.
 fn provider_ready(settings: &Settings, key: &str, image_key: &str) -> bool {
-    let api = |name: &str| ["gemini", "openai"].contains(&name);
+    let api = |name: &str| ["gemini", "openai", "claude-api"].contains(&name);
     let image = settings.effective_image_provider();
     settings.provider == "readonly"
         || (!(api(&settings.provider) && key.is_empty())
+            && (settings.provider != "claude-api" || !settings.claude_api_model.is_empty())
+            && (settings.provider != "local" || !settings.local_model.is_empty())
             && !(image != settings.provider && api(image) && image_key.is_empty()))
 }
 // Invocation overrides never mutate the saved settings or import environment credentials.
@@ -101,6 +105,12 @@ fn provider_configuration_with(
         ("GEMINI_IMAGE_MODEL", &mut settings.image_model),
         ("OPENAI_TEXT_MODEL", &mut settings.openai_text_model),
         ("OPENAI_IMAGE_MODEL", &mut settings.openai_image_model),
+        ("ANTHROPIC_TEXT_MODEL", &mut settings.claude_api_model),
+        ("SHIQU_LOCAL_MODEL", &mut settings.local_model),
+        (
+            "SHIQU_LOCAL_MODEL_BASE_URL",
+            &mut settings.local_model_base_url,
+        ),
         ("CODEX_MODEL", &mut settings.codex_model),
         ("CODEX_BIN", &mut settings.codex_path),
         ("SHIQU_CODEX_HOME", &mut settings.codex_home),
@@ -129,6 +139,7 @@ fn provider_configuration_with(
         let name = match provider {
             "openai" => Some("OPENAI_API_KEY"),
             "gemini" => Some("GEMINI_API_KEY"),
+            "claude-api" => Some("ANTHROPIC_API_KEY"),
             _ => None,
         };
         match name.and_then(&read) {

@@ -53,7 +53,7 @@
 
 ## 前后端架构
 
-拾趣由**浏览器前端、本地生产核心和 AI 生成后端**组成。本地 Node 核心管理书架和生成队列，调用所选的 Codex、OpenAI API 或 Gemini 生成文字与插图。桌面版或不带子命令的 CLI 启动 HTTP 服务，供电脑和手机浏览器访问；CLI 子命令直接调用同一生产核心，供 Codex 或脚本操作，无需监听端口。
+拾趣由**浏览器前端、本地生产核心和 AI 生成后端**组成。本地 Node 核心管理书架和生成队列，按配置调用文字服务和图片服务。桌面版或不带子命令的 CLI 启动 HTTP 服务，供电脑和手机浏览器访问。CLI 子命令直接调用同一生产核心，供 Codex 或脚本操作，无需监听 HTTP 端口。
 
 ```mermaid
 flowchart TB
@@ -66,24 +66,28 @@ flowchart TB
         server["拾趣生产核心 · Node<br/>书架 / 生成队列 / AI 后端选择"]
         storage[("本地书库<br/>SQLite + 图片文件")]
         codexCli["Codex CLI<br/>另行安装并登录"]
+        ollama["Ollama 等兼容服务<br/>本地文字模型"]
         desktop -.->|启动与配置| server
         agent -->|调用命令| cli
         cli -.->|无子命令：启动 HTTP 服务| server
         cli -->|子命令：进程内调用| server
         server <-->|读取与保存| storage
         server <-->|选择 Codex| codexCli
+        server <-->|本地文字| ollama
     end
 
-    subgraph cloud["云端 AI 生成服务 · 按配置选择一种"]
+    subgraph cloud["云端 AI 生成服务 · 按文字和图片配置调用"]
         codex["Codex 服务<br/>订阅额度"]
         openai["OpenAI API<br/>API 密钥 · 单独计费"]
         gemini["Gemini API<br/>API 密钥 · 单独计费"]
+        claude["Claude API<br/>文字 · API 组织赠额或余额"]
     end
 
     browser <-->|HTTP / REST API| server
     codexCli <--> codex
     server <-->|选择 OpenAI API| openai
     server <-->|选择 Gemini| gemini
+    server <-->|Claude API 文字| claude
 ```
 
 手机连接电脑上的拾趣服务，共享同一书架和生成后端，无需在手机上安装 Node、Codex CLI 或配置 API 密钥。故事、插图和阅读进度保存在电脑上；生成时所需的原文、提示词和参考图片会发送给所选 AI 服务。**只读模式**保留本地阅读与整理，不调用云端生成服务。
@@ -97,6 +101,8 @@ flowchart TB
 | **Codex** | 已有 Codex 订阅，想使用剩余额度 | 另行安装并登录 Codex CLI，在拾趣中选择 Codex | macOS / Linux；使用订阅额度 |
 | **OpenAI API** | 想通过 API 使用 OpenAI 的文本与图片模型 | 选择 OpenAI API，填写 API 密钥及文本、图片模型 | macOS / Linux / Windows；API 单独计费 |
 | **Gemini** | 使用 Gemini 生成，或需要从网页 URL 选题 | 选择 Gemini，填写 API 密钥及文本、图片模型 | macOS / Linux / Windows；按 Gemini API 项目计费 |
+| **Claude API** | 用 Claude 做文字选题、分镜和审核 | 填写支持结构化输出的模型 ID 和 Claude Console API 密钥 | 使用该 API 组织的赠额或余额 |
+| **本地模型** | 在本机写分镜和审核 | 填写兼容 OpenAI Chat Completions 的本机 Base URL 与模型 ID | 由本机运行器和模型决定 |
 | **只读** | 只阅读、整理已有书库 | 选择只读，无需登录或密钥 | macOS / Linux / Windows；不产生生成费用 |
 
 **在哪里选：** 启动桌面或 CLI 服务后，通过本机或可信局域网浏览器打开「设置 → 生成服务与模型」；CLI 首次运行会询问，也可运行 `npx @apprun/shiqu --configure` 修改。两种入口共用已保存的服务配置；新文字步骤读取保存值，图片使用本版保存的绘图服务和模型，已开始的步骤继续原配置，无需重启。详见[首次配置与修改服务](#首次配置与修改服务)。
@@ -177,9 +183,17 @@ CLI 与桌面版共用配置目录中的 `desktop.sqlite`，库目录保存在�
 | Codex | 另行安装 Codex CLI 并先运行 `codex login`，可选择模型 | 使用订阅额度；macOS / Linux 支持 |
 | OpenAI API | OpenAI API 密钥、文本和图片模型 | 单独 API 计费，不使用 Codex 订阅额度 |
 | Gemini | Gemini API 密钥、文本和图片模型 | 按 Gemini API 项目计费 |
+| Claude API | Claude Console API 密钥和文字模型 | 使用 Claude Console 组织的 API 赠额或余额 |
+| 本地模型 | 已运行的本机服务与模型 | 使用本机运行器 |
 | 只读 | 无需密钥 | 不调用生成服务，已有故事仍可阅读整理 |
 
-选择 Codex、OpenAI API 或 Gemini 后，还会询问**图片服务**：回车或输入 `0` 表示与文本服务相同（默认，原有配置不变）；也可另选一种只用于绘制插图，例如 Codex 写故事与分镜、Gemini 画图。选题、分镜、审核和修订始终使用文本服务，制作流程不变。另选的 API 图片服务使用自己已保存的密钥和图片模型，此时文本服务只询问文本模型。两边都配置好才能开始制作；只读模式忽略图片服务。
+选择文字服务后，可以另选**图片服务**。Codex、OpenAI API 或 Gemini 的默认值是沿用文字服务。Claude API 或本地模型的默认值是暂不绘图。另选的 API 图片服务使用自己的密钥和图片模型，只读模式忽略图片服务。
+
+Claude API 调用使用你在 Claude Console 所属组织已领取的 API 赠额或余额，赠额适用条件及用完后的收费取决于该组织的配置。[Claude API 计费说明](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
+
+使用 Ollama 时，先安装本机模型，并在 Ollama 进程中设置 `OLLAMA_NO_CLOUD=1`。在拾趣中填写 Base URL（默认 `http://127.0.0.1:11434/v1`）和 `ollama list` 显示的模型 ID。兼容服务需提供带 JSON Schema 的 `/v1/chat/completions`。地址限本机或容器宿主 `host.docker.internal`，实际推理是否留在本机由运行器和模型决定。故事卡嵌入模型另行配置。[Ollama 本地模式](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+暂不绘图时可以准备、确认故事并完成文字审核。CLI 可用 `run STORY_ID --until reviewed`。要为这版故事补图，先保存图片服务，再在绘图步骤点「应用当前模型设置」，最后继续制作。
 
 API 密钥输入隐藏；已保存该服务的密钥时，回车保留。模型回车使用已保存值或默认值。OpenAI 默认文本模型为 `gpt-6.1-sol`，图片模型为 `gpt-image-2.5-sunburst`；实际使用仍需账户具备相应模型权限与额度。新配置只在整个问答完成后保存；取消或输入结束不会保存部分服务配置。
 
@@ -212,7 +226,9 @@ OPENAI_IMAGE_MODEL=gpt-image-2.5-sunburst
 
 其他服务分别使用 `SHIQU_AI_PROVIDER=codex`，或 `SHIQU_AI_PROVIDER=gemini` 与 `GEMINI_API_KEY`。无人值守只阅读可用 `SHIQU_AI_PROVIDER=readonly`。
 
-仅支持文本的 `SHIQU_AI_PROVIDER=claude` / `deepseek` 也可用 `SHIQU_IMAGE_PROVIDER`（或已保存的单独图片服务）画图，否则仍在绘图前停止。另用一种服务画图时，加 `SHIQU_IMAGE_PROVIDER=gemini`（或 `openai`、`codex`）及该服务的密钥，例如 `SHIQU_AI_PROVIDER=codex`、`SHIQU_IMAGE_PROVIDER=gemini`、`GEMINI_API_KEY=…`。留空保留已保存的图片服务（未保存则与文本服务相同）。`IMAGE_SIZE` 只在 OpenAI 画图时生效。
+Claude API 使用 `SHIQU_AI_PROVIDER=claude-api`、`ANTHROPIC_API_KEY` 和 `ANTHROPIC_TEXT_MODEL`。本地模型使用 `SHIQU_AI_PROVIDER=local`、`SHIQU_LOCAL_MODEL`，可用 `SHIQU_LOCAL_MODEL_BASE_URL` 覆盖地址。已有 `SHIQU_AI_PROVIDER=claude` 仍通过本机 Claude Code 登录，只接受当次启动设置。
+
+另用一种服务画图时，加 `SHIQU_IMAGE_PROVIDER=gemini`（或 `openai`、`codex`）及该服务所需的凭据。留空保留已保存的图片服务。没有已保存图片服务时，图文提供方沿用自身，文字专用提供方停在绘图前。`IMAGE_SIZE` 只在 OpenAI 画图时生效。
 
 ```bash
 npx @apprun/shiqu --config /absolute/path/to/shiqu.env
@@ -286,7 +302,7 @@ check 默认发现从当前目录到 Git 根的最近项目安装，再查全局
 
 ### 书库与生成配置
 
-Codex 负责调用命令，文字与插图由拾趣已配置的生成后端完成，可使用 Codex、OpenAI API 或 Gemini。沿用桌面/CLI 已保存的配置；尚未配置时，先按[首次配置与修改服务](#首次配置与修改服务)完成设置。安装技能、初始化书库、查看、编辑和导出均不调用模型，只有显式 run 执行生成。
+Codex 负责调用命令，文字与插图由拾趣已配置的生成后端完成。沿用桌面和 CLI 已保存的配置。尚未配置时，先按[首次配置与修改服务](#首次配置与修改服务)完成设置。安装技能、初始化书库、查看、编辑和导出均不调用模型，显式 `run` 才执行故事生成。
 
 在任务中说明书库和输出目录。桌面或浏览器服务开着时，CLI 通过现有服务读写同一书库、执行制作。服务在线时沿用该服务的生成设置。首次访问时自动创建目录和数据库，与桌面和浏览器服务共用开库与迁移逻辑，无需先运行 init。路径按显式 `--data-dir`、`SHIQU_DATA_DIR`、已保存位置、默认书库的顺序选择；自动建库不会配置模型或发起生成，init 保留为可选的显式建库命令。损坏的数据库报错，不自动重建。全局安装技能只改变 Codex 的技能可用范围，不会选择、迁移或复制书库，也不会安装一个永久的 shiqu 命令。
 
@@ -379,7 +395,9 @@ API 密钥可保留、替换或移除；新输入密钥通过本机或可信局�
 
 保存设置不会重启或打断生成。每项文字任务开始时读取当前服务、模型和推理档位。制作确认记录本版图片服务及模型，使用当前凭据。「应用当前模型设置」可更新本版后续绘图。已开始的步骤不受后续修改影响。启动覆盖仍优先，覆盖项仅显示名称。生成服务未就绪时显示「测试连接」，只检查保存值与启动覆盖的模型元数据或 Codex 登录，不提交未保存内容、不生成故事，也不保证配额。设置页不提供一键重置入口；明确需要清空共享配置时，可使用 CLI 的配置重置命令。
 
-本机路径、数据目录、端口和互联网访问只能在控制台停止服务后修改，并保留原生文件选择器。过期修订的保存会明确拒绝；重新读取后再修改，避免覆盖另一入口的变更。桌面子进程按原生指定的精确设置库路径读写；库缺失或不可读时浏览器拒绝操作，不另建配置。设置数据库格式保持 v2，桌面不自动读取项目 `.env`。
+本机路径、数据目录、端口和互联网访问只能在控制台停止服务后修改，并保留原生文件选择器。过期修订的保存会明确拒绝；重新读取后再修改，避免覆盖另一入口的变更。桌面子进程按原生指定的精确设置库路径读写。桌面不自动读取项目 `.env`。
+
+首次保存 Claude API 或本地模型时，拾趣在共享设置库旁创建并校验 `settings-v2-backup-<编号>.sqlite`，再把设置库升到 v3。回退旧版前先退出桌面并停止 CLI 服务，在设置目录中保留新版文件及其数据库附属文件，再把已核对的 v2 备份复制为 `desktop.sqlite`。恢复后须重新填写升级以来的新设置。备份含已保存密钥，保存在私有位置。作品库无需迁移。
 
 ## 在手机上阅读
 

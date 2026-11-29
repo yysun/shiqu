@@ -13,7 +13,7 @@
 
 ## 快速开始制作
 
-AI 生成服务可选 Codex 订阅、OpenAI API 或 Gemini。Codex 订阅需 macOS / Linux 并安装和登录 Codex CLI；OpenAI API 与 Gemini 使用各自 API 密钥并单独计费。[如何选择后端](.docs/user-guide.md#如何选择后端)
+AI 生成服务可选 Codex 订阅、OpenAI API 或 Gemini。文字还可使用 Claude Console 的 API 密钥，或接入本机 Ollama 等兼容服务。图片服务可单独选择，也可以先只做到文字审核。[如何选择后端](.docs/user-guide.md#如何选择后端)
 
 三种方式开始制作你的连环画，任选一种：
 

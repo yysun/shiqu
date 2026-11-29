@@ -15,6 +15,7 @@ import {ownDesktopData} from './desktop-owner.ts';
 import {desktopLibraryPaths,savedDesktopLibraryDirectory} from './library-directory.ts';
 import {SystemSettingsStore} from './system-settings.ts';
 import {effectiveProviderVariables} from './cli-setup.ts';
+import {snapshotCredentials,type ModelSnapshot} from './provider-snapshot.ts';
 import {installDiagnostics} from './diagnostics.ts';
 import {diagnosticReport} from './diagnostics.ts';
 import {createLibraryBackup,verifyBackupForMaintenance,containsPath} from './library-backup.ts';
@@ -106,7 +107,7 @@ const inputs={
  firstImage:{command:'stories edit ID --input first-image.json --cover first.png --request-id UUID',input:{token:'from stories revisions ID',changes:{redrawPages:[1]}},note:'Replace only the first frame on a complete, approved story. List all 1-based frames to use the replacement as the drawing reference for the rest. Continue the revision if it has pending work.'},
  styleCover:{command:'stories edit ID --input style.json --cover cover.png --request-id UUID',input:{token:'from stories revisions ID',changes:{artStyle:'watercolor'}},note:'A completed, approved story retains its scene content and review. The text model converts the scene prompts to the new style before drawing. The supplied first frame is stored as-is and serves as the reference for the remaining pages, even when the book has a starred reference.'},
  publication:{get:'api GET reader/publication-defaults',set:'api POST reader/publication-defaults --input publication.json',input:{publication:{...emptyPublication,author:'你的署名',watermarkFontSize:24},expected:'Use the exact publication object (or null) returned by GET.'}},
- config:{command:'config set --input settings.json',input:{settings:{provider:'codex',providerConfigured:true,imageProvider:'gemini'},expectedRevision:'from config get'},imageProvider:'Optional drawing provider (gemini|openai|codex); null or omitted follows provider.',key:'For API providers only: key:{provider:"openai"|"gemini",value:"secret"|null}, or a list for separate text/image providers; never pass a key in argv.'},
+ config:{command:'config set --input settings.json',input:{settings:{provider:'local',providerConfigured:true,localModel:'your-local-model',localModelBaseUrl:'http://127.0.0.1:11434/v1',imageProvider:null},expectedRevision:'from config get'},imageProvider:'Optional drawing provider (gemini|openai|codex). null follows a drawing-capable text provider and leaves Claude API or Local without drawing.',claudeApi:'Use provider:"claude-api" and claudeApiModel with a Claude Console key.',key:'For API providers only: key:{provider:"openai"|"gemini"|"claude-api",value:"secret"|null}, or a list for separate text/image providers; never pass a key in argv.'},
 };
 type Application=ReturnType<typeof createApplication>;
 type Context={host?:{directory:string;application?:Application;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
@@ -207,7 +208,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   try{
    if(action==='set')store.save((input as any).settings||{},(input as any).key,(input as any).expectedRevision);
    else if(action==='reset')store.resetProviders();else need(action==='get','UNKNOWN_COMMAND','Use config get|set|reset.');
-   return {settings:store.settings(),revision:store.revision(),keyPresent:{gemini:!!store.key('gemini'),openai:!!store.key('openai')}};
+   return store.snapshot();
   }finally{store.close();}
  }
  if(command==='verify-backup'){need(action,'BACKUP_PATH_REQUIRED','Specify a backup directory.');const verified=verifyBackupForMaintenance(path.resolve(action));return {verified:true,files:verified.files.length,createdAt:verified.createdAt};}
@@ -321,14 +322,19 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   }
   let effective:Record<string,string|undefined>={...variables,SHIQU_AI_PROVIDER:'readonly'};
   if(!shared&&(running||cardTask||cardEstimate)&&!context.generation){
-   if(existsSync(locations.settings)){const store=new SystemSettingsStore(locations.settings,locations.library);try{effective=effectiveProviderVariables(store,variables);}finally{store.close();}}
+   if(hasSavedSettings){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{effective=effectiveProviderVariables(store,variables);}finally{store.close();}}
    else effective={...variables,SHIQU_AI_PROVIDER:variables.SHIQU_AI_PROVIDER||'readonly'};
   }
   if(running){need(target&&uuid(target),'STORY_ID_REQUIRED','run requires a story UUID.');need(['candidates','prepared','reviewed','completed'].includes(until),'INVALID_UNTIL','Use candidates|prepared|reviewed|completed.');need(Number.isFinite(timeout)&&timeout>0&&timeout<=86400,'INVALID_TIMEOUT','Timeout must be between 0 and 86400 seconds.');}
   const transport:typeof fetch=(url,options)=>fetch(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,abort.signal]):abort.signal});
-  const application=shared||createApplication({root,dataDirectory:directory,variables:effective,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
+  const savedSnapshotVariables=hasSavedSettings?(snapshot:ModelSnapshot)=>{
+   const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});
+   try{return snapshotCredentials(snapshot,effective,store,variables);}finally{store.close();}
+  }:undefined;
+  const application=shared||createApplication({root,dataDirectory:directory,variables:effective,snapshotVariables:savedSnapshotVariables,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
   app=context.host?{...application,handle:request=>application.handle(request,true)}:application;
   if(running||taskSignal){
+  const hasSavedSettings=!shared&&(running||cardTask||cardEstimate)&&!context.generation&&existsSync(locations.settings);
    if(!context.host){process.once('SIGINT',interrupt);process.once('SIGTERM',interrupt);}
    context.signal?.addEventListener('abort',interrupt,{once:true});
    if(context.signal?.aborted)interrupt();

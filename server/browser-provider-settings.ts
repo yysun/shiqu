@@ -4,7 +4,8 @@ import {z} from 'zod';
 import {SystemSettingsStore} from './system-settings.ts';
 import {desktopLibraryPaths} from './library-directory.ts';
 import {effectiveProviderVariables} from './cli-setup.ts';
-import {systemSettingsSchema,validApiKey,effectiveImageProvider,isApiProvider} from '../lib/system-settings.ts';
+import {snapshotCredentials} from './provider-snapshot.ts';
+import {systemSettingsSchema,validApiKey,effectiveImageProvider,isApiProvider,providerKeyVariables} from '../lib/system-settings.ts';
 import type {KeyChange} from './system-settings.ts';
 import {loopbackAddress,providerSettingsSchema,providerSettingsSaveSchema,providerSettingsProofHeader,providerSettingsPath} from '../lib/provider-settings.ts';
 import type {ProviderSettingsView} from '../lib/provider-settings.ts';
@@ -18,9 +19,9 @@ export function browserProviderSettings(options:{variables:Variables;overrides:V
  const runtimeSignature=providerSignature(options.variables),locations=options.locations||desktopLibraryPaths(),networkAccess=providerSettingsNetworkAccess(options.ports);
  const runtime=runtimeConfiguration(options.variables);
  const overrides=providerOverrideNames.filter(name=>typeof options.overrides[name]==='string');
- const keyNames={gemini:'GEMINI_API_KEY',openai:'OPENAI_API_KEY'} as const;
+ const keyNames=providerKeyVariables;
  function validKey(value:string|undefined){try{validApiKey(value||'');return true;}catch{return false;}}
- const keyOverrides={gemini:validKey(options.overrides.GEMINI_API_KEY),openai:validKey(options.overrides.OPENAI_API_KEY)};
+ const keyOverrides={gemini:validKey(options.overrides.GEMINI_API_KEY),openai:validKey(options.overrides.OPENAI_API_KEY),...(typeof options.overrides.ANTHROPIC_API_KEY==='string'?{'claude-api':validKey(options.overrides.ANTHROPIC_API_KEY)}:{})};
  // 显式空值同样覆盖已存密钥；保留操作按实际优先级校验，不把启动凭据写入数据库。
  function usableKey(store:SystemSettingsStore,provider:keyof typeof keyNames){
   const override=options.overrides[keyNames[provider]];
@@ -63,8 +64,14 @@ export function browserProviderSettings(options:{variables:Variables;overrides:V
     }
     const input=providerSettingsSaveSchema.parse(raw);
     if(input.expectedRevision!==store.revision())return json({error:'设置已由另一入口修改，请重新读取后保存。'},409);
-    const current=store.settings(),merged=systemSettingsSchema.parse({...current,...input.settings,taskReasoningEfforts:{...current.taskReasoningEfforts,...input.settings.taskReasoningEfforts},providerConfigured:true});
-    const provider=merged.provider,api=provider==='gemini'||provider==='openai',image=effectiveImageProvider(merged),imageApi=image!==provider&&isApiProvider(image)?image:null;
+    const current=store.settings(),{claudeApiModel,localModel,localModelBaseUrl,...patch}=input.settings;
+    const provider=patch.provider??current.provider;
+    const selected=provider==='claude-api'&&claudeApiModel?{claudeApiModel}:provider==='local'?{
+     ...(localModel?{localModel}:{}),...(localModelBaseUrl?{localModelBaseUrl}:{}),
+    }:{};
+    const merged=systemSettingsSchema.parse({...current,...patch,...selected,taskReasoningEfforts:{...current.taskReasoningEfforts,...patch.taskReasoningEfforts},providerConfigured:true});
+    if(provider==='claude-api'&&!merged.claudeApiModel||provider==='local'&&!merged.localModel)return json({error:'请填写文本模型 ID。'},400);
+    const api=isApiProvider(provider),image=effectiveImageProvider(merged),imageApi=image!==provider&&isApiProvider(image)?image:null;
     if(!api&&(input.keyAction!=='keep'||input.key))return json({error:'当前提供方不使用 API 密钥。'},400);
     if(!imageApi&&(input.imageKeyAction!=='keep'||input.imageKey))return json({error:'图片服务与文本服务相同或不使用 API 密钥。'},400);
     if(input.keyAction!=='replace'&&input.key||input.imageKeyAction!=='replace'&&input.imageKey)return json({error:'请选择替换密钥，或清空输入以保留现有密钥。'},400);
@@ -87,18 +94,7 @@ export function browserProviderSettings(options:{variables:Variables;overrides:V
    return json({error:'暂时无法读取或保存共享生成设置，请检查本机配置后重新读取。'},503);
   }finally{store?.close();}
  };
- // 按故事的模型快照取凭据：快照里的文字与图片服务，其已保存的密钥也要可用，即使当前设置已切换到别的服务；启动覆盖值优先。
- function variablesForSnapshot(store:SystemSettingsStore,snapshot:{provider:string;imageProvider?:string}){
-  const next=variables(store);
-  for(const name of new Set([snapshot.provider,snapshot.imageProvider])){
-   if(name!=='gemini'&&name!=='openai')continue;
-   const variable=keyNames[name];
-   if(typeof options.overrides[variable]==='string'||next[variable]?.trim())continue;
-   const saved=store.key(name);if(saved)next[variable]=saved;
-  }
-  return next;
- }
- return Object.assign(handler,{variablesForSnapshot(snapshot:{provider:string;imageProvider?:string}){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{return variablesForSnapshot(store,snapshot);}finally{store.close();}},snapshot(){const store=openStore();try{return snapshot(store);}finally{store.close();}},variables(){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{return variables(store);}finally{store.close();}}});
+ return Object.assign(handler,{variablesForSnapshot(snapshot:{provider:string;imageProvider?:string}){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{return snapshotCredentials(snapshot,variables(store),store,options.overrides);}finally{store.close();}},snapshot(){const store=openStore();try{return snapshot(store);}finally{store.close();}},variables(){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{return variables(store);}finally{store.close();}}});
 }
 
 // 浏览器与桌面的设置共用请求接收、跟踪和中止；实际请求仍根据原套接字校验。

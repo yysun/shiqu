@@ -146,7 +146,7 @@ export async function discoverLocalStories(provider:ReaderProvider,books:LocalBo
   }
  }
  const plan=await readingPlan(book,status.provider,cache,limits,!!selection.discoverySources&&(chapterStories||!!targetTitle),targetTitle);
- const scope=(selection.discoverySources?'/scope/'+discoveryHash(selection.discoverySources.map(localSourceKey))+(chapterStories?'/selected-chapters-v1/main-first/'+discoveryHash(localChapterStoriesPrompt):'/auto-v1'):'')+(targetTitle?'/title/'+discoveryHash([titleKey(targetTitle),localTitleStoriesPrompt]):'');
+ const scope=(selection.discoverySources?'/scope/'+discoveryHash(selection.discoverySources.map(localSourceKey))+(chapterStories?'/selected-chapters-v1/main-first/'+discoveryHash(localChapterStoriesPrompt):'/auto-v1'):'')+(targetTitle?'/title/'+discoveryHash([titleKey(targetTitle),localTitleStoriesPrompt]):'')+(provider.cacheIdentity?'/endpoint/'+provider.cacheIdentity:'');
  const namespace=discoveryNamespace(book,status.provider,status.models.text,limits,status.taskReasoningEfforts?.suggest)+scope;
  const oldNamespace=previousDiscoveryNamespace(book,status.provider,status.models.text,limits,status.taskReasoningEfforts?.suggest)+scope;
  const legacyNamespace=legacySummaryDiscoveryNamespace(book,status.provider,status.models.text,limits,status.taskReasoningEfforts?.suggest)+scope;
@@ -279,7 +279,7 @@ export async function discoverLocalStories(provider:ReaderProvider,books:LocalBo
      const saved=existing||story;
      return {story:saved,reason:matchReason,matchScore,text:books.resolve(book,saved.source).text};
     });
-    await saveVerifiedThemeMatches(cache,book.id,theme,status,judgments);
+    await saveVerifiedThemeMatches(cache,book.id,theme,status,judgments,provider.cacheIdentity);
     return current;
    });
    await measurement.stored();

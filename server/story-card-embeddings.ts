@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {localSourceKey} from '../lib/reader-source-key.ts';
 import type {LocalSourceReference} from '../lib/reader-local-contract.ts';
+import {localModelOrigin} from '../lib/local-model-settings.ts';
 
 const encoding='story-card-title-summary-v1';
 const settingsSchema=z.object({baseUrl:z.string().url().max(300).default('http://127.0.0.1:11434'),model:z.string().trim().min(1).max(120).default('qwen3-embedding:0.6b'),enabled:z.boolean().default(false)}).strict();
@@ -24,9 +25,7 @@ const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).d
 const modelStamp=(identity:ModelIdentity)=>JSON.stringify(identity);
 
 export function validateOllamaUrl(value:string){
- let url:URL;try{url=new URL(value);}catch{throw Error('请输入有效的本地 Ollama 地址。');}
- if(url.protocol!=='http:'||!['localhost','127.0.0.1','[::1]','host.docker.internal'].includes(url.hostname)||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error('地址仅支持本机 Ollama（localhost、127.0.0.1、::1 或 host.docker.internal）和 HTTP。');
- return url.origin;
+ try{return localModelOrigin(value,['/']).origin;}catch{throw Error('地址仅支持本机 Ollama（localhost、127.0.0.1、::1 或 host.docker.internal）和 HTTP。');}
 }
 
 export class StoryCardEmbeddingStore{

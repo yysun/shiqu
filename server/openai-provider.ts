@@ -1,6 +1,8 @@
-// Share the Responses text adapter with DeepSeek; only OpenAI supports image generation here.
+// 共用 HTTP 文字生产契约，OpenAI 和 DeepSeek 使用 Responses，其他文字传输独立处理。
 // Never log provider bodies or credentials, fetch returned image URLs, retry, or fall back to another provider.
 import {beforePaidSend,recordPaidResponse,readDrawingReference} from './paid-dispatch.ts';
+import {createHash} from 'node:crypto';
+import {createHttpTextTransport,type HttpTextName} from './http-text-provider.ts';
 import {formatSystemPrompt} from '../lib/reader-prompt-format.ts';
 import {promptRecord} from '../lib/reader-prompt-records.ts';
 import {discoveryCall} from '../lib/reader-discovery-call.ts';
@@ -54,6 +56,9 @@ export function createOpenAIProvider(variables:Record<string,string|undefined>,m
 export function createDeepSeekProvider(variables:Record<string,string|undefined>,media:MediaStore,transport:typeof fetch):ReaderProvider{
  return createResponsesProvider('deepseek',variables,media,transport);
 }
+export function createHttpTextProvider(provider:HttpTextName,variables:Record<string,string|undefined>,media:MediaStore,transport:typeof fetch):ReaderProvider{
+ return createResponsesProvider(provider,variables,media,transport);
+}
 function safeDeepSeekError(error:unknown){
  const validation=error instanceof Error&&['EDITORIAL_SOURCE_QUOTE','EDITORIAL_COVERAGE_REQUIRED','FRAME_COUNT_REVIEW_SCOPE'].includes(error.message)?error.message:undefined;
  const code=error instanceof OpenAIError?error.message:error instanceof z.ZodError?'INVALID_OUTPUT':validation|| (error instanceof Error&&/abort|timeout/i.test(error.name)?'TIMEOUT':'PROVIDER_ERROR');
@@ -69,14 +74,16 @@ function deepSeekEffort(effort:ReasoningEffort):ReasoningEffort{
  // DeepSeek maps medium and xhigh to high; expose the effective effort in saved call metadata.
  return effort==='medium'||effort==='xhigh'?'high':effort;
 }
-function createResponsesProvider(provider:'openai'|'deepseek',variables:Record<string,string|undefined>,media:MediaStore,transport:typeof fetch):ReaderProvider{
+function createResponsesProvider(provider:'openai'|'deepseek'|HttpTextName,variables:Record<string,string|undefined>,media:MediaStore,transport:typeof fetch):ReaderProvider{
  const deepseek=provider==='deepseek',base=deepseek?'https://api.deepseek.com':'https://api.openai.com/v1';
  const key=(deepseek?variables.DEEPSEEK_API_KEY:variables.OPENAI_API_KEY)?.trim()||'';
- const models=deepseek?{text:variables.DEEPSEEK_TEXT_MODEL?.trim()||'deepseek-flash',image:''}:{text:variables.OPENAI_TEXT_MODEL?.trim()||openaiDefaultModels.text,image:variables.OPENAI_IMAGE_MODEL?.trim()||openaiDefaultModels.image};
- const reasoning=configuredTaskReasoning(variables),timeoutMs=deepseek?15*60*1000:readerStoryboardTimeoutMs,safeError=deepseek?safeDeepSeekError:safeOpenAIError;
+ const reasoning=configuredTaskReasoning(variables),timeoutMs=deepseek||provider==='local'?15*60*1000:readerStoryboardTimeoutMs;
+ const httpText=provider==='claude-api'||provider==='local'?createHttpTextTransport(provider,variables,transport,timeoutMs):undefined;
+ const models=httpText?{text:httpText.model,image:''}:deepseek?{text:variables.DEEPSEEK_TEXT_MODEL?.trim()||'deepseek-flash',image:''}:{text:variables.OPENAI_TEXT_MODEL?.trim()||openaiDefaultModels.text,image:variables.OPENAI_IMAGE_MODEL?.trim()||openaiDefaultModels.image};
+ const safeError=httpText?.safeError||(deepseek?safeDeepSeekError:safeOpenAIError);
  if(deepseek)for(const task of reasoningTasks)reasoning[task]=deepSeekEffort(reasoning[task]);
- const matchingModel=deepseek?models.text:themeMatchModel,matchingEffort=deepseek?deepSeekEffort(themeMatchEffort):themeMatchEffort,label=deepseek?'DeepSeek API':'OpenAI API';
- if([models.text,...(deepseek?[]:[models.image])].some(model=>!model.match(/^[\w.-]{1,100}$/)))throw new OpenAIError('INVALID_MODEL',400);
+ const matchingModel=deepseek||httpText?models.text:themeMatchModel,matchingEffort=deepseek?deepSeekEffort(themeMatchEffort):themeMatchEffort,label=httpText?.label||(deepseek?'DeepSeek API':'OpenAI API');
+ if(!httpText&&[models.text,...(deepseek?[]:[models.image])].some(model=>!model.match(/^[\w.-]{1,100}$/)))throw new OpenAIError('INVALID_MODEL',400);
  async function request(route:string,body:Record<string,unknown>|FormData,timeout=timeoutMs,signal?:AbortSignal){
   if(!key)throw new OpenAIError('KEY_REQUIRED',401);
   const multipart=body instanceof FormData;
@@ -91,6 +98,7 @@ function createResponsesProvider(provider:'openai'|'deepseek',variables:Record<s
   return {value,requestId};
  }
  async function text(instructions:string,payload:unknown,schema:unknown,effort:ReasoningEffort,maxOutputTokens=8192,requestedModel=models.text,task?:ReasoningTask,signal?:AbortSignal){
+  if(httpText)return httpText.text(formatSystemPrompt(instructions),payload,schema,maxOutputTokens,signal);
   // Resolve only exact saved source references before the unchanged canonical review validators.
   const evidence=deepseek?sourceReviewEvidence(payload,schema):{payload,schema,direction:'',resolve:(value:unknown)=>value};
   if(evidence.direction)instructions+='\n\n'+evidence.direction;
@@ -114,13 +122,15 @@ function createResponsesProvider(provider:'openai'|'deepseek',variables:Record<s
   const source=storySource(selection);if(source.isUrl)throw new ReaderError(400,label+' 模式请使用内置书籍或书名；网页 URL 来源请使用 Gemini。');return source.book;
  }
  const checkThemes=<T extends {matches:unknown[]}>(theme:string,stories:ThemeStory[],context:DiscoveryContext|undefined,contract:ThemeMatchProtocol<T>,model=models.text)=>
-  discoveryCall({stage:'matching',provider,model,effort:matchingEffort,requestedCount:stories.length},context,async report=>{
+  discoveryCall({stage:'matching',provider,model,effort:httpText?'default':matchingEffort,requestedCount:stories.length},context,async report=>{
    const result=await text(contract.prompt,contract.payload(theme,stories),contract.json,matchingEffort,contract.outputTokens(stories.length),model);report(result);
    const parsed=contract.parse(result.value,stories);report({acceptedCount:parsed.matches.length});return parsed;
   });
  return {
+  ...(httpText?{textOnly:true}:{}),
+  ...(provider==='local'&&httpText?{cacheIdentity:createHash('sha256').update(httpText.base).digest('hex')}:{}),
   generationTimeoutMs:phase=>['recommend','plan','reflection','review','repair','restyle','image'].includes(phase)?timeoutMs:null,
-  async status(){return {configured:!!key,provider,models,voiceEnabled:false,taskReasoningEfforts:reasoning,themeMatching:{model:matchingModel,reasoningEffort:matchingEffort},...(deepseek&&!key?{message:'请通过 DEEPSEEK_API_KEY 提供 DeepSeek 密钥；不会使用其他提供方的密钥。'}:{})};},
+  async status(){return {configured:httpText?!httpText.issue:!!key,provider,models,voiceEnabled:false,...(httpText?{}:{taskReasoningEfforts:reasoning}),themeMatching:{model:matchingModel,reasoningEffort:httpText?'default':matchingEffort},...(httpText?.issue?{reason:httpText.issue,message:httpText.message}:deepseek&&!key?{message:'请通过 DEEPSEEK_API_KEY 提供 DeepSeek 密钥；不会使用其他提供方的密钥。'}:{})};},
   async suggestions(selection,excluded,localBook,reading){
    const scanning=localBook?.purpose==='scan'||localBook?.purpose==='catalog';
    const cards=localBook?.purpose==='cards';reading?.signal?.throwIfAborted();
@@ -129,7 +139,7 @@ function createResponsesProvider(provider:'openai'|'deepseek',variables:Record<s
     report(result);const batch=localBook?localChoices(result.value,localBook):suggestionBatchSchema.parse(result.value),fresh=scanning?batch:freshSuggestions(batch,excluded);report({acceptedCount:fresh.stories.length});
     return reading?.maxStories?{...fresh,stories:fresh.stories.slice(0,reading.maxStories)}:fresh;
    };
-   return scanning||cards?discoveryCall({stage:'extraction',provider,model:models.text,effort:reasoning.suggest,requestedCount:cards?5:localBook?.scan?.maxStories||1},reading,run):run(()=>{});
+   return scanning||cards?discoveryCall({stage:'extraction',provider,model:models.text,effort:httpText?'default':reasoning.suggest,requestedCount:cards?5:localBook?.scan?.maxStories||1},reading,run):run(()=>{});
   },
   matchStories:(theme,stories,context)=>checkThemes(theme,stories,context,binaryThemeMatch,matchingModel),
   verifyThemeStories:(theme,stories,context,evidence)=>checkThemes(theme,stories,context,themeVerificationProtocol(evidence)),
@@ -142,6 +152,7 @@ function createResponsesProvider(provider:'openai'|'deepseek',variables:Record<s
    original:(selection,plan,id)=>saveStoryOriginal(media,selection,plan,id,transport),
    async recommend(selection,_id,original,prepareRequirements=false){const result=await text(frameRecommendationPrompt,frameRecommendationPayload(selection,original,prepareRequirements),frameRecommendationOutputJson(original,prepareRequirements,preparesSelectedStory(selection,original)),reasoning.frames,original.storyBrief?4096:2048);return {...result,value:frameRecommendationOutputSchema(original,prepareRequirements,preparesSelectedStory(selection,original)).parse(result.value)};},
    async image(plan,page,id,reference,style='ink-pencil',productionPrompt='',artifactId,layout='portrait',artStylePrompt,promptOverride){
+    if(httpText)throw new ReaderError(400,'请在「生成服务与模型」单独配置图片服务。');
     if(deepseek)throw new ReaderError(400,'DeepSeek 当前仅支持文字制作，请在分镜审核后停止；不会自动调用其他提供方生图。');
     if(layout==='landscape'&&(!reference||!artifactId))throw new OpenAIError('INVALID_ANCHOR');
     const size=layout==='landscape'?landscapeImageSize:imageRequestSize(variables.IMAGE_SIZE)?.size;if(!size)throw new OpenAIError('INVALID_IMAGE_SIZE',400);

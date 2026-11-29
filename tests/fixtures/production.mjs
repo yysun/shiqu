@@ -77,12 +77,26 @@ export async function productionFixture(t,provider='codex',variables={},storage=
   return override??(payload.batch?{pages:plan.pages.slice(payload.batch.first-1,payload.batch.last)}:plan);
  }
  const transport=async(url,options)=>{
-  if(storage.imageProvider==='openai'){
+  if(String(url).startsWith('https://api.openai.com/v1/images/')){
    assert.match(String(url),/^https:\/\/api.openai.com\/v1\/images\/(generations|edits)$/);
    const form=options.body instanceof FormData?options.body:null;
    const prompt=form?form.get('prompt'):JSON.parse(options.body).prompt;
    const reference=form?Buffer.from(await form.get('image[]').arrayBuffer()).toString('base64'):null;
    return Response.json({data:[{b64_json:await image(prompt,reference,'openai')}]});
+  }
+  if(String(url).endsWith('/chat/completions')&&provider==='local'){
+   const body=JSON.parse(options.body),value=await planned(body.messages[1].content,body.response_format.json_schema.schema);
+   control.textVia.add('local');
+   return Response.json({model:body.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(value)}}]});
+  }
+  if(provider==='claude-api'){
+   assert.equal(url,'https://api.anthropic.com/v1/messages');
+   assert.equal(new Headers(options.headers).get('authorization'),'Bearer controlled-claude-api');
+   assert.equal(options.redirect,'error');
+   const body=JSON.parse(options.body);
+   const value=await planned(body.messages[0].content,body.output_config.format.schema);
+   control.textVia.add('claude-api');
+   return Response.json({model:body.model,stop_reason:'end_turn',usage:{input_tokens:12,output_tokens:34},content:[{type:'text',text:JSON.stringify(value)}]});
   }
   if(provider==='deepseek'){
    assert.equal(String(url),'https://api.deepseek.com/responses','No external source/inference request');
@@ -105,7 +119,7 @@ export async function productionFixture(t,provider='codex',variables={},storage=
  const keys={gemini:{GEMINI_API_KEY:'controlled'},deepseek:{DEEPSEEK_API_KEY:'controlled'},openai:{OPENAI_API_KEY:'controlled'}};
  const generation=createReaderProvider({SHIQU_AI_PROVIDER:provider,...(storage.imageProvider?{SHIQU_IMAGE_PROVIDER:storage.imageProvider}:{}),...keys[provider],...keys[storage.imageProvider]},media,transport,runner);
  // 如需演练历史迁移，在生产应用打开书库之前写入隔离数据。
- const options={root,dataDirectory,generation,transport,variables};
+ const options={root,dataDirectory,transport,variables,...(storage.liveVariables?{providerVariables:storage.liveVariables}:{generation})};
  try{if(storage.initialize)await storage.initialize(dataDirectory,root);app=createApplication(options);serving=true;}
  catch(error){await rm(root,{recursive:true,force:true});throw error;}
  async function stop(){control.hold=false;for(const call of control.calls)call.resolve();await app.close();serving=false;}

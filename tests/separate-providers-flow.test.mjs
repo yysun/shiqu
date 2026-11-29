@@ -2,10 +2,12 @@
 import test from 'node:test';
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 import {productionFixture,until} from './fixtures/production.mjs';
 import {liveReaderProvider} from '../server/app.ts';
 import {ReaderProductionCoordinator} from '../server/reader-production.ts';
+import {executeHeadless} from '../server/headless-cli.ts';
 
 test('production queue draws every frame through the separate image provider and keeps text on the text provider',async t=>{
  const f=await productionFixture(t,'codex',{},{imageProvider:'gemini'}),id=await f.create();
@@ -34,6 +36,74 @@ test('saved provider snapshots keep an in-flight image and its timeout while new
  assert.equal(models[0],'old-model');assert.ok(models.slice(1).every(model=>model==='new-model'));assert.equal(models.length,8,'a background story draws every frame');
 });
 
+test('本地文字完成审片后，设置保存和绑定均等待明确的绘图授权',async t=>{
+ let variables={SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'fixture:local'};
+ const f=await productionFixture(t,'local',variables,{liveVariables:()=>variables}),id=crypto.randomUUID();
+ const created=await f.app.handle(new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:id,original:{kind:'original',title:'庄周梦蝶',text:'庄周在柳下睡着，梦见自己化为蝴蝶。醒来后，他记得梦里的自在，心中仍有疑问。'}})}),true);
+ assert.equal(created.status,201);
+ f.control.hold=false;await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});await f.demand(id);
+ await until(async()=>(await f.read(id)).intake?.phase==='confirming');
+ const {intake}=await f.read(id);
+ await f.json(`sessions/${id}/setup`,'POST',{action:'confirm',requestId:crypto.randomUUID(),generation:intake.generation,draftToken:intake.draftToken,settings:{...intake.draft,length:4}});
+ await until(async()=>(await f.read(id)).lifecycle.review==='approved');
+ assert.deepEqual([...f.control.textVia],['local']);assert.equal(f.control.calls.length,0);
+ assert.equal((await f.read(id)).lifecycle.service,'snapshot-unavailable');
+ variables={...variables,SHIQU_IMAGE_PROVIDER:'gemini',GEMINI_API_KEY:'controlled'};
+ await f.restart();await f.demand(id);await f.app.services.production.tick();assert.equal(f.control.calls.length,0);
+ await f.json(`sessions/${id}/production-control`,'POST',{action:'apply-model'});
+ assert.equal((await f.read(id)).generationControl,'paused');
+ await f.app.services.production.tick();assert.equal(f.control.calls.length,0);
+ const previousReviews=f.control.reviews.length;
+ await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});
+ await until(async()=>(await f.read(id)).ready===4);
+ assert.ok(f.control.calls.every(call=>call.via==='gemini'));assert.equal(f.control.reviews.length,previousReviews);
+});
+
+test('Claude API 在正式流程保存分镜并通过审片与修订，绘图保持待配置',async t=>{
+ const variables={SHIQU_AI_PROVIDER:'claude-api',ANTHROPIC_TEXT_MODEL:'claude-fixture',ANTHROPIC_API_KEY:'controlled-claude-api'};
+ const f=await productionFixture(t,'claude-api',variables,{liveVariables:()=>variables}),id=crypto.randomUUID();
+ const created=await f.app.handle(new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:id,original:{kind:'original',title:'庄周梦蝶',text:'庄周在柳下睡着，梦见自己化为蝴蝶，醒来后还记得梦中的自在。'}})}),true);
+ assert.equal(created.status,201);
+ f.control.beforeText=(name)=>name==='review'&&f.control.reviews.length===1?{
+  issues:[{page:2,category:'caption',problem:'配文没有交代庄周醒来',instruction:'补写醒来的动作',requiresReplan:false}],
+ }:undefined;
+ await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});await f.demand(id);
+ await until(async()=>(await f.read(id)).intake?.phase==='confirming');
+ const {intake}=await f.read(id);
+ await f.json(`sessions/${id}/setup`,'POST',{action:'confirm',requestId:crypto.randomUUID(),generation:intake.generation,draftToken:intake.draftToken,settings:{...intake.draft,length:4,acceptancePrompt:''}});
+ await until(async()=>(await f.read(id)).lifecycle.review==='approved');
+ assert.deepEqual([...f.control.textVia],['claude-api']);assert.equal(f.control.reviews.length,2);
+ assert.equal((await f.read(id)).lifecycle.service,'snapshot-unavailable');assert.equal(f.control.calls.length,0);
+});
+
+test('浏览器可先完成本地文字，切换后独立 CLI 仍用版本的绘图密钥',async t=>{
+ const variables={SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'fixture:local',SHIQU_IMAGE_PROVIDER:'gemini'};
+ const f=await productionFixture(t,'local',variables,{liveVariables:()=>variables}),id=crypto.randomUUID();
+ const created=await f.app.handle(new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:id,original:{kind:'original',title:'买椟还珠',text:'郑人买下装珠子的木盒，把珠子还给了楚商。'}})}),true);
+ assert.equal(created.status,201);assert.equal((await f.app.services.generation.status()).configured,false);
+ await f.json(`sessions/${id}/production-control`,'POST',{action:'resume'});await f.demand(id);
+ await until(async()=>(await f.read(id)).intake?.phase==='confirming');
+ const {intake}=await f.read(id);
+ await f.json(`sessions/${id}/setup`,'POST',{action:'confirm',requestId:crypto.randomUUID(),generation:intake.generation,draftToken:intake.draftToken,settings:{...intake.draft,length:4}});
+ await until(async()=>(await f.read(id)).lifecycle.review==='approved');
+ assert.deepEqual([...f.control.textVia],['local']);assert.equal(f.control.calls.length,0);
+ await f.stop();
+ const context={home:path.join(f.root,'private-home'),cwd:f.root,host:{directory:f.dataDirectory},variables:{}};
+ const cli=(args,input,overrides={})=>executeHeadless(path.resolve(import.meta.dirname,'..'),args,{...context,input,variables:overrides});
+ await cli(['config','set'],{settings:{provider:'gemini',providerConfigured:true,imageModel:'retained-image'},key:{provider:'gemini',value:'controlled-retained-key'}});
+ await cli(['config','set'],{settings:{provider:'local',localModel:'fixture:local',imageProvider:null}});
+ const reviews=f.control.reviews.length;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  assert.match(String(url),/^https:\/\/generativelanguage.googleapis.com\//);
+  assert.equal(new Headers(options.headers).get('x-goog-api-key'),'controlled-retained-key');
+  return f.options.transport(url,options);
+ });
+ const denied=await cli(['run',id,'--until','completed','--timeout','5'],undefined,{GEMINI_API_KEY:''});
+ assert.equal(denied.reason,'blocked');assert.equal(f.control.calls.length,0);
+ const result=await cli(['run',id,'--until','completed','--timeout','10']);
+ assert.equal(result.reason,'completed');assert.equal(result.session.ready,4);assert.equal(f.control.reviews.length,reviews);
+ assert.equal(f.control.calls.length,4);
+});
 
 test('an image error uses its captured provider after defaults change',async t=>{
  const f=await productionFixture(t,'codex');f.app.stopGeneration();await f.app.services.production.close();let model='old-model';

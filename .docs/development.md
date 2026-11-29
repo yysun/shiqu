@@ -94,6 +94,10 @@ CODEX_REASONING_EFFORT=low
 
 Claude Code 文本提供方仅通过本次环境变量启用，不修改桌面保存的服务：先运行 `claude auth login` 登录订阅账号，再使用 `SHIQU_AI_PROVIDER=claude CLAUDE_MODEL=opus pnpm cli run STORY_ID --data-dir /absolute/private/library --until reviewed --timeout 3600`。`CLAUDE_BIN` 可指定可执行文件，`CLAUDE_CONFIG_DIR` 可指定已有登录目录。正式服务同样接受此提供方；图片请求明确失败，不自动切换其他提供方。为可重复比较，可将 `CLAUDE_MODEL` 固定为首个调用回执中的完整模型 ID。
 
+`claude-api` 和 `local` 经过同一正式生产文字入口。前者只发往 Anthropic 官方 Messages API，密钥来自 `ANTHROPIC_API_KEY` 或共享设置。后者使用本机 OpenAI 兼容 Chat Completions，要求 JSON Schema 支持，配置与嵌入模型独立。HTTP 适配器拒绝重定向，返回结果经过现有生产校验。文字版本未选绘图服务时保存明确的待配置快照，后续先应用图片设置，再授权继续绘图。
+
+共享设置的首次 v2 → v3 升级由 Node 写入端执行，先校验私有 v2 备份，再事务升级。原生端读取两版，用当前修订防止覆盖另一端的写入。升级范围是共享配置，故事库格式独立。
+
 适配器使用 Claude Code 2.1.318 的 safe mode、空工具集、strict 空 MCP、禁用 hooks 和会话持久化，并替换系统提示词为共享生产提示词；使用临时目录隔离项目上下文。只接受订阅登录，不继承 API 密钥、API 地址或第三方提供方环境变量。`--bare` 会忽略订阅登录，因此不使用。CLI flag 语义见 [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)。各任务档位通过 `--effort` 请求，保存的 `reasoningEffort` 是请求值；真实模型来自 assistant/用量回执，不把档位冒充模型确认值。超时及 CLI/server/desktop 退出会结束子进程组，原始 stdout/stderr 错误不进入日志。
 
 文本任务独立分配推理预算：`SHIQU_REASONING_SUGGEST=medium`（选题）、`SHIQU_REASONING_ART=low`（画风）、`SHIQU_REASONING_FRAMES=medium`（画幅数）、`SHIQU_REASONING_OUTLINE=high`（提纲）、`SHIQU_REASONING_PLAN=high`（分镜）、`SHIQU_REASONING_REVIEW=high`（初审/复核）、`SHIQU_REASONING_REPAIR=high`（修订）。结语撰写沿用分镜档位，结语修订沿用修订档位。这些也是缺省值，可逐项覆盖；不自动升档。Codex 支持 low/medium/high/xhigh/max，具体取决于模型和 CLI；Gemini 支持 low/medium/high，不支持值报错，不静默降档。旧 `CODEX_REASONING_EFFORT` 仍用于未分类及图片工具调用，不再覆盖已分类文本任务，也不代表图片质量。已生成步骤不因改档重做；新选题和画风缓存按对应档位隔离。生成检查点用量记录中的 `reasoningEffort` 对 Codex 是线程确认值，对 Gemini / OpenAI API 是请求值。

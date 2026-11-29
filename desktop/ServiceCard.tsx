@@ -2,7 +2,7 @@
 import type {ServiceState,Status} from './console-state';
 import {stateLabels} from './console-state';
 import type {ProviderSettingsView} from '../lib/provider-settings';
-const labels:Record<string,string>={readonly:'只读',gemini:'Gemini',openai:'OpenAI API',codex:'Codex',claude:'Claude Code',deepseek:'DeepSeek'};
+const labels:Record<string,string>={readonly:'只读',gemini:'Gemini',openai:'OpenAI API',codex:'Codex',claude:'Claude Code','claude-api':'Claude API',local:'本地模型',deepseek:'DeepSeek'};
 type Props={state:ServiceState;status:Status;native:boolean;busy:string;provider:ProviderSettingsView['runtime'];nodeVersion?:string;nodeError:string;onStart:()=>void;onStop:()=>void;onRestart:()=>void;onForceStop:()=>void;onOpen:()=>void;onSettings:()=>void;previewUrl:string|null};
 export function ServiceCard({state,status,native,busy,provider,nodeVersion,nodeError,onStart,onStop,onRestart,onForceStop,onOpen,onSettings,previewUrl}:Props){
  const pending=state==='starting'||state==='upgrading',stopping=state==='stopping';

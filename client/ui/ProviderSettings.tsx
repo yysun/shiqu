@@ -11,10 +11,11 @@ import {request} from './shared';
 import {imageKeyDraftForProviderChange,type ProviderSettings as Settings,type ProviderSettingsSave,type ProviderSettingsView} from '@/lib/provider-settings';
 import {codexReasoningEfforts} from '@/lib/codex-settings';
 import {reasoningTasks,taskReasoningLabels,taskReasoningDefaults,geminiReasoningEfforts} from '@/lib/reader-reasoning';
-import {effectiveImageProvider,isApiProvider} from '@/lib/system-settings';
+import {effectiveImageProvider,isApiProvider,providerKeyVariables,type ApiProviderName} from '@/lib/system-settings';
+import {defaultLocalModelBaseUrl} from '@/lib/local-model-settings';
 import './ProviderSettings.css';
 
-const labels:Record<string,string>={gemini:'Google / Gemini',openai:'OpenAI API',codex:'Codex · ChatGPT 订阅',readonly:'只读',claude:'Claude Code',deepseek:'DeepSeek API'};
+const labels:Record<string,string>={gemini:'Google / Gemini',openai:'OpenAI API',codex:'Codex · ChatGPT 订阅',readonly:'只读',claude:'Claude Code','claude-api':'Claude API',local:'本地模型',deepseek:'DeepSeek API'};
 type Runtime=ProviderSettingsView['runtime'];
 type Tone='ok'|'warn'|'idle';
 type KeyAction=ProviderSettingsSave['keyAction'];
@@ -27,9 +28,10 @@ function runtimeState(runtime:Runtime|null):{tone:Tone;label:string}{
  return runtime.configured===false?{tone:'warn',label:'未配置'}:{tone:'ok',label:'已配置'};
 }
 function RuntimeRows({runtime}:{runtime:Runtime}){
+ const textOnly=runtime.provider==='local'||runtime.provider==='claude-api';
  return <dl className="yu-provider-runtime">
   <dt><Type size={14}/>文本</dt><dd title={runtime.models.text}><span>{labels[runtime.provider]||runtime.provider}</span><code>{runtime.models.text||'默认模型'}</code></dd>
-  <dt><ImageIcon size={14}/>图片</dt><dd title={runtime.models.image}><span>{labels[runtime.imageProvider||runtime.provider]||runtime.imageProvider}</span><code>{runtime.models.image||'默认模型'}</code></dd>
+  <dt><ImageIcon size={14}/>图片</dt><dd title={runtime.models.image}>{textOnly&&!runtime.imageProvider?<span>暂未设置</span>:<><span>{labels[runtime.imageProvider||runtime.provider]||runtime.imageProvider}</span><code>{runtime.models.image||'默认模型'}</code></>}</dd>
  </dl>;
 }
 export function ProviderRuntimeSummary({runtime}:{runtime:Runtime|null}){
@@ -99,20 +101,20 @@ export default function ProviderSettings({onRuntime,onAvailability,openRequest=0
   if(!draft||!view||saving.current)return;saving.current=true;readVersion.current++;setBusy(true);setError('');setMessage('');
   try{
    // null 清空旧的独立图片服务，未传入字段保留已存值。
-   const result:ProviderSettingsView=await request('local/provider-settings','POST',{settings:{...draft,imageProvider:draft.imageProvider??null},expectedRevision:view.revision,keyAction,key,imageKeyAction,imageKey});
+  const result:ProviderSettingsView=await request('local/provider-settings','POST',{settings:{...draft,...(draft.provider==='local'?{localModelBaseUrl:draft.localModelBaseUrl||defaultLocalModelBaseUrl}:{}),imageProvider:draft.imageProvider??null},expectedRevision:view.revision,keyAction,key,imageKeyAction,imageKey});
    if(live.current){adopt(result);setMessage(result.appliesToNewJobs?'已保存，新任务使用此配置。正在执行的任务继续使用原配置。':'设置已保存到本机共享数据库。');}
   }catch(e){if(live.current)setError(e instanceof Error?e.message:'设置暂未保存，请重新读取后再试。');}
   finally{saving.current=false;if(live.current)setBusy(false);}
  }
- const provider=draft?.provider,api=provider==='gemini'||provider==='openai',efforts=provider==='gemini'?geminiReasoningEfforts:codexReasoningEfforts;
+ const provider=draft?.provider,api=isApiProvider(provider),textOnly=provider==='local'||provider==='claude-api',efforts=provider==='gemini'?geminiReasoningEfforts:codexReasoningEfforts;
  const imageProvider=draft?effectiveImageProvider(draft):null,separateImage=!!imageProvider&&imageProvider!==provider,imageApi=separateImage&&isApiProvider(imageProvider)?imageProvider:null;
  const dirty=!!draft&&!!view&&(JSON.stringify(draft)!==JSON.stringify(view.settings)||keyAction!=='keep'||imageKeyAction!=='keep');
  const notice=message;
  const state=runtimeState(runtime),codexBlocked=view?.platform==='win32';
  const changed=(...fields:(keyof Settings)[])=>!!draft&&!!view&&fields.some(field=>JSON.stringify(draft[field])!==JSON.stringify(view.settings[field]));
- const textModelField=provider==='openai'?'openaiTextModel':provider==='codex'?'codexModel':'textModel',imageModelField=imageProvider==='openai'?'openaiImageModel':'imageModel';
- function keyOverride(name:'gemini'|'openai'):'valid'|'invalid'|undefined{return view?.keyOverrides&&view.overrides.includes(name==='gemini'?'GEMINI_API_KEY':'OPENAI_API_KEY')?view.keyOverrides[name]?'valid':'invalid':undefined;}
- const keyBadge=(name:'gemini'|'openai'):Option<string>['badge']=>view?(keyOverride(name)==='invalid'?{tone:'warn',text:'启动密钥无效'}:keyOverride(name)==='valid'?{tone:'ok',text:'启动提供'}:view.keyPresent[name]?{tone:'ok',text:'密钥已存'}:{tone:'warn',text:'缺少密钥'}):undefined;
+ const textModelField=provider==='openai'?'openaiTextModel':provider==='codex'?'codexModel':provider==='claude-api'?'claudeApiModel':provider==='local'?'localModel':'textModel',imageModelField=imageProvider==='openai'?'openaiImageModel':'imageModel';
+ function keyOverride(name:ApiProviderName):'valid'|'invalid'|undefined{return view?.keyOverrides&&view.overrides.includes(providerKeyVariables[name])?view.keyOverrides[name]?'valid':'invalid':undefined;}
+ const keyBadge=(name:ApiProviderName):Option<string>['badge']=>view?(keyOverride(name)==='invalid'?{tone:'warn',text:'启动密钥无效'}:keyOverride(name)==='valid'?{tone:'ok',text:'启动提供'}:view.keyPresent[name]?{tone:'ok',text:'密钥已存'}:{tone:'warn',text:'缺少密钥'}):undefined;
  const providerOptions:Option<NonNullable<Settings['imageProvider']>>[]=[{value:'gemini',label:'Gemini',hint:'Google API 计费',badge:keyBadge('gemini')},{value:'openai',label:'OpenAI',hint:'OpenAI API 计费',badge:keyBadge('openai')},{value:'codex',label:'Codex',hint:codexBlocked?'Windows 暂不支持':'ChatGPT 订阅额度',disabled:codexBlocked}];
  function discard(){if(view){adopt(view);setError('');setMessage('');}}
  function selectImageProvider(value:NonNullable<Settings['imageProvider']>|''){
@@ -141,26 +143,29 @@ export default function ProviderSettings({onRuntime,onAvailability,openRequest=0
     {runtime&&runtime.provider!=='readonly'?<RuntimeRows runtime={runtime}/>:<p>{runtime?'当前不调用任何生成服务。':'正在读取运行配置…'}</p>}
     {!!view?.overrides.length&&<details className="yu-provider-overrides"><summary><AlertTriangle size={14}/>查看覆盖项</summary><ul>{view.overrides.map(name=><li key={name}><code>{name}</code></li>)}</ul><p>移除对应的启动覆盖后，保存值才会生效。</p></details>}
    </section>
-   {view&&runtime?.configured===false&&runtime.provider!=='readonly'&&<aside className="yu-provider-diagnostics" aria-label="生成服务排查">
-    <p>生成服务尚未就绪，可测试已保存配置的连接。</p>
+   {view&&runtime&&runtime.provider!=='readonly'&&(runtime.configured===false||runtime.provider==='local'||runtime.provider==='claude-api')&&<aside className="yu-provider-diagnostics" aria-label="生成服务排查">
+    {runtime.configured===false&&<p>生成服务尚未就绪，可测试已保存配置的连接。</p>}
     <button type="button" className="yu-provider-ghost" disabled={busy} onClick={()=>void testConnection()}>测试连接</button>
     <small>仅检查已保存配置及启动覆盖，不提交未保存的更改，不生成内容。</small>
    </aside>}
    {error?<p className="yu-batch-error" role="alert">{error}</p>:notice&&<p className="yu-provider-message" role="status">{notice}</p>}
    <form data-dirty={dirty?'true':undefined} onSubmit={e=>{e.preventDefault();void save();}}>
     {draft?<fieldset disabled={busy} aria-label="生成服务设置">
-     <Group icon={<Type size={16}/>} title="文本服务" label="提供方与模型" changed={changed('provider',textModelField)||keyAction!=='keep'}>
-      <Choices name="provider" label="文本服务" value={provider!} onChange={selectProvider} options={[...providerOptions,{value:'readonly',label:'只读',hint:'不调用生成服务'}]}/>
-      {provider!=='readonly'&&<label className="yu-provider-field">文本模型<input value={draft[textModelField]} onChange={e=>update(textModelField,e.target.value)} placeholder={provider==='codex'?'留空使用 CLI 默认模型':undefined} spellCheck={false} required={api}/></label>}
+     <Group icon={<Type size={16}/>} title="文本服务" label="提供方与模型" changed={changed('provider',textModelField,'localModelBaseUrl')||keyAction!=='keep'}>
+      <Choices name="provider" label="文本服务" value={provider!} onChange={selectProvider} options={[...providerOptions,{value:'claude-api',label:'Claude API',hint:'组织 API 赠额或余额',badge:keyBadge('claude-api')},{value:'local',label:'本地模型',hint:'OpenAI 兼容服务'},{value:'readonly',label:'只读',hint:'不调用生成服务'}]}/>
+      {provider==='local'&&<label className="yu-provider-field">Base URL<input value={draft.localModelBaseUrl??''} placeholder={defaultLocalModelBaseUrl} onChange={e=>update('localModelBaseUrl',e.target.value||undefined)} spellCheck={false}/></label>}
+      {provider!=='readonly'&&<label className="yu-provider-field">文本模型<input value={draft[textModelField]??''} onChange={e=>update(textModelField,e.target.value)} placeholder={provider==='codex'?'留空使用 CLI 默认模型':undefined} spellCheck={false} required={api||provider==='local'}/></label>}
       {api&&<KeyField name="key-action" title="API 密钥" present={!!view?.keyPresent[provider]} override={keyOverride(provider)} action={keyAction} onAction={value=>{setKeyAction(value);setKey('');setMessage('');}} value={key} onValue={setKey}/>}
+      {provider==='claude-api'&&<p>填写 Claude Console 组织的密钥。用量使用已领取的 API 赠额或组织余额。</p>}
+      {provider==='local'&&<p>用 Ollama 离线制作时，请关闭云功能并选择已安装的本地模型。</p>}
      </Group>
      {provider!=='readonly'&&<Group icon={<ImageIcon size={16}/>} title="图片服务" label="图片服务设置" changed={changed('imageProvider',imageModelField)||imageKeyAction!=='keep'}>
-      <Choices name="image-provider" label="图片服务" value={draft.imageProvider||''} onChange={selectImageProvider} options={[{value:'',label:'与文本相同',hint:labels[provider!]},...providerOptions.filter(option=>option.value!==provider)]}/>
+      <Choices name="image-provider" label="图片服务" value={draft.imageProvider||''} onChange={selectImageProvider} options={[{value:'',label:textOnly?'暂不设置':'与文本相同',hint:textOnly?undefined:labels[provider!]},...providerOptions.filter(option=>option.value!==provider)]}/>
       {separateImage&&<p>只用于绘制插图；选题、分镜与审核仍使用文本服务，制作流程不变。</p>}
-      {isApiProvider(imageProvider)?<label className="yu-provider-field">图片模型<input value={draft[imageModelField]} onChange={e=>update(imageModelField,e.target.value)} spellCheck={false} required/></label>:<p>使用本机已登录的 Codex CLI 和订阅额度绘图。</p>}
-      {imageApi?<KeyField name="image-key-action" title="图片服务 API 密钥" present={!!view?.keyPresent[imageApi]} override={keyOverride(imageApi)} action={imageKeyAction} onAction={value=>{setImageKeyAction(value);setImageKey('');setMessage('');}} value={imageKey} onValue={setImageKey}/>:!separateImage&&api&&<p>沿用文本服务的 API 密钥。</p>}
+      {isApiProvider(imageProvider)?<label className="yu-provider-field">图片模型<input value={draft[imageModelField]} onChange={e=>update(imageModelField,e.target.value)} spellCheck={false} required/></label>:imageProvider==='codex'&&<p>使用本机已登录的 Codex CLI 和订阅额度绘图。</p>}
+      {imageApi?<KeyField name="image-key-action" title="图片服务 API 密钥" present={!!view?.keyPresent[imageApi]} override={keyOverride(imageApi)} action={imageKeyAction} onAction={value=>{setImageKeyAction(value);setImageKey('');setMessage('');}} value={imageKey} onValue={setImageKey}/>:!separateImage&&api&&!textOnly&&<p>沿用文本服务的 API 密钥。</p>}
      </Group>}
-     {provider!=='readonly'&&<details className="yu-provider-efforts"><summary><SlidersHorizontal size={16}/><span>推理档位</span><small>{reasoningTasks.length} 项任务</small>{changed('taskReasoningEfforts','codexReasoningEffort')&&<i className="yu-provider-changed">已修改</i>}</summary>
+     {provider!=='readonly'&&!textOnly&&<details className="yu-provider-efforts"><summary><SlidersHorizontal size={16}/><span>推理档位</span><small>{reasoningTasks.length} 项任务</small>{changed('taskReasoningEfforts','codexReasoningEffort')&&<i className="yu-provider-changed">已修改</i>}</summary>
       <div className="yu-provider-effort-rows">
        {provider==='codex'&&<div className={draft.codexReasoningEffort!==view?.settings.codexReasoningEffort?'changed':undefined}><span>其他请求</span><Choices name="effort-codex" label="其他请求推理档位" variant="segments" value={draft.codexReasoningEffort} onChange={value=>update('codexReasoningEffort',value)} options={[{value:'',label:'默认'},...codexReasoningEfforts.map(value=>({value,label:value}))]}/></div>}
        {reasoningTasks.map(task=><div key={task} className={draft.taskReasoningEfforts[task]!==view?.settings.taskReasoningEfforts[task]?'changed':undefined}><span>{taskReasoningLabels[task]}</span><Choices<string> name={`effort-${task}`} label={`${taskReasoningLabels[task]}推理档位`} variant="segments" value={draft.taskReasoningEfforts[task]} onChange={value=>update('taskReasoningEfforts',{...draft.taskReasoningEfforts,[task]:value as Settings['taskReasoningEfforts'][typeof task]})} options={efforts.map(value=>({value,label:value}))}/></div>)}

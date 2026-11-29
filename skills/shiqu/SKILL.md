@@ -59,7 +59,7 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 | --- | --- |
 | 导入个人原文 | `books import <文件|URL>... --title <书名> --accept-rights [--encoding utf-8|gb18030|big5]` 只创建草稿；逐一检查 `books structure <草稿id>` 的章节起点，可用 `--input structure.json` 保存调整，再 `books confirm <草稿id>`。先 `books cards <书id> --estimate` 看模型调用与 token 估算，再运行 `books cards <书id>`；Ctrl-C 会安全暂停，续跑不会重复已完成章节，`--retry-failed` 只重试失败章。`books index <书id>` 用已配置的 Ollama 建向量索引；`books imported` 列表。`books reimport <书id> <文件|URL>... --accept-rights` 先创建并返回替换草稿；检查 `books structure <草稿id>`，再用 `books reimport <书id> --draft-id <草稿id> --input reviewed-structure.json` 提交你检查过的 `{chapters:[...]}` 结构。也可在来源命令中直接提供已检查的 `--input`。替换仅保留唯一未变章节的卡。`books remove <书id> --yes` 永久删除原文、卡片、向量和中间结果。无法自动判断 TXT/HTML 或网页编码时可传 `--encoding utf-8|gb18030|big5`。导入声明须填写真实来源与授权说明；无授权说明的故事不能用公开 ZIP 导出。 |
 | 发现数据 | `catalog` 或 `books/themes/styles` 查目录，`books contents <bookId> --query <关键词>` 按关键词查章节和可用的故事段落；`books search <查询> [书名] --limit 5` 用标题、梗概和原文在独立索引里找故事候选，返回原文预览和出处，无需调用生成模型。用 `--brief` 只显示书名、索引中的故事标题、章节和段落，默认输出 JSON。当前书目以 `books` 的返回为准。检索内置故事卡时指定书名，可直接运行 `books search 种梨 聊斋志异 --brief`。在「设置 → 嵌入模型与故事卡索引」配置本机 Ollama 并逐书建立实时向量索引。旧离线索引用 `books index-import <书名> <SQLite 文件> --data-dir <数据目录>` 导入；当前版次可核验的故事卡用于文字检索，旧向量不使用。实验源码 worktree 中的 `node bin/shiqu.mjs books search` 可自动使用 `.data/dev-local` 下的索引，显式数据目录优先；`stories list/get/current` 查书库与当前版本；`stories source/prompts/review-history/revisions <id>` 查保存依据。`status` 查本地书库完整性、数量与运行元信息，不检测云端服务是否就绪；`init` 可显式建库，但普通书库操作已自动初始化。 |
-| 配置 | `config get` 返回 settings、revision 和 keyPresent，不返回密钥；`config set` 输入 `{settings:<修改字段>,expectedRevision:<读取到的revision>}`，API密钥按 help 的 key 输入。`config reset` 清除提供方设置和保存的API密钥，保留书库及网络设置；它不是临时切换只读模式。 |
+| 配置 | `config get` 返回 settings、revision 和 keyPresent。按 help 用 `config set` 提交修改和读取到的 expectedRevision。Claude API 使用 `provider:"claude-api"`、`claudeApiModel` 和私有密钥输入。本地文字使用 `provider:"local"`、`localModel`、`localModelBaseUrl`，两者可用 `imageProvider:null` 暂不绘图。`config reset` 清除保存的提供方设置和密钥，保留书库及网络设置。 |
 | 新建或选题 | `stories create` 接收 selection 或 `{selection,intake:true}`，默认进入选题；`--no-intake` 或 `intake:false` 使用旧的直接制作入口。search 保存提取意图，choose 保存候选索引，confirm 保存制作确认，setup 保存其他选题动作。它们不执行生成。 |
 | 执行生产 | `run <id> --until candidates\|prepared\|reviewed\|completed`（也可 `stories run <id>`）。candidates 后按用户目标选择或等待；prepared 后检查原文、摘要和方案并确认；reviewed 在已有通过的审核且画风转换完成后停止，已有图片保留，绘图任务等待继续制作；默认 completed。每次检查返回 reason 和 session。已完成且没有待刷新的故事直接返回 completed，无需配置模型。待绘图的已审核故事使用保存的绘图服务；准备与审片等文字工作使用派发时的全局文字设置。 |
 | 解释停止原因 | `choice` 需选题。`already_prepared` 或 `already_selected` 表示已越过相应边界，改用下一步。`continue_required` 表示新版已保存并在等待读者授权继续，获准后用 `stories continue <新id>`。`paused` 保持暂停。`blocked` 检查故障或需读者处理的审片问题，例如手改冲突、修订额度用尽或无法判断的验收要求。`superseded` 查当前版本。 |
@@ -80,6 +80,8 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 ## 制片流程控制
 
 本技能负责决定下一阶段，CLI 负责执行明确动作。根据用户目标和已保存状态推进；用户指定的选题、原文、方案、文本或生图前检查点，必须先报告结果并取得所需选择，再运行后续命令。文本与图片是分别可交付的结果，文本完成不代表已获准处理图片。
+选择 Claude API 或本地模型而未配置图片时，用 `run ID --until reviewed` 完成文字校验。补图时先保存图片服务，通过故事绘图步骤应用当前设置，再明确授权继续。首次保存这两类设置会备份共享设置并升到 v3；恢复旧版请使用升级前备份。Claude API 使用 Console 组织的赠额或余额，旧 Claude Code 文字入口仍用显式启动变量。向用户收集密钥应使用拾趣本机设置页或私有标准输入。
+
 
 ### 给现有故事扩展或更换原文
 

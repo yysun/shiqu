@@ -971,7 +971,10 @@ export class DagProduction{
    });
    if(!authorization.allowed)throw new ReaderError(authorization.status,authorization.message);
    // 升级前发起的横图继续沿用原快照，直到读者在横图步骤单独确认更换。
-   db.run("UPDATE stories SET document=json_set(document,'$.dag.modelSnapshot',json(?)),updated_at=? WHERE id=? AND user_id=?",
+   // 首次从无图片服务绑定绘图时，继续制作需要读者明确授权。
+   db.run(`UPDATE stories SET document=json_set(document,'$.dag.modelSnapshot',json(?)),
+    generation_control=CASE WHEN generation_control='active' AND json_extract(document,'$.dag.modelSnapshot.provider')='readonly' THEN 'paused' ELSE generation_control END,
+    updated_at=? WHERE id=? AND user_id=?`,
     JSON.stringify(current),new Date(now).toISOString(),id,ownerId);
    db.run("INSERT INTO reader_commands(request_id,owner_id,session_id,action,fingerprint,payload,result_id,created_at,updated_at) VALUES(?,?,?,'control',?,?,?,?,?)",requestId,ownerId,id,'apply-model:'+commandFingerprint(['apply-model',id,current]),JSON.stringify({action:'apply-model',snapshot:current}),id,now,now);
   });

@@ -24,6 +24,7 @@ export interface Services {
  ownerId:string;
  transport:typeof fetch;
  generation:ReaderProvider;
+ textGeneration?:ReaderProvider;
  localBooks?:LocalBooks;
  production?:ReaderProduction;
 }

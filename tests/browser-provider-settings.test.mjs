@@ -287,6 +287,43 @@ test('live settings expose next-job variables but keep process paths and port fi
  const variables=handler.variables();assert.equal(variables.CODEX_BIN,'/launched/codex');assert.equal(variables.PORT,'3456');assert.equal(variables.SHIQU_AI_PROVIDER,'codex');assert.equal(variables.GEMINI_API_KEY,googleKey);
 });
 
+test('Claude API 密钥可在设置页替换和移除，连接检查只请求官方模型元数据',async t=>{
+ const f=await fixture(t),provider='claude-api',model='claude-fixture',calls=[];
+ const patch={provider,claudeApiModel:model,imageProvider:null};
+ let view=await f.view();
+ const save=async extra=>{
+  const response=await f.save(body(view,patch,extra));
+  assert.equal(response.status,200);view=await response.json();
+  assert.ok(!JSON.stringify(view).includes('fixture-private-'));
+ };
+ await save({keyAction:'replace',key:'fixture-private-first'});
+ await save({keyAction:'replace',key:'fixture-private-second'});
+ assert.equal(view.keyPresent[provider],true);
+ assert.equal(f.settingsStore.key('gemini'),googleKey);
+ const check=browserProviderSettings({variables:f.variables,overrides:{},ports:[3456],locations:f.locations,live:true,transport:async(url,options)=>{
+  calls.push([url,options.method,options.redirect,new Headers(options.headers).get('authorization')]);return Response.json({id:model});
+ }});
+ const result=await check(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'check',expectedRevision:view.revision})}),peer);
+ assert.equal((await result.json()).ok,true);
+ assert.deepEqual(calls,[['https://api.anthropic.com/v1/models/'+model,undefined,'error','Bearer fixture-private-second']]);
+ await save({keyAction:'remove'});
+ assert.equal(view.keyPresent[provider],false);assert.equal(f.settingsStore.key(provider),'');
+});
+
+test('本地模型可独立更改 Base URL 并恢复默认地址',async t=>{
+ const f=await fixture(t);
+ let view=await f.view();
+ for(const patch of [
+  {provider:'local',localModel:'gemma4:e4b',localModelBaseUrl:'http://127.0.0.1:18136/v1'},
+  {localModelBaseUrl:'http://127.0.0.1:11434/v1'},
+ ]){
+  const response=await f.save(body(view,patch));assert.equal(response.status,200);view=await response.json();
+  assert.equal(view.settings.localModel,'gemma4:e4b');
+  assert.equal(view.settings.localModelBaseUrl,patch.localModelBaseUrl);
+ }
+ assert.equal(f.handler.variables().SHIQU_LOCAL_MODEL_BASE_URL,'http://127.0.0.1:11434/v1');
+});
+
 test('a story snapshot keeps its own provider credentials after the global provider is switched',async t=>{
  const f=await fixture(t);
  // 全局设置当前为 Gemini；故事的快照指向 OpenAI，其已保存的密钥也要可用。

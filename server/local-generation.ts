@@ -24,7 +24,7 @@ export function withLocalBooks(provider:ReaderProvider,books:LocalBooks,media:Me
   const original=savedOriginal||await books.selected(selection);
   if(!original?.localSource||!selection.storyTitle)throw new ReaderError(400,'请先选择已核对出处的故事。');
   if(!provider.recommendArt)throw new ReaderError(503,'画风推荐暂不可用，可以手动选择画风。');
-  const status=await provider.status(),key='selected-story-art/'+discoveryHash([selection.bookId,selection.customBook,original.localSource,selection.storyTitle,selection.theme,original.storyBrief?.summary,status.provider,status.models.text,selectedArtRecommendationPrompt,...(status.taskReasoningEfforts?[status.taskReasoningEfforts.art]:[])]);
+  const status=await provider.status(),key='selected-story-art/'+discoveryHash([selection.bookId,selection.customBook,original.localSource,selection.storyTitle,selection.theme,original.storyBrief?.summary,status.provider,status.models.text,selectedArtRecommendationPrompt,...(status.taskReasoningEfforts?[status.taskReasoningEfforts.art]:[]),...(provider.cacheIdentity?[provider.cacheIdentity]:[])]);
   return cache.shared(key,undefined,async()=>{
    const saved=await cache.read(key,artRecommendationSchema);if(saved)return saved;
    const result=artRecommendationSchema.parse(await provider.recommendArt!(selection,original));
@@ -32,6 +32,7 @@ export function withLocalBooks(provider:ReaderProvider,books:LocalBooks,media:Me
   });
  }
  return {
+  textOnly:provider.textOnly,cacheIdentity:provider.cacheIdentity,
   discoveryBusy:()=>cache.busy||matchingBusy(cache)||measurementBusy(cache),
   settleDiscovery:async()=>{await settleMatching(cache);await cache.settle();await settleMeasurements(cache);await cache.settle();},
   status:()=>provider.status(),safeError:error=>provider.safeError(error),

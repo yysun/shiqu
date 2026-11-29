@@ -11,7 +11,8 @@ export function restartStep(status:Pick<Status,'running'|'state'|'quitting'|'err
  if(busy||status.running||status.state==='stopping')return 'wait';
  return 'start';
 }
-export function savedProvider(settings:SystemSettings,keys?:{gemini:boolean;openai:boolean}):ProviderSettingsView['runtime']{
+export function savedProvider(settings:SystemSettings,keys?:ProviderSettingsView['keyPresent']):ProviderSettingsView['runtime']{
  const provider=settings.provider,image=effectiveImageProvider(settings);
- return {provider,configured:settings.providerConfigured&&(!isApiProvider(provider)||!!keys?.[provider])&&(!isApiProvider(image)||!!keys?.[image]),models:{text:provider==='readonly'?'':provider==='codex'?settings.codexModel||'Codex 默认模型':provider==='openai'?settings.openaiTextModel:settings.textModel,image:!image?'':image==='codex'?'Codex 图片生成':image==='openai'?settings.openaiImageModel:settings.imageModel},...(image&&image!==provider?{imageProvider:image}:{})};
+ const text=provider==='claude-api'?settings.claudeApiModel||'':provider==='local'?settings.localModel||'':provider==='readonly'?'':provider==='codex'?settings.codexModel||'Codex 默认模型':provider==='openai'?settings.openaiTextModel:settings.textModel;
+ return {provider,configured:settings.providerConfigured&&!!text&&(!isApiProvider(provider)||!!keys?.[provider])&&(!isApiProvider(image)||!!keys?.[image]),models:{text,image:!image?'':image==='codex'?'Codex 图片生成':image==='openai'?settings.openaiImageModel:settings.imageModel},...(image&&image!==provider?{imageProvider:image}:{})};
 }

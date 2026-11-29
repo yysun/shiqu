@@ -72,6 +72,7 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
  // 只在需要提供方的请求边界取快照，普通书架读取不依赖设置库是否可用。
  async function requireProvider(){
   if(commandOnly)return;
+  if(provider.textOnly&&services.textGeneration)provider=services.textGeneration;
   if(provider.capture){const captured=provider.capture();if(!captured)throw new ReaderError(503,'请先配置生成服务：使用本机或可信局域网地址打开「设置 → 生成服务与模型」。');provider=captured;}
   const status=await provider.status();if(!status.configured)throw new ReaderError(503,status.message||'请先配置生成服务：使用本机或可信局域网地址打开「设置 → 生成服务与模型」。');
   return status;

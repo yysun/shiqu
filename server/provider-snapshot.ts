@@ -4,16 +4,31 @@ import type {MediaStore} from '../lib/services.ts';
 import type {ReaderProvider} from '../lib/reader-provider.ts';
 import {runtimeConfiguration} from './provider-runtime.ts';
 import {createReaderProvider} from './generation.ts';
+import {providerKeyVariables} from '../lib/system-settings.ts';
+import type {SystemSettingsStore} from './system-settings.ts';
 
 type Variables=Record<string,string|undefined>;
 export type {ModelSnapshot};
 
 const imageModelVariable:Record<string,string>={gemini:'GEMINI_IMAGE_MODEL',openai:'OPENAI_IMAGE_MODEL',codex:'CODEX_MODEL'};
 
+/** 读取版本仍使用的图片密钥。显式启动值也可清空该密钥。 */
+export function snapshotCredentials(snapshot:{provider:string;imageProvider?:string},variables:Variables,store:Pick<SystemSettingsStore,'key'>,overrides:Variables):Variables{
+ const next={...variables};
+ for(const name of new Set([snapshot.provider,snapshot.imageProvider])){
+  if(name!=='gemini'&&name!=='openai')continue;
+  const variable=providerKeyVariables[name];
+  if(typeof overrides[variable]==='string'||next[variable]?.trim())continue;
+  const saved=store.key(name);if(saved)next[variable]=saved;
+ }
+ return next;
+}
+
 /** 记录当前设置的快照，供制作确认与旧故事转换使用。 */
 export function currentSnapshot(variables:Variables):ModelSnapshot{
  const {provider,imageProvider,models}=runtimeConfiguration(variables);
- const imageSide=imageProvider||provider;
+ // 显式记录空绘图选择，避免后续只改全局设置就给已确认版本自动补记图片服务。
+ const imageSide=imageProvider||(provider==='local'||provider==='claude-api'?'readonly':provider);
  const image=imageSide==='codex'?variables.CODEX_MODEL?.trim()||null:models.image||null;
  return {provider:imageSide,models:{image}};
 }

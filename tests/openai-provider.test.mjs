@@ -13,6 +13,7 @@ import {dagGenerator} from '../lib/production-dag/calls.ts';
 import {makePlan,selection} from './fixtures/production.mjs';
 import {encoded,png} from './fixtures/images.mjs';
 import {testDesktopProvider,desktopSettings} from '../server/desktop.ts';
+import {checkProviderVariables} from '../server/provider-runtime.ts';
 
 const original={title:'《庄子·齐物论》',text:'昔者庄周梦为胡蝶。',url:'https://example.org/original',provider:'local',kind:'passage',retrievedAt:'2026-10-31',localSource:{edition:'a'.repeat(64),sectionId:'chapter',firstUnit:'unit',lastUnit:'unit'}};
 const art={artStyle:'ink-wash',reason:'留白适合梦与醒的边界。'};
@@ -112,6 +113,52 @@ test('OpenAI metadata-only connection check checks selected models with no gener
 test('strict schemas preserve optional-property nullability instead of requiring invented field values',()=>{
  const schema=strictOpenAISchema({type:'object',properties:{required:{type:'string'},optional:{type:'array',items:{type:'object',properties:{value:{type:'string'}},required:['value']}}},required:['required']});
  assert.deepEqual(schema.required,['required','optional']);assert.equal(schema.additionalProperties,false);assert.equal(schema.properties.optional.anyOf[1].type,'null');assert.equal(schema.properties.optional.anyOf[0].items.additionalProperties,false);
+});
+
+test('Claude API 只用官方 Messages 和独立密钥，通过正式分镜契约并拒绝重定向',async()=>{
+ const model='claude-fixture',vars={SHIQU_AI_PROVIDER:'claude-api',ANTHROPIC_API_KEY:'claude-only',ANTHROPIC_TEXT_MODEL:model,OPENAI_API_KEY:'must-not-send'};
+ const calls=[];
+ const transport=async(url,options)=>{
+  calls.push(url);assert.equal(options.redirect,'error');assert.equal(options.headers.Authorization,'Bearer claude-only');assert.ok(!JSON.stringify(options).includes('must-not-send'));
+  if(url.endsWith('/models/'+model)){assert.equal(options.body,undefined);return Response.json({id:model});}
+  const body=JSON.parse(options.body),schema=body.output_config.format.schema;
+  assert.equal(url,'https://api.anthropic.com/v1/messages');assert.equal(body.model,model);assert.equal(body.output_config.format.type,'json_schema');assert.match(schema.properties.title.description,/maxLength/);assert.equal(schema.properties.title.maxLength,undefined);
+  return Response.json({id:'msg-test',model,stop_reason:'end_turn',usage:{input_tokens:12,output_tokens:30},content:[{type:'text',text:JSON.stringify({title:'庄周梦蝶',summary:'庄周梦为蝴蝶。',sourceReference:'庄子',adaptationNote:'按原文',beats:['庄周在梦里变成蝴蝶。']})}]});
+ };
+ assert.equal((await checkProviderVariables(vars,transport)).ok,true);
+ const provider=createReaderProvider(vars,{},transport),dag=dagGenerator(provider.generator().textCall);
+ const result=await dag.outline({source:{original,book:'庄子',variationSeed:'s'},productionPrompt:'',settings:{narrativeDetail:'balanced',length:1}});
+ assert.equal(result.value.title,'庄周梦蝶');assert.equal(result.reasoningEffort,undefined);assert.deepEqual(calls,['https://api.anthropic.com/v1/models/'+model,'https://api.anthropic.com/v1/messages']);
+ const redirect=async(url,options)=>{assert.ok(url.startsWith('https://api.anthropic.com/v1/'));assert.equal(options.redirect,'error');return new Response(null,{status:307,headers:{location:'https://redirect.invalid'}});};
+ assert.equal((await checkProviderVariables(vars,redirect)).ok,false);
+ await assert.rejects(createReaderProvider(vars,{},redirect).suggestions(selection,[]),/UNAVAILABLE/);
+ for(const [status,message] of [[400,/支出上限/],[401,/密钥/],[402,/余额/],[429,/稍后重试/]]){
+  const rejected=createReaderProvider(vars,{},async()=>new Response('secret-do-not-surface',{status}));
+  await assert.rejects(rejected.suggestions(selection,[]),error=>{
+   assert.match(rejected.safeError(error),message);assert.doesNotMatch(rejected.safeError(error),/secret-do-not-surface/);return true;
+  });
+ }
+});
+
+test('本地文字请求使用规定地址和完整 schema，云端模型与截断结果都被拒绝',async()=>{
+ const vars={SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'qwen:8b',SHIQU_LOCAL_MODEL_BASE_URL:'http://127.0.0.1:14114/v1/',ANTHROPIC_API_KEY:'do-not-send'};
+ let requests=0,finish='stop';
+ const transport=async(url,options)=>{
+  requests++;assert.equal(options.redirect,'error');assert.equal(options.headers.Authorization,undefined);assert.ok(!JSON.stringify(options).includes('do-not-send'));
+  if(url.endsWith('/models'))return Response.json({data:[{id:'qwen:8b'}]});
+  assert.equal(url,'http://127.0.0.1:14114/v1/chat/completions');const body=JSON.parse(options.body);
+  assert.equal(body.model,'qwen:8b');assert.equal(body.response_format.json_schema.schema.properties.ok.type,'boolean');
+  return Response.json({model:'qwen:8b',choices:[{finish_reason:finish,message:{content:'{"ok":true}'}}]});
+ };
+ assert.equal((await checkProviderVariables(vars,transport)).ok,true);
+ const provider=createReaderProvider(vars,{},transport),text=()=>provider.generator().textCall('plan','测试',{}, {type:'object',properties:{ok:{type:'boolean'}},required:['ok']},1024);
+ assert.equal((await text()).value.ok,true);finish='length';await assert.rejects(text(),/TRUNCATED/);
+ assert.notEqual(provider.cacheIdentity,createReaderProvider({...vars,SHIQU_LOCAL_MODEL_BASE_URL:'http://127.0.0.1:14115/v1'},{}).cacheIdentity);
+ for(const overrides of [{SHIQU_LOCAL_MODEL:'danger:cloud'},{SHIQU_LOCAL_MODEL_BASE_URL:'http://remote.invalid/v1'}]){
+  const invalid=createReaderProvider({...vars,...overrides},{},transport);
+  assert.equal((await invalid.status()).configured,false);await assert.rejects(invalid.suggestions(selection,[]));
+ }
+ assert.equal(requests,3);
 });
 
 test('read-only mode never starts queued work and rejects historical generation even with API environment credentials',async t=>{

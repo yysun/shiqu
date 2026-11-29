@@ -1,7 +1,7 @@
 // Validate shared settings migration, transactional updates, secret isolation and terminal setup using temporary data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,readFile,rm,symlink,writeFile,stat} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,readdir,rm,symlink,writeFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
@@ -30,6 +30,36 @@ test('legacy JSON import retains the confirmed library without inventing API cre
  const store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
  assert.equal(store.settings().libraryConfigured,true);assert.equal(store.settings().providerConfigured,true);assert.equal(store.settings().port,3200);
  assert.equal(store.key('openai'),'');assert.equal(store.key('gemini'),'');
+});
+test('首次保存新提供方时备份 v2，并在同一事务中保存 v3 和独立密钥',async t=>{
+ const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
+ const version=file=>{const db=new DatabaseSync(file,{readOnly:true});try{return db.prepare('PRAGMA user_version').get().user_version;}finally{db.close();}};
+ const backups=async()=> (await readdir(path.dirname(f.file))).filter(name=>name.startsWith('settings-v2-backup-'));
+ store.save({provider:'gemini',port:3101},{provider:'gemini',value:'test-gemini'});
+ const revision=store.revision();assert.equal(version(f.file),2);
+ const next={provider:'claude-api',claudeApiModel:'claude-fixture'};
+ assert.throws(()=>store.save(next,{provider:'claude-api',value:'invalid\nkey'},revision));
+ assert.equal(version(f.file),2);assert.equal(store.revision(),revision);assert.deepEqual(await backups(),[]);
+ store.save(next,{provider:'claude-api',value:'test-claude'},revision);
+ assert.equal(version(f.file),3);assert.equal(store.revision(),revision+1);assert.equal(store.key('gemini'),'test-gemini');
+ assert.equal(effectiveProviderVariables(store,{}).ANTHROPIC_API_KEY,'test-claude');
+ assert.equal(effectiveProviderVariables(store,{ANTHROPIC_API_KEY:'test-override'}).ANTHROPIC_API_KEY,'test-override');
+ const [name,...extra]=await backups();assert.ok(name);assert.deepEqual(extra,[]);
+ const backupFile=path.join(path.dirname(f.file),name);assert.equal(version(backupFile),2);
+ const backup=new SystemSettingsStore(backupFile,f.library);t.after(()=>backup.close());
+ assert.equal(backup.settings().provider,'gemini');assert.equal(backup.revision(),revision);assert.equal(backup.key('gemini'),'test-gemini');assert.equal(backup.key('claude-api'),'');
+ if(process.platform!=='win32')assert.equal((await stat(backupFile)).mode&0o777,0o600);
+ store.save({provider:'local',localModel:'qwen3.5:latest',localModelBaseUrl:'http://localhost:1234/v1/'});
+ const variables=effectiveProviderVariables(store,{});
+ assert.equal(variables.SHIQU_LOCAL_MODEL_BASE_URL,'http://localhost:1234/v1');assert.equal(variables.SHIQU_IMAGE_PROVIDER,undefined);assert.equal(variables.ANTHROPIC_API_KEY,undefined);
+ store.resetProviders();assert.equal(store.key('claude-api'),'');assert.equal(store.settings().localModel,undefined);assert.equal(store.settings().port,3101);
+});
+test('本地文字与 Claude API 已就绪时，缺少图片密钥不会触发终端配置',async t=>{
+ const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
+ store.save({provider:'local',providerConfigured:true,localModel:'gemma4:e4b',imageProvider:'gemini'});
+ assert.equal((await cliProviderConfiguration(store,{},prompts([]))).SHIQU_AI_PROVIDER,'local');
+ store.save({provider:'claude-api',claudeApiModel:'claude-fixture'},{provider:'claude-api',value:'fixture-private-api'});
+ assert.equal((await cliProviderConfiguration(store,{},prompts([]))).SHIQU_AI_PROVIDER,'claude-api');
 });
 test('patches preserve concurrent unrelated updates, stale revisions and key failures roll back',async t=>{
  const f=await fixture(t),first=new SystemSettingsStore(f.file,f.library),second=new SystemSettingsStore(f.file,f.library);t.after(()=>first.close());t.after(()=>second.close());
