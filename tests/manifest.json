@@ -3684,6 +3684,22 @@
       ]
     },
     {
+      "file": "tests/classics-package.test.mjs",
+      "groups": ["books", "startup", "safety"],
+      "level": "integration",
+      "cost": "standard",
+      "platforms": ["darwin", "linux", "win32"],
+      "suite": "unit",
+      "pr": "affected",
+      "gates": [],
+      "covers": [
+        "server/classics-package.ts",
+        "server/classics-paths.ts",
+        "server/local-books.ts",
+        "lib/reader-books.ts"
+      ]
+    },
+    {
       "file": "tests/story-card-embeddings.test.mjs",
       "groups": [
         "discovery",

@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拾趣 · 发现页原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f6ef;
+      --surface: #fdfbf4;
+      --ink: #244438;
+      --muted: #586653;
+      --line: #dce1d3;
+      --soft: #ecf0e4;
+      --green: #35583e;
+      --serif: "Songti SC", "Noto Serif CJK SC", "SimSun", serif;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-width: 0; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    h1, h2, h3, p, figure, blockquote { margin: 0; }
+    h1, h2, h3 { font-family: var(--serif); }
+    p { line-height: 1.65; }
+    :focus-visible { outline: 2px solid #806535; outline-offset: 3px; }
+    .topbar { position: sticky; top: 0; z-index: 2; min-height: 65px; border-bottom: 1px solid var(--line); background: var(--paper); }
+    .topbar-inner {
+      min-height: inherit; max-width: 1392px; padding: 8px clamp(18px, 4vw, 52px); margin: auto;
+      display: flex; align-items: center; gap: 25px;
+    }
+    .brand { font-family: var(--serif); font-size: 23px; font-weight: 700; letter-spacing: .12em; }
+    nav { display: flex; gap: 4px; }
+    nav button { padding: 8px 13px; min-height: 40px; border: 0; border-radius: 9px; background: transparent; }
+    nav button[aria-current] { background: #e6ebdc; font-weight: 650; }
+    .prototype-note { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+    main {
+      display: grid; grid-template-columns: minmax(260px, 4fr) minmax(0, 6fr);
+      grid-template-areas: "intro chat" "art chat"; align-content: start;
+      column-gap: clamp(25px, 5vw, 68px); row-gap: 22px;
+      max-width: 1230px; margin: auto; padding: clamp(27px, 4vw, 54px) clamp(18px, 4vw, 52px) 42px;
+    }
+    .intro { grid-area: intro; align-self: end; }
+    h1 { font-size: clamp(34px, 4.4vw, 56px); line-height: 1.18; font-weight: 600; letter-spacing: -.035em; }
+    h1 span { color: #806633; }
+    .feature { grid-area: art; align-self: start; min-width: 0; }
+    .feature-image { height: clamp(280px, 35vw, 408px); overflow: hidden; border-radius: 16px; position: relative; background: #e5e9dc; }
+    .feature-image img {
+      display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 24%;
+      object-view-box: inset(12.2% 2.25% 18.8% 74.8%);
+    }
+    .feature figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin-top: 10px; }
+    .feature figcaption strong { font-family: var(--serif); font-size: 17px; }
+    .feature figcaption span { font-size: 12px; color: var(--muted); }
+    .workspace { grid-area: chat; min-width: 0; }
+    .chat { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 10px 26px #293d330a; }
+    .chat-head { min-height: 77px; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; border-bottom: 1px solid var(--line); }
+    .chat-head h2 { font-size: 27px; font-weight: 600; }
+    .connection { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
+    .connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #68825b; }
+    .connection[data-ready="false"]::before { background: #9b7951; }
+    .chat-body { min-height: 280px; max-height: min(460px, 56vh); overflow: auto; padding: 24px; scrollbar-gutter: stable; }
+    .welcome { display: flex; min-height: 218px; flex-direction: column; justify-content: center; align-items: flex-start; }
+    .welcome h3 { font-size: 24px; margin-bottom: 7px; }
+    .welcome p { color: var(--muted); }
+    .suggestions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+    .chip, .secondary {
+      min-height: 40px; border: 1px solid #d8dfce; border-radius: 9px; padding: 7px 11px;
+      background: #f5f6ed; font-size: 13px;
+    }
+    .chip:hover, .secondary:hover { background: #e9efdf; }
+    .chat-form { border-top: 1px solid var(--line); padding: 15px 24px 18px; }
+    .compose { display: flex; gap: 10px; align-items: stretch; }
+    .compose input, .field input, .field select, .field textarea {
+      min-width: 0; width: 100%; padding: 9px 12px; min-height: 43px;
+      border-radius: 9px; border: 1px solid #cfd8c7; background: var(--paper);
+    }
+    .compose input::placeholder { color: #677367; }
+    .primary { min-height: 43px; padding: 9px 16px; border: 1px solid var(--green); border-radius: 9px; background: var(--green); color: #fffdf4; white-space: nowrap; }
+    .primary:hover { background: #294b33; }
+    .primary:disabled { cursor: wait; opacity: .65; }
+    .chat-footer { min-height: 33px; margin-top: 7px; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+    .chat-footer p { font-size: 12px; color: var(--muted); }
+    .link { display: inline-flex; align-items: center; min-height: 34px; background: none; border: 0; padding: 0; color: #35583e; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+    .link:hover { color: #223e2b; }
+    .local-row {
+      margin-top: 15px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px 14px; flex-wrap: wrap; border: 1px solid var(--line); background: #f1f2e8; border-radius: 12px;
+    }
+    .local-row strong { font-size: 14px; }
+    .local-row p { color: var(--muted); font-size: 13px; }
+    .turn + .turn { margin-top: 17px; }
+    .user-message { width: fit-content; max-width: 90%; margin: 0 0 14px auto; padding: 9px 13px; border-radius: 12px 12px 3px 12px; background: #e6ecdf; overflow-wrap: anywhere; font-size: 14px; }
+    .reply { font-size: 14px; }
+    .candidate {
+      padding: 12px 15px; margin-top: 9px; border-radius: 11px; border: 1px solid var(--line); background: var(--paper);
+    }
+    .candidate h3 { font-size: 19px; }
+    .candidate p { margin-top: 4px; font-size: 13px; }
+    .card-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 12px; flex-wrap: wrap; }
+    .card-foot span { font-size: 12px; color: var(--muted); }
+    dialog {
+      width: min(570px, calc(100% - 30px)); max-height: 88dvh; margin: auto; padding: 22px 24px 24px; overflow: auto;
+      color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 14px 72px #142c2540;
+    }
+    dialog::backdrop { background: #142c256d; }
+    .dialog-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
+    .dialog-head h2 { font-size: 27px; margin-top: 4px; }
+    .dialog-actions { margin-top: 18px; display: flex; align-items: center; justify-content: flex-end; gap: 8px 13px; flex-wrap: wrap; }
+    .source-meta { font-size: 13px; color: var(--muted); }
+    blockquote { font-family: var(--serif); line-height: 1.8; margin-top: 10px; padding: 14px; background: var(--soft); border-radius: 9px; overflow-wrap: anywhere; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .field { display: grid; min-width: 0; gap: 5px; margin-top: 10px; font-size: 13px; }
+    .field textarea { min-height: 103px; resize: vertical; }
+    .quiet { color: var(--muted); font-size: 13px; }
+    .setting-choice { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    @media (max-width: 760px) {
+      .topbar-inner { gap: 9px; }
+      .prototype-note { font-size: 11px; }
+      nav {
+        position: fixed; left: 0; right: 0; bottom: 0; justify-content: space-around;
+        padding: 5px 12px max(5px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line);
+      }
+      nav button { flex: 1; max-width: 112px; min-height: 44px; padding-inline: 8px; font-size: 13px; }
+      .brand { font-size: 20px; letter-spacing: .04em; }
+      main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "intro" "chat" "art"; row-gap: 22px; padding-top: 26px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+      h1 { font-size: clamp(31px, 7.6vw, 44px); }
+      h1 br { display: none; }
+      .chat-head, .chat-body, .chat-form { padding-inline: 15px; }
+      .chat-head { min-height: 62px; }
+      .chat-head h2 { font-size: 23px; }
+      .chat-body { min-height: 212px; max-height: 53dvh; padding-block: 16px; }
+      .welcome { min-height: 177px; }
+      .welcome h3 { font-size: 21px; }
+      .welcome p { font-size: 14px; }
+      .feature-image { height: 275px; }
+    }
+    @media (max-width: 365px) {
+      .topbar-inner { padding-inline: 13px; }
+      main { padding-inline: 13px; }
+      .chat-form .primary { padding-inline: 10px; }
+      dialog { padding-inline: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand">拾趣</span>
+      <nav aria-label="主导航">
+        <button type="button" aria-current="page" data-action="home">发现</button>
+        <button type="button" data-action="shelf">书架</button>
+        <button type="button" data-action="settings">设置</button>
+      </nav>
+      <span class="prototype-note">原型演示</span>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <h1>今天，想遇见<br>什么<span>故事</span>？</h1>
+    </section>
+    <div class="workspace">
+      <section class="chat" aria-labelledby="chat-title">
+        <header class="chat-head">
+          <h2 id="chat-title">聊着找故事</h2>
+          <span id="provider" class="connection" data-ready="true">Codex</span>
+        </header>
+        <div class="chat-body" id="chat-body">
+          <div class="welcome" id="welcome">
+            <h3>说说你想找的故事</h3>
+            <p>按主题找候选，读过原文再决定做哪一篇。</p>
+            <div class="suggestions">
+              <button type="button" class="chip" data-example="reward">找一篇报恩故事</button>
+              <button type="button" class="chip" data-example="six">找个适合六幅的志怪故事</button>
+            </div>
+          </div>
+          <div id="turns" role="log" aria-label="选题对话"></div>
+        </div>
+        <form class="chat-form" id="chat-form">
+          <div class="compose">
+            <input id="message" aria-label="想找什么故事" placeholder="说个主题，或贴原文链接…" maxlength="360" autocomplete="off" required>
+            <button type="submit" class="primary" id="send">发送</button>
+          </div>
+          <div class="chat-footer">
+            <p id="chat-status" role="status"></p>
+            <button type="button" class="link" data-action="paste">我已有原文</button>
+          </div>
+        </form>
+      </section>
+      <section class="local-row" aria-label="本地选材">
+        <div><strong>古典书库</strong><p>安装后可按书、按章节选材。</p></div>
+        <button type="button" class="link" data-action="library">查看安装方式</button>
+      </section>
+    </div>
+    <figure class="feature">
+      <div class="feature-image"><img src="../../../../assets/hero-story.webp" alt="黛玉在落花旁掩面拭泪"></div>
+      <figcaption><strong>黛玉葬花与宝黛释疑</strong><span>《红楼梦》 · 拾趣作品示例</span></figcaption>
+    </figure>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <header class="dialog-head">
+      <div><p class="source-meta" id="dialog-context" hidden></p><h2 id="dialog-title" tabindex="-1"></h2></div>
+      <form method="dialog"><button class="secondary">关闭</button></form>
+    </header>
+    <div id="dialog-content"></div>
+  </dialog>
+
+  <template id="candidate-template">
+    <article class="candidate">
+      <h3></h3><p></p>
+      <div class="card-foot"><span></span><button class="link" type="button">核对原文</button></div>
+    </article>
+  </template>
+
+  <script>
+    const chapterUrl = 'https://github.com/kanripo/KR3l0099/blob/9959e70d799062d8dc3872225ce9a5b429ec5cac/KR3l0099_020.txt';
+    const examples = {
+      reward: '找一篇讲报恩、结尾有反转的古代故事，适合做六幅连环画。',
+      six: '找个适合六幅的志怪故事，尽量少用人物。',
+      shorter: '换一篇短一点的。'
+    };
+    const stories = {
+      ant: {
+        title: '董昭之救蚁',
+        summary: '渡江时，他用绳子拉住蚂蚁栖身的芦苇。十多年后，他被冤枉入狱，蚁群咬断了枷锁。',
+        source: '干宝《搜神记》卷二十',
+        url: chapterUrl + '#L48-L60',
+        original: '吳富陽縣董昭之嘗乘船過錢塘江中央見有一蟻著一短蘆走一頭廽復向一頭甚惶遽昭之曰此畏死也欲取著船船中人罵此是毒螫物不可長我當蹹殺之昭意甚憐此蟻因以繩繫蘆著船船至岸蟻得出其夜夣一人烏衣從百許人來謝云僕是蟻中之王不慎堕江慙君濟活若有急難當見告語厯十餘年時所在刼盗昭之被横録為刼主繫獄餘杭昭之忽思蟻王夣緩急當告今何處告之結念之際同被禁者問之昭之具以實告其人曰但取兩三蟻著掌中語之昭之如其言夜果夣烏衣人云可急投餘杭山中天下既亂赦令不乆也於是便覺蟻嚙械已盡因得出獄過江投餘杭山旋遇赦得免'
+      },
+      snake: {
+        title: '隋侯救蛇',
+        summary: '隋侯在水边遇到一条受伤的大蛇，命人救治。一年后，大蛇衔来夜里能照亮屋子的明珠。',
+        source: '干宝《搜神记》卷二十',
+        url: chapterUrl + '#L30-L35',
+        original: '隋縣溠水側有㫁蛇丘隋侯出行見大蛇被傷中㫁疑其靈異使人以藥封之蛇乃能走因號其處㫁蛇丘嵗餘蛇銜明珠以報之珠盈徑寸純白而夜有光明如月之照可以燭室故謂之隋侯珠亦曰靈蛇珠又曰明月珠丘南有隋季良大夫池'
+      },
+      turtle: {
+        title: '孔愉放龟',
+        summary: '孔愉放生了一只频频向左回头的龟。后来他受封，印上的龟钮三次铸成同一个向左回头的姿势。',
+        source: '干宝《搜神记》卷二十',
+        url: chapterUrl + '#L36-L41',
+        original: '孔愉字敬康㑹稽山隂人元帝時以討華軼功封侯愉少時嘗經行餘不亭見籠龜於路者愉買之放於餘不溪中龜中流左顧者數過及後以功封餘不亭侯鑄印而龜鈕左顧三鑄如初印工以聞愉乃悟其為龜之報遂取佩焉累遷尚書左僕射贈車騎將軍'
+      }
+    };
+
+    const chat = document.querySelector('#chat-body');
+    const composer = document.querySelector('#message');
+    const turns = document.querySelector('#turns');
+    const status = document.querySelector('#chat-status');
+    const send = document.querySelector('#send');
+    const dialog = document.querySelector('#dialog');
+    const content = document.querySelector('#dialog-content');
+    const provider = document.querySelector('#provider');
+    let preparedStory = null;
+    let inFlight = false;
+    let desiredLength = false;
+
+    function node(tag, className, value) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (value) element.textContent = value;
+      return element;
+    }
+
+    function action(label, className, onClick) {
+      const button = node('button', className, label);
+      button.type = 'button';
+      button.addEventListener('click', onClick);
+      return button;
+    }
+
+    function showDialog(title, context = '') {
+      const heading = document.querySelector('#dialog-title');
+      heading.textContent = title;
+      const label = document.querySelector('#dialog-context');
+      label.textContent = context;
+      label.hidden = !context;
+      content.replaceChildren();
+      if (!dialog.open) dialog.showModal();
+      dialog.scrollTop = 0;
+      heading.focus({ preventScroll: true });
+    }
+
+    function showSource(story) {
+      showDialog(story.title, '核对原文');
+      content.append(node('p', 'source-meta', story.source), node('blockquote', '', story.original));
+      const actions = node('div', 'dialog-actions');
+      const source = node('a', 'link', '打开出处');
+      source.href = story.url;
+      source.target = '_blank';
+      source.rel = 'noopener noreferrer';
+      content.append(node('p', 'quiet', '原文转录由 Kanripo 贡献者提供 · CC BY-SA 4.0'), actions);
+      actions.append(source, action('准备这篇', 'primary', () => showPreparation(story)));
+    }
+
+    function showPreparation(story) {
+      showDialog('制作确认', '已准备故事底稿');
+      const form = document.createElement('form');
+      const head = node('h3', '', story.title);
+      const fields = node('div', 'field-grid');
+      fields.innerHTML = `
+        <label class="field">画风<select name="style"><option>水墨写意</option><option>清新卡通</option><option>工笔重彩</option></select></label>
+        <label class="field">叙事详略<select name="detail"><option>简短</option><option>适中</option><option>详细</option></select></label>`;
+      const requirements = node('label', 'field', '制作要求');
+      const notes = document.createElement('textarea');
+      notes.name = 'notes';
+      notes.value = desiredLength ? '尽量用六幅讲完整篇，结尾留给报恩的转折。' : '';
+      requirements.append(notes);
+      const actions = node('div', 'dialog-actions');
+      const submit = node('button', 'primary', '开始制作');
+      submit.type = 'submit';
+      actions.append(action('稍后制作', 'link', () => dialog.close()), submit);
+      form.append(head, node('p', 'source-meta', story.source), fields, requirements, actions);
+      content.append(form);
+      preparedStory = { title: story.title, state: '等待开始制作' };
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        preparedStory.state = '已确认制作';
+        showDialog('已确认制作', story.title);
+        content.append(node('p', 'quiet', '原型演示到此。实际产品会从这里进入分镜、审片和绘图。'));
+        const next = node('div', 'dialog-actions');
+        next.append(action('查看书架', 'primary', showShelf));
+        content.append(next);
+      });
+    }
+
+    function showPaste() {
+      showDialog('使用已有原文');
+      const form = document.createElement('form');
+      form.innerHTML = `
+        <label class="field">标题<input name="title" type="text" maxlength="100" required></label>
+        <label class="field">原文<textarea name="original" maxlength="12000" required></textarea></label>
+        <label class="field">出处链接（如有）<input name="url" type="url" placeholder="https://"></label>
+        <div class="dialog-actions"><button type="submit" class="primary">准备这篇</button></div>`;
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const values = new FormData(form);
+        showPreparation({ title: values.get('title').trim(), source: values.get('url').trim() || '用户提供原文' });
+      });
+      content.append(form);
+    }
+
+    function showShelf() {
+      showDialog('书架');
+      if (!preparedStory) {
+        content.append(node('p', 'quiet', '准备一篇候选后，草稿会出现在这里。'));
+        return;
+      }
+      const card = node('article', 'candidate');
+      card.append(node('h3', '', preparedStory.title), node('p', 'quiet', preparedStory.state));
+      content.append(card);
+    }
+
+    function showSettings() {
+      showDialog('生成服务', '切换原型状态');
+      const choices = node('div', 'setting-choice');
+      for (const [ready, label] of [[true, 'Codex 已连接'], [false, '服务不可用']]) {
+        const button = action(label, 'secondary', () => {
+          provider.dataset.ready = String(ready);
+          provider.textContent = ready ? 'Codex' : '生成服务未就绪';
+          status.textContent = ready ? '' : '连接生成服务后可以继续选题。';
+          dialog.close();
+        });
+        button.setAttribute('aria-pressed', String(ready === (provider.dataset.ready === 'true')));
+        choices.append(button);
+      }
+      content.append(choices);
+    }
+
+    function scrollResults(turn) {
+      const top = chat.scrollTop + turn.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+      chat.scrollTo({ top: top - parseFloat(getComputedStyle(chat).paddingTop), behavior: 'instant' });
+    }
+
+    function candidate(story) {
+      const fragment = document.querySelector('#candidate-template').content.cloneNode(true);
+      fragment.querySelector('h3').textContent = story.title;
+      fragment.querySelector('p').textContent = story.summary;
+      fragment.querySelector('span').textContent = story.source;
+      const button = fragment.querySelector('button');
+      button.setAttribute('aria-label', '核对原文：' + story.title);
+      button.addEventListener('click', () => showSource(story));
+      return fragment;
+    }
+
+    async function addTurn(value) {
+      if (!value || inFlight) return;
+      if (provider.dataset.ready === 'false') {
+        status.textContent = '生成服务未就绪。可以前往设置，或直接使用已有原文。';
+        return;
+      }
+      inFlight = send.disabled = true;
+      desiredLength ||= /六幅|6\s*幅/.test(value);
+      document.querySelector('#welcome').hidden = true;
+      const turn = node('section', 'turn');
+      turn.append(node('p', 'user-message', value));
+      turns.append(turn);
+      composer.value = '';
+      status.textContent = '正在找候选和出处…';
+      scrollResults(turn);
+      await new Promise(resolve => setTimeout(resolve, 330));
+
+      const shorter = /短一点|短一些|更短/.test(value);
+      const matches = /报恩|反转|六幅|6\s*幅|志怪|蚂蚁|隋侯|搜神记/.test(value);
+      if (shorter) {
+        turn.append(node('p', 'reply', '再找了一篇更短的。前后两次「向左回头」，适合做成首尾呼应的画面。'), candidate(stories.turtle));
+      } else if (matches) {
+        turn.append(node('p', 'reply', '找到两篇能核对原文的候选。先看看哪篇适合改编。'));
+        turn.append(candidate(stories.ant), candidate(stories.snake));
+        const follow = action('换一篇短一点的', 'chip', () => void addTurn(examples.shorter));
+        const suggestions = node('div', 'suggestions');
+        suggestions.append(follow);
+        turn.append(suggestions);
+      } else {
+        turn.append(node('p', 'reply', '这个选题暂时没有可核对的原文。你可以补充书名或链接，也可以贴上已有原文。'));
+        turn.append(action('贴原文', 'link', showPaste));
+      }
+      status.textContent = shorter ? '找到 1 篇较短的候选' : matches ? '找到 2 篇候选' : '等待补充原文';
+      scrollResults(turn);
+      inFlight = send.disabled = false;
+    }
+
+    document.querySelector('#chat-form').addEventListener('submit', event => {
+      event.preventDefault();
+      void addTurn(composer.value.trim());
+    });
+    document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => void addTurn(examples[button.dataset.example])));
+    const actions = {
+      home: () => { window.scrollTo({ top: 0 }); composer.focus({ preventScroll: true }); },
+      shelf: showShelf,
+      settings: showSettings,
+      paste: showPaste,
+      library: () => {
+        showDialog('古典书库');
+        content.append(node('p', '', '在桌面工作台打开「安装古典书库」，选择目录并下载。安装完成后，可回到发现页按书和章节选材。'));
+      }
+    };
+    document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', actions[button.dataset.action]));
+  </script>
+</body>
+</html>

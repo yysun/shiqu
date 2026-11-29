@@ -23,7 +23,8 @@ import type {StartupSkillRuntime} from './cli-skill.ts';
 import {agentSkillPreference} from './agent-skill.ts';
 import {stopCodexProcesses} from './codex-runner.ts';
 import {stopClaudeProcesses} from './claude-runner.ts';
-import {readerBooks} from '../lib/reader-books.ts';
+import {classicsDirectory} from './classics-paths.ts';
+import {installClassics} from './classics-package.ts';
 import {artStyleSettings,artStyles,artStyleGroups} from '../lib/reader-styles.ts';
 import {discoveryThemePresets as themes} from '../lib/reader-discovery-themes.ts';
 import {emptyPublication} from '../lib/story-publication.ts';
@@ -43,6 +44,7 @@ const commands=[
  ['init','Optional: create the library directory and database at --data-dir (shiqu.sqlite plus media). Does not change the saved default; library commands also initialize automatically.','init --data-dir /private/library'],
  ['status','Library integrity/counts and runtime metadata; no cloud readiness request.','status'],
  ['catalog','Books, themes and styles. books contents BOOK --query words reads local sources.','books contents zhuangzi'],
+ ['books install','Install the matching official books, story cards and vectors from GitHub or a local ZIP. --books-dir selects a directory separate from private works. Restart a running service to use the new location.','books install [ZIP] --books-dir /private/classics'],
  ['books imported','List user-imported books and their status.','books imported'],
  ['books import','Import local files or URLs into a draft. Rights acceptance is required; adjust structure, then confirm.','books import ./novel.txt --title "书名" --accept-rights'],
  ['books structure','Read or save a draft chapter structure using JSON {chapters:[...]}.','books structure DRAFT_ID --input structure.json'],
@@ -111,7 +113,7 @@ const inputs={
 type Application=ReturnType<typeof createApplication>;
 type Context={host?:{directory:string;application?:Application;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
 function parse(args:string[]){return parseArgs({args,allowPositionals:true,strict:true,options:Object.fromEntries([
- ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
+ ...['data-dir','books-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
  ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes','paused'].map(k=>[k,{type:'boolean'}]),
  ]) as Record<string,{type:'string'|'boolean'}>});}
 async function readInput(filename?:string,cwd=process.cwd()){
@@ -212,8 +214,15 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  }
  if(command==='verify-backup'){need(action,'BACKUP_PATH_REQUIRED','Specify a backup directory.');const verified=verifyBackupForMaintenance(path.resolve(action));return {verified:true,files:verified.files.length,createdAt:verified.createdAt};}
  const directory=context.host?.directory||resolve(value('data-dir')||variables.SHIQU_DATA_DIR||savedDesktopLibraryDirectory({variables,home:context.home})||locations.library);
+ if(command==='books'&&action==='install'){
+  const target=value('books-dir');
+  need(target&&p.length<=3,'INVALID_INPUT','Use books install [ZIP] --books-dir DIRECTORY.');
+  try{return await installClassics({root,version:appVersion,settingsFile:locations.settings,target:resolve(target),zip:id?resolve(id):undefined,worksDirectory:directory});}
+  catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装古典书库。',4);}
+ }
+ const classics=classicsDirectory(root,locations.settings);
  if(command==='catalog'&&!context.host&&!existsSync(path.join(directory,'shiqu.sqlite'))){
-  return {books:readerBooks,themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
+  return {books:new LocalBooks(root,undefined,directory,classics).availableBooks(),themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
  }
  // 检索只访问独立索引和随应用发布的原文，不初始化或锁定正式书库。
  if(command==='books'&&action==='index-import'){
@@ -224,7 +233,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   need(id&&p[3]&&p.length===4,'INVALID_INPUT','Use books index-import BOOK FILE.');
   need(!/^my-[a-f0-9]{16}$/.test(id),'IMPORTED_BOOK_INDEX_DISABLED','Imported books use generated local story cards; use books cards, then books index.');
   outputOutside(root,directory);
-  const books=context.localBooks||new LocalBooks(root),book=await books.book(selectionSchema.parse({bookId:id,theme:'原典故事'}));
+  const books=context.localBooks||new LocalBooks(root,undefined,directory,classics),book=await books.book(selectionSchema.parse({bookId:id,theme:'原典故事'}));
   need(book,'BOOK_NOT_FOUND','This book is unavailable in the local collection.');
   try{return await installStoryIndex(directory,book,path.resolve(context.cwd||process.cwd(),p[3]));}
   catch(error){if(error instanceof ReaderError)throw new CliCommandError('INVALID_STORY_INDEX',error.message);throw error;}
@@ -234,7 +243,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   const query=id?.trim(),limit=Number(value('limit')??10);
   need(query&&query.length<=200,'QUERY_REQUIRED','Specify a query of 1 to 200 characters.');
   need(Number.isInteger(limit)&&limit>=1&&limit<=42,'INVALID_LIMIT','Use --limit between 1 and 42.');
-  const books=context.localBooks||new LocalBooks(root),search=applicationStorySearch(root,directory,()=>books);
+  const books=context.localBooks||new LocalBooks(root,undefined,directory,classics),search=applicationStorySearch(root,directory,()=>books,fetch,classics);
   const manual=p[3]?null:await search.indexedBooks();
   const indexed=manual;
   need(p[3]||manual||await search.hasBundledCards(),'SEARCH_INDEX_UNAVAILABLE','No readable story index.');
@@ -326,7 +335,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   }
   if(running){need(target&&uuid(target),'STORY_ID_REQUIRED','run requires a story UUID.');need(['candidates','prepared','reviewed','completed'].includes(until),'INVALID_UNTIL','Use candidates|prepared|reviewed|completed.');need(Number.isFinite(timeout)&&timeout>0&&timeout<=86400,'INVALID_TIMEOUT','Timeout must be between 0 and 86400 seconds.');}
   const transport:typeof fetch=(url,options)=>fetch(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,abort.signal]):abort.signal});
-  const application=shared||createApplication({root,dataDirectory:directory,variables:effective,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
+  const application=shared||createApplication({root,dataDirectory:directory,classicsSettings:locations.settings,variables:effective,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
   app=context.host?{...application,handle:request=>application.handle(request,true)}:application;
   if(running||taskSignal){
    if(!context.host){process.once('SIGINT',interrupt);process.once('SIGTERM',interrupt);}
@@ -338,13 +347,13 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   if(command==='status')return diagnosticReport(directory,appVersion);
   if(command==='books'&&(!action||action==='imported')){
    const imported=(await api(app,'GET','books/imported')).books;
-   const books=[...readerBooks,...imported];
+   const books=[...app.services.localBooks!.availableBooks(),...imported];
    if(action==='imported')return {books:imported};
    if(action===undefined)return {books};
   }
   if(command==='catalog'){
    const imported=(await api(app,'GET','books/imported')).books;
-   return {books:[...readerBooks,...imported],themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
+   return {books:[...app.services.localBooks!.availableBooks(),...imported],themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
   }
   if(command==='books'&&action==='contents'){need(id,'BOOK_ID_REQUIRED','Specify a book ID.');return await api(app,'GET',`books/${encodeURIComponent(id)}/contents?q=${encodeURIComponent(value('query')||'')}`);}
   if(command==='books'&&action==='import'){

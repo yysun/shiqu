@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- 古典原典、故事卡和预制向量改为同版 Release 的独立资源包。桌面和 npm 默认包可在无古典书库时启动。按书选材时，在桌面控制台或用 `books install` 把资源装到独立原典目录。
+
 ## [0.19.0](https://github.com/yysun/shiqu/releases/tag/v0.19.0) - 2026-11-28
 
 ### Added

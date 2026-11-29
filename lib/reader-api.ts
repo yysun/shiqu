@@ -38,7 +38,7 @@ import {executeWork} from '../server/dag-executor.ts';
 import {openReselection,commitReselection,cancelReselection} from '../server/reader-reselection.ts';
 import {replacementChoiceSchema} from './reader-reselection.ts';
 import {summarizeShelfSession,type ShelfChanges} from './reader-shelf.ts';
-import {isManuscriptBookId,readerBooks} from './reader-books.ts';
+import {isManuscriptBookId} from './reader-books.ts';
 import {manuscriptSchema} from './reader-source-types.ts';
 import {localSourceSchema} from './reader-local-contract.ts';
 import {themeStoryId} from '../server/story-theme-matching.ts';
@@ -146,6 +146,7 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
    const books=await services.localBooks?.semanticIndexBooks()??[];
    return json({bookIds:books.map(book=>book.id),books});
   }
+  if(path.join('/')==='books/catalog'&&req.method==='GET')return json({books:services.localBooks?.availableBooks()??[]});
   if(path.join('/')==='books/imported'&&req.method==='GET'){
    if(!services.localBooks)throw new ReaderError(503,'本地书库暂不可用');
    return json({books:await services.localBooks.imported.list()});
@@ -220,7 +221,7 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     }
     const state=await store.status(books);
     const imported=(await services.localBooks.imported.list()).filter(book=>book.status==='ready').map(({id,title,status})=>({id,title,status}));
-    return json({...state,catalog:[...readerBooks.map(({id,title})=>({id,title})),...imported]});
+    return json({...state,catalog:[...services.localBooks.availableBooks().map(({id,title})=>({id,title})),...imported]});
    }
    if(req.method==='POST'){
     const input=z.object({settings:z.unknown()}).strict().parse(await body(req,8192));
@@ -235,7 +236,7 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
   if(path[0]==='books'&&path.length===3&&path[2]==='embedding-index'&&req.method==='POST'){
    if(!services.localBooks?.storySearch?.embeddings)throw new ReaderError(503,'本地故事卡向量库暂不可用');
    const store=services.localBooks.storySearch.embeddings,id=z.string().min(1).max(100).parse(path[1]);
-   if(!readerBooks.some(book=>book.id===id)&&!isImportedBookId(id))throw new ReaderError(400,'请选择本地书库中的一本书。');
+   if(!services.localBooks.availableBooks().some(book=>book.id===id)&&!isImportedBookId(id))throw new ReaderError(400,'请选择已安装或导入的书籍。');
    const book=await services.localBooks.book(selectionSchema.parse({bookId:id,theme:'目录'}));
    if(!book)throw new ReaderError(404,'本地书籍暂不可用。');
    const cards=await services.localBooks.storySearch.indexableCards(book),abort=new AbortController(),encoder=new TextEncoder();

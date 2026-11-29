@@ -20,6 +20,8 @@ import {providerReady} from './cli-setup.ts';
 import {StoryDiscoveryCache} from './story-discovery-cache.ts';
 import {ReaderError} from '../lib/reader-model.ts';
 import {setTimeout as delay} from 'node:timers/promises';
+import {classicsDirectory} from './classics-paths.ts';
+import {desktopLibraryPaths} from './library-directory.ts';
 
 type Variables=Record<string,string|undefined>;
 // 属性读取绑定当前实例，生产 capture 则返回固定代际；退出和错误处理不再访问设置库。
@@ -42,14 +44,15 @@ export function liveReaderProvider(initial:Variables,read:()=>Variables,create:(
 }
 
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.woff':'font/woff','.woff2':'font/woff2','.ico':'image/x-icon'};
-export function createApplication(options:{root:string;dataDirectory:string;variables?:Variables;providerVariables?:()=>Variables;snapshotVariables?:(snapshot:ModelSnapshot)=>Variables;transport?:typeof fetch;generation?:ReaderProvider;production?:ProductionOptions;commandOnly?:boolean;exportOnly?:boolean}){
+export function createApplication(options:{root:string;dataDirectory:string;classicsSettings?:string;variables?:Variables;providerVariables?:()=>Variables;snapshotVariables?:(snapshot:ModelSnapshot)=>Variables;transport?:typeof fetch;generation?:ReaderProvider;production?:ProductionOptions;commandOnly?:boolean;exportOnly?:boolean}){
  const local=openDatabase(options.dataDirectory,options.root,options.exportOnly);
  // 模型与检索请求共用的停服信号：强停时中止进行中的请求，不等其返回。
  const shutdown=new AbortController(),baseTransport=options.transport||fetch;
  const transport:typeof fetch=(input,init)=>baseTransport(input,{...init,signal:init?.signal?AbortSignal.any([init.signal,shutdown.signal]):shutdown.signal});
  const media=new LibraryMedia(path.join(options.dataDirectory,'media'),local.database);
- const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport);
- const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory);
+ const classics=classicsDirectory(options.root,options.classicsSettings??desktopLibraryPaths({variables:options.variables}).settings);
+ const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,classics);
+ const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory,classics);
  const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch);
  const generation=options.generation||(options.providerVariables?liveReaderProvider(options.variables||{},options.providerVariables,create):create(options.variables||{}));
  const imageWorkers=configuredImageWorkers(options.variables?.SHIQU_IMAGE_WORKERS);

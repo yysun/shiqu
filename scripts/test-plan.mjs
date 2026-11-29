@@ -28,6 +28,7 @@ const rules=[
  [/^server\/(?:app|http|media)\.ts$/,['storage','production','reader','media']],
  [/^server\/(?:local-books|local-book-[\w-]+|local-source-[\w-]+|story-reading-inputs)\.ts$/,['books','discovery']],
  [/^server\/(?:local-story-search|local-story-events|local-story-segmentation|story-card-embeddings|story-index-paths)\.ts$/,['books','discovery']],
+ [/^server\/classics-(?:package|paths)\.ts$/,['books','discovery','desktop','startup','safety'],true],
  [/^server\/(?:agent-cli|agent-skill)\.ts$/,['tooling','startup']],
  [/^server\/provider-settings-access\.ts$/,['startup','providers','desktop'],true],
  [/^server\/(?:local-story-discovery|story-discovery-[\w-]+|story-theme-matching|story-token-budget)\.ts$/,['discovery']],
@@ -71,6 +72,7 @@ const rules=[
  [/^scripts\/(?:run-tests|test-books|test-providers|test-story-e2e)\.mjs$/,['safety','tooling']],
  [/^scripts\/library-maintenance\.mjs$/,['storage','startup','tooling'],true],
  [/^scripts\/(?:build|build-npm|npm-smoke|publish-npm)\.mjs$/,['tooling','startup']],
+ [/^scripts\/build-classics-(?:vectors|package)\.mjs$/,['books','tooling']],
  [/^scripts\/desktop-runtime-packages\.mjs$/,['desktop','tooling'],true],
 ];
 function documentation(file){

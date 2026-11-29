@@ -15,6 +15,7 @@ export type EmbeddingBook={id:string;edition:string};
 type ModelIdentity={name:string;digest:string;modifiedAt:string;dimensions:number;encoding:string};
 type ModelProbe={at:number;identity?:ModelIdentity;models:string[]};
 type StoredVector={bookId:string;edition:string;cardKey:string;cardHash:string;sourceKey:string;title:string;summary:string;identity:ModelIdentity;vector:Float32Array};
+type IndexRow={card_key:string;card_hash:string;source_key:string;vector:Uint8Array};
 const tagsSchema=z.object({models:z.array(z.object({name:z.string().min(1),digest:z.string().min(1),modified_at:z.string().min(1)}))});
 const showSchema=z.object({capabilities:z.array(z.string()).optional(),model_info:z.record(z.string(),z.unknown()).optional(),modified_at:z.string().optional()});
 const embedSchema=z.object({embeddings:z.array(z.array(z.number().finite()).min(1)).min(1)});
@@ -32,10 +33,12 @@ export function validateOllamaUrl(value:string){
 export class StoryCardEmbeddingStore{
  readonly file:string;
  private readonly fetcher:typeof fetch;
+ private readonly packaged?:string;
  private building=new Set<string>();
- constructor(directory:string,fetcher:typeof fetch=fetch){this.file=path.join(directory,'story-card-vectors.sqlite');this.fetcher=fetcher;}
- exists(){return requireFile(this.file);}
+ constructor(directory:string,fetcher:typeof fetch=fetch,packaged?:string){this.file=path.join(directory,'story-card-vectors.sqlite');this.fetcher=fetcher;this.packaged=packaged;}
+ exists(){return requireFile(this.file)||!!this.packaged&&requireFile(this.packaged);}
  settings():EmbeddingSettings{
+  try{lstatSync(this.file);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return settingsSchema.parse({});throw error;}
   const db=this.open(false);try{this.schema(db);const value=db.prepare('SELECT value FROM settings WHERE id=1').get()?.value;return settingsSchema.parse(value?JSON.parse(String(value)):{});}finally{db.close();}
  }
  saveSettings(input:unknown){
@@ -43,8 +46,9 @@ export class StoryCardEmbeddingStore{
   const db=this.open(true);try{this.schema(db);db.exec('BEGIN IMMEDIATE');db.prepare('INSERT INTO settings(id,value) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').run(JSON.stringify(saved));db.exec('COMMIT');return saved;}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}finally{db.close();}
  }
  indexedBooks(){
-  if(!requireFile(this.file))return [];
-  const db=this.open(false);try{this.schema(db);return db.prepare('SELECT DISTINCT book_id FROM vectors ORDER BY book_id').all().map(row=>String(row.book_id));}finally{db.close();}
+  const ids=new Set<string>();
+  this.readIndexes(db=>{for(const row of db.prepare('SELECT DISTINCT book_id FROM vectors').all())ids.add(String(row.book_id));});
+  return [...ids].sort();
  }
  removeBook(bookId:string){
   if(!requireFile(this.file))return 0;
@@ -71,8 +75,8 @@ export class StoryCardEmbeddingStore{
   const settings=this.settings();let identity:ModelIdentity|undefined,models:string[]=[],available=false,error='';
   try{const current=await this.models(settings);identity=current.identity;models=current.models;available=!!identity;if(!identity)error=current.models.length?`未找到所选 Embedding 模型「${settings.model}」。`: 'Ollama 中没有已安装的 Embedding 模型。';}catch(reason){error=reason instanceof Error?reason.message:'无法连接本地 Ollama。';}
   const rows=books.map(({book,cards})=>{
-   const ready=!!identity&&cards.length>0&&this.countCompatible(book,cards,identity)===cards.length;
-   return {id:book.id,cardCount:cards.length,indexedCount:identity?this.countCompatible(book,cards,identity):0,ready,reason:!cards.length?'没有可核对的故事卡':ready?'':identity?'索引需要更新':error||'尚未连接 Embedding 模型'};
+   const indexedCount=identity?this.compatibleRows(book,cards,identity).size:0,ready=cards.length>0&&indexedCount===cards.length;
+   return {id:book.id,cardCount:cards.length,indexedCount,ready,reason:!cards.length?'没有可核对的故事卡':ready?'':identity?'索引需要更新':error||'尚未连接 Embedding 模型'};
   });
   return {settings,available,error,models,model:identity?{name:identity.name,digest:identity.digest,dimensions:identity.dimensions,modifiedAt:identity.modifiedAt}:null,books:rows};
  }
@@ -116,30 +120,45 @@ export class StoryCardEmbeddingStore{
   }finally{this.building.delete(book.id);}
  }
  async scores(book:EmbeddingBook,cards:IndexableCard[],query:string,signal:AbortSignal){
-  if(!requireFile(this.file))return null;
+  if(!this.exists())return null;
   const settings=this.settings();if(!settings.enabled)return null;
   let identity:ModelIdentity|undefined;try{identity=(await this.models(settings,signal)).identity;}catch{return null;}
   if(!identity)return null;
-  if(this.countCompatible(book,cards,identity)===0)return null;
+  const rows=this.compatibleRows(book,cards,identity);
+  if(!rows.size)return null;
   const needle=await this.embed(settings,encodeQuery(query),signal);if(needle.length!==identity.dimensions)return null;
-  const current=new Map(cards.map(card=>[card.id,hash([book.edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source])]));
-  const db=this.open(false);try{
-   this.schema(db);const rows=db.prepare('SELECT card_key,card_hash,source_key,dimensions,vector FROM vectors WHERE book_id=? AND edition=? AND identity=?').all(book.id,book.edition,modelStamp(identity));
-   const result=new Map<string,number>(),needleNorm=Math.sqrt(needle.reduce((sum,value)=>sum+value*value,0));
-   if(!needleNorm)return result;
-   for(const row of rows){
-    if(current.get(String(row.card_key))!==String(row.card_hash)||Number(row.dimensions)!==needle.length||!(row.vector instanceof Uint8Array)||row.vector.byteLength!==needle.length*4)continue;
-    const vector=new Float32Array(row.vector.slice().buffer);let dot=0,vectorNorm=0;
-    if(!vector.every(Number.isFinite))continue;
-    for(let i=0;i<vector.length;i++){dot+=vector[i]*needle[i];vectorNorm+=vector[i]*vector[i];}
-    if(vectorNorm)result.set(String(row.source_key),dot/(Math.sqrt(vectorNorm)*needleNorm));
-   }
-   return result;
-  }finally{db.close();}
+  const result=new Map<string,number>(),needleNorm=Math.sqrt(needle.reduce((sum,value)=>sum+value*value,0));
+  if(!needleNorm)return result;
+  for(const row of rows.values()){
+   const vector=new Float32Array(row.vector.slice().buffer);let dot=0,vectorNorm=0;
+   if(!vector.every(Number.isFinite))continue;
+   for(let i=0;i<vector.length;i++){dot+=vector[i]*needle[i];vectorNorm+=vector[i]*vector[i];}
+   if(vectorNorm)result.set(row.source_key,dot/(Math.sqrt(vectorNorm)*needleNorm));
+  }
+  return result;
  }
- private countCompatible(book:EmbeddingBook,cards:IndexableCard[],identity:ModelIdentity){
-  if(!cards.length)return 0;const current=new Map(cards.map(card=>[card.id,hash([book.edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source])]));
-  const db=this.open(false);try{this.schema(db);const rows=db.prepare('SELECT card_key,card_hash FROM vectors WHERE book_id=? AND edition=? AND identity=?').all(book.id,book.edition,modelStamp(identity));return rows.filter(row=>current.get(String(row.card_key))===String(row.card_hash)).length;}finally{db.close();}
+ private readIndexes(read:(db:DatabaseSync,official:boolean)=>void){
+  if(requireFile(this.file)){
+   const db=this.open(false);
+   try{this.schema(db);read(db,false);}finally{db.close();}
+  }
+  if(!this.packaged||!requireFile(this.packaged))return;
+  try{
+   const db=new DatabaseSync(this.packaged,{readOnly:true});
+   try{read(db,true);}finally{db.close();}
+  }catch{/* 原典目录离线或向量损坏时保留文字检索。 */}
+ }
+ private compatibleRows(book:EmbeddingBook,cards:IndexableCard[],identity:ModelIdentity){
+  const results=new Map<string,IndexRow>();
+  if(!cards.length)return results;
+  const current=new Map(cards.map(card=>[card.id,hash([book.edition,card.id,card.title.trim(),card.summary.trim(),card.aliases??[],card.source])]));
+  this.readIndexes((db,official)=>{
+   const match=official?`json_valid(identity) AND json_extract(identity,'$.digest')=? AND json_extract(identity,'$.encoding')=?`:'identity=?';
+   const rows=db.prepare(`SELECT card_key,card_hash,source_key,vector FROM vectors WHERE book_id=? AND edition=? AND dimensions=? AND ${match}`)
+    .all(book.id,book.edition,identity.dimensions,...(official?[identity.digest,identity.encoding]:[modelStamp(identity)])) as IndexRow[];
+   for(const row of rows)if(!results.has(row.card_key)&&current.get(row.card_key)===row.card_hash&&row.vector instanceof Uint8Array&&row.vector.byteLength===identity.dimensions*4)results.set(row.card_key,row);
+  });
+  return results;
  }
  private async embed(settings:EmbeddingSettings,input:string,signal?:AbortSignal){
   return (await this.embedMany(settings,[input],signal))[0];

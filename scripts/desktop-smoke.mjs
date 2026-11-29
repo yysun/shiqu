@@ -48,16 +48,16 @@ try{
   assert.equal(createHash('sha256').update(await readFile(binary)).digest('hex'),manifest.sha256);
   assert.equal(createHash('sha256').update(await readFile(path.join(temporary,'node/LICENSE'))).digest('hex'),manifest.licenseSha256);
  }
- const catalog=JSON.parse(await readFile(path.join(root,'data/library/catalog.json'),'utf8'));assert.equal(catalog.books.length,26);
+ await assert.rejects(lstat(path.join(root,'data/library')),{code:'ENOENT'});
  const settings={nodePath:'/shiqu-system-node-must-not-be-used',dataDirectory:path.join(temporary,'library'),port:await port(),internetEnabled:false,cloudflaredPath:'',provider:'gemini',textModel:'gemini-3.8-flash',imageModel:'gemini-nano-banana-2.1',codexPath:'',codexModel:'',codexHome:''};
  const first=await start(settings),origin=new URL(first.url).origin;
  assert.equal(first.url,origin);assert.equal(first.publicUrl,'');
  const headers={};
  const page=await request(origin);assert.equal(page.status,200);assert.ok(page.headers.get('content-type')?.startsWith('text/html'));await page.body?.cancel();
  assert.equal((await request(origin+'/api/reader/sessions')).status,200);
- const contents=await request(origin+'/api/reader/books/'+encodeURIComponent('搜神记')+'/contents?q='+encodeURIComponent('宋定伯'));
- assert.equal(contents.status,200);
- assert.ok((await contents.json()).entries.some(entry=>entry.kind==='story'&&entry.title.includes('宋定伯')));
+ const catalog=await request(origin+'/api/reader/books/catalog');
+ assert.equal(catalog.status,200);
+ assert.deepEqual((await catalog.json()).books,[]);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions',{headers})).json(),[],'Fresh libraries must contain no stories');
  assert.equal((await request(origin+'/desktop/settings',{headers})).status,404);
  const provider=await (await request(origin+'/api/reader/status',{headers})).json();assert.equal(provider.configured,false);
@@ -70,5 +70,5 @@ try{
  const second=await start(settings);assert.equal(second.url,origin);assert.equal((await request(origin+'/api/reader/sessions')).status,200);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions')).json(),[]);
  await stop();
- console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,books:catalog.books.length,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
+ console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,books:0,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
 }finally{await stop();await rm(temporary,{recursive:true,force:true});}

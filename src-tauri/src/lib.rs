@@ -12,7 +12,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager,
+    Emitter, Manager,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -195,6 +195,7 @@ async fn choose_path(app: tauri::AppHandle, kind: String) -> Result<Option<Strin
         let dialog = app.dialog().file();
         let chosen = match kind.as_str() {
             "codex" | "cloudflared" => dialog.blocking_pick_file(),
+            "classicsZip" => dialog.add_filter("ZIP", &["zip"]).blocking_pick_file(),
             "data" | "codexHome" => dialog.blocking_pick_folder(),
             _ => return Err("文件选择类型无效。".into()),
         };
@@ -205,6 +206,46 @@ async fn choose_path(app: tauri::AppHandle, kind: String) -> Result<Option<Strin
                     .map_err(|_| "请选择本机路径。".into())
             })
             .transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn classics_operation(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DesktopState>,
+    mut request: Value,
+) -> Result<Value, String> {
+    let shared = state.0.clone();
+    blocking(move || {
+        let root = resource_root(&app)?;
+        let (settings_file, _) = config::directories(&app)?;
+        let operation = request["operation"].as_str().unwrap_or_default();
+        let writes = matches!(operation, "install" | "attach");
+        let fields = request.as_object_mut().ok_or("古典书库请求无效。")?;
+        fields.insert("settingsFile".into(), json!(settings_file));
+        if writes {
+            let mut control = shared.lock().map_err(|_| "服务控制器不可用。")?;
+            if control.maintaining_library || control.starting {
+                return Err("已有本机操作正在进行，请稍后重试。".into());
+            }
+            let store = open_store(&app, &mut control)?;
+            fields.insert(
+                "worksDirectory".into(),
+                json!(store.settings()?.data_directory),
+            );
+            control.maintaining_library = true;
+        }
+        let result = runtime::classics_operation(&root, request, |value| {
+            let _ = app.emit_to("main", "classics-progress", value);
+        });
+        if writes {
+            shared
+                .lock()
+                .map_err(|_| "服务控制器不可用。")?
+                .maintaining_library = false;
+        }
+        result
     })
     .await
 }
@@ -573,6 +614,7 @@ pub fn run() {
             detect_node,
             choose_path,
             library_backup,
+            classics_operation,
             start_server,
             stop_server,
             server_status,

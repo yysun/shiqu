@@ -1,6 +1,6 @@
 # npm release
 
-The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The checkout remains private; publish the generated tarball, which contains only the browser runtime and book resources.
+The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The same-version GitHub Release distributes classical sources, cards and precomputed vectors in `shiqu-classics.zip`.
 
 ## Build and verify
 
@@ -14,7 +14,7 @@ pnpm build:npm
 pnpm npm:smoke
 ```
 
-`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The book sources and their notices are included; `.env`, local databases/media, source maps, desktop resources, and checkout metadata are excluded. The build does not package the desktop app.
+`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The default tarball excludes classical books, vectors, `.env`, local databases/media, source maps, desktop resources, and checkout metadata.
 
 `npm:smoke` installs the actual tarball into a temporary directory using pnpm, then invokes the installed executable directly from an unrelated directory. It needs access to the npm registry or a populated pnpm store. It checks the packaged assets/book sources, HTTP/API, configuration, persistence after restart, desktop-compatible library discovery, first-run non-interactive errors, access boundaries, and clean shutdown without invoking a generation provider. Pass a tarball path to check a specific artifact:
 

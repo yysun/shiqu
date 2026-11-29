@@ -61,7 +61,8 @@ CLI 会发现或自动启动本机服务。桌面或浏览器服务在线时，C
 | `init`, `status` | 显式初始化书库，或检查书库完整性与数量统计 |
 | `catalog`, `books`, `themes`, `styles` | 列出书籍、主题和画风 |
 | `books contents BOOK_ID --query TEXT` | 浏览或搜索书籍的章节和可用的故事段落，查询条件可省略 |
-| `books search TEXT [BOOK_ID] --limit 5` | 按标题、梗概和原文检索故事候选。内置故事卡开箱可用，检索时指定书名；仅有一本手动导入索引时可省略书名。返回原文预览与出处，无需启动服务或调用模型。加 `--brief` 只显示书名、索引中的故事标题、章节和段落 |
+| `books install [ZIP] --books-dir DIRECTORY` | 安装同版的可选古典书库。省略 ZIP 时从 GitHub 下载。作品数据继续使用 `--data-dir`，运行中的服务重启后读取新位置 |
+| `books search TEXT [BOOK_ID] --limit 5` | 按标题、梗概和原文检索已安装书库的故事卡。检索时指定书名；仅有一本手动导入索引时可省略书名。返回原文预览与出处，无需启动服务或调用模型。加 `--brief` 只显示书名、索引中的故事标题、章节和段落 |
 | `stories list`, `stories get ID`, `stories current ID` | 查看故事列表、故事详情与当前版本 |
 | `stories create --input FILE` | 保存新故事的选题条件 |
 | `stories setup`, `stories search`, `stories choose`, `stories confirm` | 设置要求、查找候选、选择故事与确认制作 |
@@ -83,7 +84,7 @@ CLI 会发现或自动启动本机服务。桌面或浏览器服务在线时，C
 | `backup DIR`, `verify-backup DIR`, `restore DIR`, `diagnostics FILE` | 备份、校验、恢复书库，或导出脱敏诊断 |
 | `api METHOD reader/ROUTE` | 在当前进程调用允许的 reader 接口 |
 
-直接试用 `npx --yes @apprun/shiqu books search 种梨 聊斋志异 --limit 5 --brief`。官方逐书向量包已停用，旧版 `books index-install` 命令不再安装索引。要使用语义检索，请在应用的「设置 → 嵌入模型与故事卡索引」连接本机 Ollama 并按书建库；索引保存在当前书库并随书库备份。`books index-import` 导入的用户索引仍可用于故事卡文字检索，旧向量不会迁入新库。
+安装后可试用 `npx --yes @apprun/shiqu books search 种梨 聊斋志异 --limit 5 --brief`。在应用的「设置 → 嵌入模型与故事卡索引」连接匹配的本机 Ollama 模型可使用预制向量，也可按书另建索引。自建索引随作品库备份。旧版 `books index-install` 仍停用，`books index-import` 导入的用户索引可用于文字检索。
 
 源码工作树可为单本书制备索引。《聊斋志异》《世说新语》《战国策》《子不语》《太平广记》及三言二拍沿用原文篇目边界。三言二拍按卷生成主故事摘要，并用片段向量覆盖通过原文校验的整卷。《酉阳杂俎》《山海经》《博物志》《浮生六记》先切分再筛选可独立成篇的叙事。制备脚本使用本机 Ollama 生成向量。以《世说新语》为例，单独调用 `cards` 可指定 Codex 订阅的 Luna 生成摘要。
 
