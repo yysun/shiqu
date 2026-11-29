@@ -1,6 +1,6 @@
 # npm release
 
-The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The same-version GitHub Release distributes classical sources, cards and precomputed vectors in `shiqu-classics.zip`.
+The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The same-version GitHub Release distributes classical sources and cards in `shiqu-classics.zip` and precomputed vectors in `shiqu-classics-vectors.zip`.
 
 ## Build and verify
 
@@ -30,11 +30,11 @@ Set the intended release version in the root `package.json` and update `CHANGELO
 
 Once [the workflow](../.github/workflows/publish-npm.yml) is on GitHub, a maintainer can configure **Trusted publishing** in the npm settings for `@apprun/shiqu`. Select GitHub Actions, enter owner `yysun`, repository `shiqu`, and workflow filename `publish-npm.yml`. Leave the environment field blank and enable direct publishing with `npm publish`. Complete the first successful publish within two days of creating the binding. See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
-Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball, then publishes that same artifact with OIDC. The npm and desktop workflows run independently, so check both results for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
+Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the same-tag classics ZIP and checksum from the desktop release workflow before publishing that artifact with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
 
 ## Publish locally
 
-Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
+Before publishing locally, verify that the same-version GitHub Release already serves the classics ZIP and its checksum. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
 
 ```bash
 pnpm run npm:publish

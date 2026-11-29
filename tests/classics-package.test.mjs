@@ -8,8 +8,8 @@ import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {zipSync} from 'fflate';
 import {readerBooks} from '../lib/reader-books.ts';
-import {buildClassicsPackage,installClassics,classicsReleaseInfo} from '../server/classics-package.ts';
-import {classicsInstallDirectory,installedClassics,classicsVectors} from '../server/classics-paths.ts';
+import {buildClassicsPackage,buildClassicsVectorsPackage,installClassics,classicsReleaseInfo} from '../server/classics-package.ts';
+import {classicsAsset,classicsEmbedding,classicsInstallDirectory,installedClassics,classicsVectors} from '../server/classics-paths.ts';
 import {LocalBooks} from '../server/local-books.ts';
 
 async function fixture(t){
@@ -26,21 +26,21 @@ async function fixture(t){
  const db=new DatabaseSync(path.join(source,classicsVectors));
  try{
   db.exec('CREATE TABLE vectors(book_id TEXT,edition TEXT,identity TEXT);');
-  const put=db.prepare('INSERT INTO vectors VALUES(?,?,?)'),identity=JSON.stringify({name:'model',digest:'a'.repeat(64),dimensions:8,encoding:'story-card-title-summary-v1'});
+  const put=db.prepare('INSERT INTO vectors VALUES(?,?,?)'),identity=JSON.stringify({...classicsEmbedding,modifiedAt:'fixture'});
   for(const book of books){
    await writeFile(path.join(source,book.originalFile),'甲。');
-   await writeFile(path.join(source,'story-cards',encodeURIComponent(book.id)+'.json'),JSON.stringify({edition}));
+   await writeFile(path.join(source,'story-cards',encodeURIComponent(book.id)+'.json'),JSON.stringify({edition,cards:[{title:'原文'}]}));
    put.run(book.id,edition,identity);
   }
  }finally{db.close();}
- const archive=buildClassicsPackage(source,path.join(source,classicsVectors),version);
+ const archive=buildClassicsPackage(source,version);
  const works=path.join(worksDirectory,'marker');await writeFile(works,'保留');
  return {root,archive,source,works,options:{version,settingsFile,worksDirectory,root:app}};
 }
 
-function release(archive){
+function release(archive,resource='books'){
  const digest=createHash('sha256').update(archive).digest('hex');
- return url=>new Response(url.endsWith('SHA256SUMS.txt')?`${digest}  shiqu-classics.zip\n`:archive);
+ return url=>new Response(url.endsWith('SHA256SUMS.txt')?`${digest}  ${classicsAsset(resource)}\n`:archive);
 }
 
 test('同版下载并安装，读取资源与位置而不创建或改变作品设置',async t=>{
@@ -79,9 +79,28 @@ test('各版本独立，验证失败和目录冲突保留已有资源，并发�
  const interrupted=async url=>url.endsWith('.txt')?fetcher(url):new Response(new ReadableStream({start(stream){stream.error(Error('下载中断'));}}));
  await assert.rejects(installClassics({...next,fetcher:interrupted}),/下载中断/);
  assert.equal(installedClassics(options.settingsFile,nextVersion),undefined);
- const newer=await installClassics({...next,fetcher:release(buildClassicsPackage(source,path.join(source,classicsVectors),nextVersion))});
+ const newer=await installClassics({...next,fetcher:release(buildClassicsPackage(source,nextVersion))});
  assert.notEqual(newer.directory,receipts[0].directory);
  assert.equal(installedClassics(options.settingsFile,nextVersion),newer.directory);
  assert.equal(installedClassics(options.settingsFile,options.version),receipts[0].directory);
  await assert.rejects(readFile(path.join(root,'escape')),{code:'ENOENT'});
+});
+
+test('单独安装向量先要求原典与正确的本机 Qwen，原典下载不访问模型',async t=>{
+ const {source,archive,options}=await fixture(t),books=await installClassics({...options,fetcher:release(archive)});
+ const vectors={...options,resource:'vectors'};
+ await assert.rejects(readFile(path.join(books.directory,classicsVectors)),{code:'ENOENT'});
+ assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),undefined);
+ await assert.rejects(installClassics({...vectors,fetcher:async()=>{throw Error('连接被拒绝');}}),/Ollama/);
+ const vectorArchive=buildClassicsVectorsPackage(path.join(source,classicsVectors),options.version);
+ const fetcher=async url=>{
+  if(url.endsWith('/api/tags'))return Response.json({models:[{name:classicsEmbedding.name,digest:classicsEmbedding.digest,modified_at:'fixture'}]});
+  if(url.endsWith('/api/show'))return Response.json({capabilities:['embedding'],model_info:{'qwen3.embedding_length':classicsEmbedding.dimensions}});
+  return release(vectorArchive,'vectors')(url);
+ };
+ const installed=await installClassics({...vectors,fetcher});
+ assert.notEqual(installed.directory,books.directory);
+ assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),installed.directory);
+ assert.equal(installedClassics(options.settingsFile,options.version),books.directory);
+ await assert.rejects(readFile(path.join(installed.directory,'catalog.json')),{code:'ENOENT'});
 });

@@ -7,6 +7,8 @@ import {readerBooks} from '../lib/reader-books.ts';
 import {selectionSchema} from '../lib/reader-model.ts';
 import {LocalBooks} from '../server/local-books.ts';
 import {applicationStorySearch} from '../server/local-story-search.ts';
+import {StoryCardEmbeddingStore} from '../server/story-card-embeddings.ts';
+import {classicsEmbedding} from '../server/classics-paths.ts';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
 if(process.argv.length!==3)throw Error('用法：node scripts/build-classics-vectors.mjs <新 SQLite 文件>');
@@ -17,10 +19,10 @@ try{
  const directory=path.join(root,'data/library');
  const search=applicationStorySearch(root,temporary,()=>books,fetch,directory);
  const books=new LocalBooks(root,search,temporary,directory);
- const store=search.embeddings;
- const settings=store.saveSettings({baseUrl:'http://127.0.0.1:11434',enabled:true,model:'qwen3-embedding:0.6b'});
+ const store=new StoryCardEmbeddingStore(temporary,fetch,undefined,180000);
+ const settings=store.saveSettings({baseUrl:'http://127.0.0.1:11434',enabled:true,model:classicsEmbedding.name});
  const {identity}=await store.models(settings);
- if(identity?.digest!=='ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d'||identity.dimensions!==1024)throw Error('发行用嵌入模型的摘要或维数不匹配。');
+ if(identity?.digest!==classicsEmbedding.digest||identity.dimensions!==classicsEmbedding.dimensions)throw Error('发行用嵌入模型的摘要或维数不匹配。');
  for(const {id} of readerBooks){
   const book=await books.book(selectionSchema.parse({bookId:id,theme:'目录'}));
   const cards=await search.indexableCards(book);

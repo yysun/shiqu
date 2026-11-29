@@ -20,6 +20,36 @@ jobs:
     needs: checks
     if: ${{ !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.checks.result == 'skipped') || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'success')) }}
     runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the independent books ZIP
+        run: |
+          node scripts/build-classics-package.mjs books release-assets
+          (cd release-assets && shasum -a 256 shiqu-classics.zip > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: shiqu-classics
+          path: release-assets/
+          if-no-files-found: error
+      - name: Smoke-test the default npm package and download the candidate classics
+        run: |
+          pnpm build:npm
+          pnpm npm:smoke --classics=release-assets/shiqu-classics.zip
+
+  vectors:
+    name: Build the optional precomputed vectors
+    needs: checks
+    if: ${{ !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.checks.result == 'skipped') || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'success')) }}
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
@@ -31,7 +61,7 @@ jobs:
           package-manager-cache: false
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Prepare local vectors and the release ZIP
+      - name: Prepare local vectors and the independent vectors ZIP
         shell: bash
         run: |
           ollama_dir="$RUNNER_TEMP/shiqu-ollama"
@@ -41,24 +71,20 @@ jobs:
           tar -xzf "$ollama_dir/ollama.tgz" -C "$ollama_dir"
           ollama_bin="$(find "$ollama_dir" -type f -name ollama -print -quit)"
           test -x "$ollama_bin"
-          export OLLAMA_MODELS="$ollama_dir/models" OLLAMA_HOST=127.0.0.1:11434
+          export OLLAMA_MODELS="$ollama_dir/models" OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1
           "$ollama_bin" serve > "$ollama_dir/server.log" 2>&1 &
           ollama_pid=$!
-          trap 'kill "$ollama_pid" 2>/dev/null || true' EXIT
+          trap 'status=$?; kill "$ollama_pid" 2>/dev/null || true; if [[ $status -ne 0 ]]; then tail -80 "$ollama_dir/server.log"; fi' EXIT
           curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:11434/api/version
           "$ollama_bin" pull qwen3-embedding:0.6b
           node scripts/build-classics-vectors.mjs "$RUNNER_TEMP/story-card-vectors.sqlite"
-          node scripts/build-classics-package.mjs "$RUNNER_TEMP/story-card-vectors.sqlite" release-assets
-          (cd release-assets && shasum -a 256 shiqu-classics.zip > SHA256SUMS.txt)
+          node scripts/build-classics-package.mjs vectors release-assets "$RUNNER_TEMP/story-card-vectors.sqlite"
+          (cd release-assets && shasum -a 256 shiqu-classics-vectors.zip > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: shiqu-classics
+          name: shiqu-classics-vectors
           path: release-assets/
           if-no-files-found: error
-      - name: Smoke-test the default npm package and download the candidate classics
-        run: |
-          pnpm build:npm
-          pnpm npm:smoke --classics=release-assets/shiqu-classics.zip
 
   build:
     name: Desktop / ${{ matrix.platform }} ${{ matrix.arch }}
@@ -182,8 +208,8 @@ jobs:
 
   release:
     name: Publish desktop release
-    needs: [build, classics]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.classics.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build, classics, vectors]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.classics.result == 'success' && needs.vectors.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: macos-15
     permissions:
       contents: write
@@ -198,6 +224,10 @@ jobs:
           path: release-assets
       - uses: actions/download-artifact@v7
         with:
+          name: shiqu-classics-vectors
+          path: release-vectors
+      - uses: actions/download-artifact@v7
+        with:
           pattern: shiqu-standard-*
           merge-multiple: true
           path: release-assets
@@ -207,7 +237,9 @@ jobs:
           test -s shiqu-standard-macos-arm64.dmg
           test -s shiqu-standard-windows-x64-setup.exe
           shasum -a 256 -c SHA256SUMS.txt
-          shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip > SHA256SUMS.txt
+          (cd ../release-vectors && shasum -a 256 -c SHA256SUMS.txt)
+          cp ../release-vectors/shiqu-classics-vectors.zip .
+          shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip shiqu-classics-vectors.zip > SHA256SUMS.txt
       - name: Upload all installers before publishing
         working-directory: release-assets
         run: |
@@ -221,5 +253,5 @@ jobs:
               --title "Shiqu $RELEASE_TAG" --generate-notes \
               --notes 'Unsigned installers for macOS Apple Silicon (arm64, macOS 13.5+) and Windows x64 (Windows 10/11). Both desktop installers include Node 24. Windows supports OpenAI API, Gemini, and read-only mode and needs WebView2 (downloaded by the installer if missing). macOS apps are not notarized; Windows SmartScreen may show a warning. SHA-256 checksums for both installers are included in SHA256SUMS.txt.'
           fi
-          gh release upload "$RELEASE_TAG" shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip SHA256SUMS.txt --clobber
+          gh release upload "$RELEASE_TAG" shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip shiqu-classics-vectors.zip SHA256SUMS.txt --clobber
           gh release edit "$RELEASE_TAG" --draft=false

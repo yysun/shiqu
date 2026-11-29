@@ -24,6 +24,7 @@ For agent commands and JSON input examples:
   shiqu init --data-dir <directory>
   shiqu stories list --data-dir <directory>
   shiqu books install
+  shiqu books install-vectors
   shiqu books search 种梨 聊斋志异
   shiqu books index-import 搜神记 <file> --data-dir <directory>
   shiqu run <story-id> --until reviewed --timeout 900

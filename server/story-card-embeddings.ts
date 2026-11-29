@@ -34,8 +34,9 @@ export class StoryCardEmbeddingStore{
  readonly file:string;
  private readonly fetcher:typeof fetch;
  private readonly packaged?:string;
+ private readonly timeout:number;
  private building=new Set<string>();
- constructor(directory:string,fetcher:typeof fetch=fetch,packaged?:string){this.file=path.join(directory,'story-card-vectors.sqlite');this.fetcher=fetcher;this.packaged=packaged;}
+ constructor(directory:string,fetcher:typeof fetch=fetch,packaged?:string,timeout=30000){this.file=path.join(directory,'story-card-vectors.sqlite');this.fetcher=fetcher;this.packaged=packaged;this.timeout=timeout;}
  exists(){return requireFile(this.file)||!!this.packaged&&requireFile(this.packaged);}
  settings():EmbeddingSettings{
   try{lstatSync(this.file);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return settingsSchema.parse({});throw error;}
@@ -168,7 +169,7 @@ export class StoryCardEmbeddingStore{
   return result.embeddings.map(values=>{const vector=Float32Array.from(values);if(!vector.some(value=>value!==0))throw Error('Embedding 模型返回了空向量。');return vector;});
  }
  private async request(url:string,init:RequestInit){
-  let response:Response;try{response=await this.fetcher(url,{...init,redirect:'error',signal:AbortSignal.any([init.signal||new AbortController().signal,AbortSignal.timeout(30000)])});}
+  let response:Response;try{response=await this.fetcher(url,{...init,redirect:'error',signal:AbortSignal.any([init.signal||new AbortController().signal,AbortSignal.timeout(this.timeout)])});}
   catch(error){if(error instanceof Error&&error.name==='AbortError')throw error;throw Error('无法连接本地 Ollama，请检查服务地址和运行状态。');}
   if(!response.ok)throw Error(`Ollama 请求失败（HTTP ${response.status}），请检查服务和所选模型。`);
   try{return await response.json();}catch{throw Error('Ollama 返回的数据格式无法识别。');}

@@ -147,6 +147,7 @@ try {
     const installedClassics=receipt(['books','install','--data-dir',searchDirectory],90000,fixture);
     assert.equal(installedClassics.version,source.version);
     assert.equal(installedClassics.directory,await realpath(destination));
+    await assert.rejects(lstat(path.join(destination,'story-card-vectors.sqlite')),{code:'ENOENT'});
     assert.equal(receipt(['catalog','--data-dir',searchDirectory]).books.length,26);
     const found=receipt(['books','search','种梨','聊斋志异','--limit','1','--data-dir',searchDirectory]);
     assert.match(found.results[0]?.excerpt||'',/梨/);
