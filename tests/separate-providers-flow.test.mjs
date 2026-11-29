@@ -73,6 +73,7 @@ test('Claude API 在正式流程保存分镜并通过审片与修订，绘图保
  await f.json(`sessions/${id}/setup`,'POST',{action:'confirm',requestId:crypto.randomUUID(),generation:intake.generation,draftToken:intake.draftToken,settings:{...intake.draft,length:4,acceptancePrompt:''}});
  await until(async()=>(await f.read(id)).lifecycle.review==='approved');
  assert.deepEqual([...f.control.textVia],['claude-api']);assert.equal(f.control.reviews.length,2);
+ assert.equal(f.control.dagCalls.filter(name=>name==='sceneRepair').length,1);
  assert.equal((await f.read(id)).lifecycle.service,'snapshot-unavailable');assert.equal(f.control.calls.length,0);
 });
 

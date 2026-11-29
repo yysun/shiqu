@@ -53,9 +53,15 @@ test('runner uses ChatGPT auth, isolated stdin jobs, effective tool restrictions
  assert.equal((await runner.status()).configured,true);
  const result=await runner.run({instructions:'Return JSON only',prompt:'private story; $(do-not-execute)',schema:{type:'object'}});assert.equal(result.text,'{"ok":true}');assert.equal(result.model,'test-codex-model');
  const logs=await fake.log(),processes=logs.filter(item=>item.args);
+ assert.ok(processes.length>0);assert.ok(processes.every(process=>process.home===os.tmpdir()));
  for(const process of processes){assert.ok(process.args.includes('shell_tool'));assert.ok(process.args.includes('view_image'));assert.ok(process.args.includes('plugins'));assert.ok(process.args.includes('code_mode'));assert.ok(process.args.includes('features.code_mode_host=true'));assert.ok(!process.args.some(arg=>arg.includes('private story')));assert.deepEqual(Object.values(process.credentials),[false,false,false,false]);await assert.rejects(access(process.cwd));}
  const start=logs.find(item=>item.method==='thread/start');assert.equal(start.params.config.mcp_servers['inherited-private-server'].enabled,false);assert.equal(start.params.config.forced_login_method,'chatgpt');assert.equal(start.params.approvalPolicy,'never');assert.equal(start.params.ephemeral,true);
  assert.equal(logs.find(item=>item.method==='turn/start').params.input[0].text,'private story; $(do-not-execute)');
+ const ordinary=await fakeCli(t),defaultHome=createCodexRunner({CODEX_BIN:ordinary.binary},{environment:{PATH:process.env.PATH,HOME:os.homedir()}});
+ assert.equal((await defaultHome.status()).configured,true);
+ assert.equal((await defaultHome.run({instructions:'Return JSON only',prompt:'test'})).model,'test-codex-model');
+ const defaults=(await ordinary.log()).filter(item=>item.args);
+ assert.ok(defaults.length>0);assert.ok(defaults.every(process=>process.home===undefined));
 });
 test('signed-out and API-key Codex logins never start inference or fall back to an API key',async t=>{
  for(const mode of ['signed-out','api-key']){

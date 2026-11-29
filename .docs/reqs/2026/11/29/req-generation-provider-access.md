@@ -10,13 +10,13 @@
 
 ### Claude API 密钥（BYOK）
 
-- [ ] **A1 · 配置并识别计费。** 读者能在「生成服务与模型」选择「Claude API」作为文字服务，配置受支持的模型，使用自己 Claude Console 组织的密钥向 Anthropic 官方 Messages API 发起请求。设置可保存、替换和移除该密钥，桌面与 CLI 读取同一配置，显式启动覆盖继续优先。设置标明使用该 API 组织的余额，符合条件的订阅用户可使用已领取的 API 赠额；API 赠额耗尽后的收费由其 API 组织的余额及配置决定。[Claude 订阅附带的 API 赠额](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
+- [x] **A1 · 配置并识别计费。** 读者能在「生成服务与模型」选择「Claude API」作为文字服务，配置受支持的模型，使用自己 Claude Console 组织的密钥向 Anthropic 官方 Messages API 发起请求。设置可保存、替换和移除该密钥，桌面与 CLI 读取同一配置，显式启动覆盖继续优先。设置标明使用该 API 组织的余额，符合条件的订阅用户可使用已领取的 API 赠额；API 赠额耗尽后的收费由其 API 组织的余额及配置决定。[Claude 订阅附带的 API 赠额](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
 - [ ] **A2 · 文字制作走现有流程。** 选题、分镜、审核及修订的结构化结果通过现有校验后才保存。用可控响应覆盖无效密钥、限额、无效结构及重试，再在获准后用隔离短故事验证真实文字至审核通过。Claude API 只出现在文字服务选项，绘图前由读者明确选择当前支持的图片服务。[Claude 结构化输出](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
 
 ### 本地文字模型（OpenAI 兼容）
 
-- [ ] **L1 · 连接 OpenAI 兼容的本地服务。** 读者选择「本地模型」作为文字服务，填写 Base URL 和已安装的文字模型 ID。默认地址为 Ollama 的 `http://127.0.0.1:11434/v1`。首版沿用现有本地 Ollama 地址边界，允许配置本机服务端口。文字请求走 OpenAI 兼容的 `POST /v1/chat/completions`，服务须接受 `response_format` 的 `json_schema`。生成结果继续经过正式流程的分镜与审核校验。连接失败、模型不可用或结构化输出不兼容时，报告原因和下一步。生成模型与故事卡嵌入模型各自选择。[Ollama 兼容接口](https://docs.ollama.com/api/openai-compatibility)
-- [ ] **L2 · 用 Ollama 离线完成文字审核。** 使用预装的本地文字模型与隔离书库，断开外网并保留本机连接。通过正式制作入口，将一篇带原文的短故事做到分镜审核通过。用无效或截断的审核输出检查既有校验，模型中断、超时或取消后可从已保存进度重试。没有配置图片服务时仍可到达这个文字停点。插图由读者明确选择图片服务后继续制作。证据记录 Ollama 版本、模型 ID、耗时及审核结果。连接检查不能替代这项验收。
+- [x] **L1 · 连接 OpenAI 兼容的本地服务。** 读者选择「本地模型」作为文字服务，填写 Base URL 和已安装的文字模型 ID。默认地址为 Ollama 的 `http://127.0.0.1:11434/v1`。首版沿用现有本地 Ollama 地址边界，允许配置本机服务端口。文字请求走 OpenAI 兼容的 `POST /v1/chat/completions`，服务须接受 `response_format` 的 `json_schema`。生成结果继续经过正式流程的分镜与审核校验。连接失败、模型不可用或结构化输出不兼容时，报告原因和下一步。生成模型与故事卡嵌入模型各自选择。[Ollama 兼容接口](https://docs.ollama.com/api/openai-compatibility)
+- [x] **L2 · 用 Ollama 离线完成文字审核。** 使用预装的本地文字模型与隔离书库，断开外网并保留本机连接。通过正式制作入口，将一篇带原文的短故事做到分镜审核通过。用无效或截断的审核输出检查既有校验，模型中断、超时或取消后可从已保存进度重试。没有配置图片服务时仍可到达这个文字停点。插图由读者明确选择图片服务后继续制作。证据记录 Ollama 版本、模型 ID、耗时及审核结果。连接检查不能替代这项验收。
 
 ## Claude 与 Gemini 个人订阅
 
@@ -29,7 +29,7 @@
 
 ## 约束与范围
 
-- [ ] **既有 Codex 订阅回归。** 已配置 Codex 的用户升级后继续复用原有 `codex login`，包括自定义登录目录和启动覆盖。用既有制作入口验证 Codex 可继续承担文字、绘图或两者，订阅不可用时沿用现有恢复方式。从拾趣设置发起首次 Codex 登录属于可单独评估的上手改进。
+- [x] **既有 Codex 订阅回归。** 已配置 Codex 的用户升级后继续复用原有 `codex login`，包括自定义登录目录和启动覆盖。用既有制作入口验证 Codex 可继续承担文字、绘图或两者，订阅不可用时沿用现有恢复方式。从拾趣设置发起首次 Codex 登录属于可单独评估的上手改进。
 - 设置分别展示当前文字与图片服务、模型及用量来源。安装、登录、保存设置和只检查连接均不启动制作。失败时保留当前进度，切换提供方或计费方式必须由读者明确选择。远程阅读和既有可信局域网设置权限沿用当前规则。
 - 沿用正式生产流程和本机共享设置。密钥和订阅令牌不出现在日志、设置读取响应、书库或作品导出中。验证旧设置、其他提供方密钥和既有启动方式兼容。若共享设置需要不可逆升级，先向维护者说明旧版本读取与回退代价，由维护者决定。书库与公开导出格式维持兼容。
 - 首批本地接入只验收 Ollama 文字服务。LM Studio、llama.cpp、vLLM 等可沿用同一接口，后续通过离线制作验收再列为已支持。本地图像生成、自动安装运行器或模型、OpenRouter、自定义云端地址、多实例、T3 Code 依赖及新增 Codex Windows 支持均不在本次范围。保留 `codex login` 终端路径。
@@ -39,3 +39,4 @@
 
 - 更新[使用指南](../../../../user-guide.md#首次配置与修改服务)、[README](../../../../../README.md)、[开发指南](../../../../development.md)和[桌面说明](../../../../../desktop/README.md)中的提供方、用量与配置说明。保留现有 Claude Code 环境变量入口的说明，独立说明新的 Claude API 路径。涉及 CLI 输入或行为的改动同步到[内置技能](../../../../../skills/shiqu/SKILL.md)和[使用示例](../../../../use-as-skill.md)。
 - 沿用 [Codex 订阅提供方](../../10/27/req-codex-subscription.md)、[可信局域网生成设置](../05/req-lan-provider-settings.md)和[独立文本与图片服务](../05/req-separate-text-image-providers.md)的既有承诺。文字停点沿用[制作生命周期](../../../../story-production-lifecycle.md)。
+- 验收证据和未完成事项见[生成服务接入验收](../../../../tests/test-generation-provider-access.md#验收记录)。

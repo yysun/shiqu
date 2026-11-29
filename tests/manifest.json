@@ -3848,6 +3848,7 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "server/generation.ts",
         "lib/reader-local-contract.ts",
         "server/app.ts",
         "server/local-books.ts",

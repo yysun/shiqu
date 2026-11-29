@@ -6,6 +6,8 @@ import {createCanvas} from '@napi-rs/canvas';
 import {mkdtemp,rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {createReaderProvider} from '../server/generation.ts';
 import {strictOpenAISchema,safeOpenAIError,OpenAIError} from '../server/openai-provider.ts';
 import {FileMedia} from '../server/media.ts';
@@ -14,6 +16,7 @@ import {makePlan,selection} from './fixtures/production.mjs';
 import {encoded,png} from './fixtures/images.mjs';
 import {testDesktopProvider,desktopSettings} from '../server/desktop.ts';
 import {checkProviderVariables} from '../server/provider-runtime.ts';
+import {createHttpTextTransport} from '../server/http-text-provider.ts';
 
 const original={title:'《庄子·齐物论》',text:'昔者庄周梦为胡蝶。',url:'https://example.org/original',provider:'local',kind:'passage',retrievedAt:'2026-10-31',localSource:{edition:'a'.repeat(64),sectionId:'chapter',firstUnit:'unit',lastUnit:'unit'}};
 const art={artStyle:'ink-wash',reason:'留白适合梦与醒的边界。'};
@@ -159,6 +162,33 @@ test('本地文字请求使用规定地址和完整 schema，云端模型与截�
   assert.equal((await invalid.status()).configured,false);await assert.rejects(invalid.suggestions(selection,[]));
  }
  assert.equal(requests,3);
+});
+
+test('本地文字连接拒绝重定向，区分模型缺失、超时、取消和无效 JSON',async t=>{
+ let targetHits=0;
+ const target=createServer((_request,response)=>{targetHits++;response.end('{}');});
+ const redirect=createServer((_request,response)=>{response.writeHead(307,{Location:`http://127.0.0.1:${target.address().port}/leak`});response.end();});
+ for(const server of [target,redirect]){
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+ }
+ const vars={SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'fixture:local',SHIQU_LOCAL_MODEL_BASE_URL:`http://127.0.0.1:${redirect.address().port}/v1`};
+ const schema={type:'object',properties:{ok:{type:'boolean'}},required:['ok']};
+ const send=(adapter,signal)=>adapter.text('测试',{},schema,100,signal);
+ const adapter=createHttpTextTransport('local',vars,fetch,5000);
+ assert.equal((await checkProviderVariables(vars)).ok,false);
+ await assert.rejects(send(adapter));assert.equal(targetHits,0);
+ for(const [response,expected] of [[new Response(null,{status:404}),/MODEL_UNAVAILABLE/],[new Response('invalid'),/INVALID_OUTPUT/]]){
+  await assert.rejects(send(createHttpTextTransport('local',vars,async()=>response,5000)),expected);
+ }
+ const blocked=createHttpTextTransport('local',vars,async(_url,{signal})=>new Response(new ReadableStream({
+  start(controller){signal.addEventListener('abort',()=>controller.error(signal.reason),{once:true});},
+ })),30);
+ await assert.rejects(send(blocked),error=>error.name==='TimeoutError'&&/等待超时/.test(blocked.safeError(error)));
+ const cancellation=new AbortController();
+ const position=send(blocked,cancellation.signal);
+ cancellation.abort();
+ await assert.rejects(position,error=>error.name==='AbortError');
 });
 
 test('read-only mode never starts queued work and rejects historical generation even with API environment credentials',async t=>{

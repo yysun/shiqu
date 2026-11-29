@@ -11,6 +11,7 @@ import {discoverLocalStories,discoveryNamespace} from '../server/local-story-dis
 import {readingPlan,buildReadingPlan,hydrateReadingPlan} from '../server/story-reading-inputs.ts';
 import {FileMedia} from '../server/media.ts';
 import {createApplication} from '../server/app.ts';
+import {createReaderProvider} from '../server/generation.ts';
 import {localSourceKey} from '../lib/reader-local-contract.ts';
 
 const selection={bookId:'zhuangzi',theme:'给我一个反转',artStyle:'ink-pencil',length:8,voice:false,productionPrompt:''};
@@ -46,6 +47,29 @@ test('suggestion effort isolates cached progress and unrelated review effort pre
  review='xhigh';await run(f,cache);assert.equal(f.calls.length,1);
  suggest='high';await run(f,cache);assert.equal(f.calls.length,2);
  suggest='medium';await run(f,cache);assert.equal(f.calls.length,2);
+});
+test('同名本地模型切换地址后，正式选题重新执行并复用各自缓存',async()=>{
+ const f=fixture(),media=memory(),cache=new StoryDiscoveryCache(media),calls=[];
+ const input={...selection,theme:'原典故事'};
+ const response=port=>withLocalBooks(createReaderProvider({
+  SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'fixture:local',SHIQU_LOCAL_MODEL_BASE_URL:`http://127.0.0.1:${port}/v1`,
+ },media,async(url,options)=>{
+  const body=JSON.parse(options.body),payload=JSON.parse(body.messages[1].content);
+  assert.equal(body.model,'fixture:local');assert.equal(url,`http://127.0.0.1:${port}/v1/chat/completions`);
+  const {source}=f.stories[0],title=port===11434?'一叶问道':'一事见真';
+  const matching=Boolean(body.response_format.json_schema.schema.properties.matches);
+  calls.push([port,matching?'match':'extract']);
+  const result=matching?{matches:payload.stories.map(({id})=>({id,verdict:'yes',reason:'人物经历变故后终于得知真相。',matchScore:90}))}:{
+   stories:[{title,description:f.stories[0].description,source:{sectionId:source.sectionId,firstUnit:source.firstUnit,lastUnit:source.lastUnit,continuations:[]}}],
+   note:'',scan:state(),
+  };
+  return Response.json({model:body.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});
+ }),f.books,media,cache);
+ const first=await response(11434).suggestions(input,[]);
+ const second=await response(11435).suggestions(input,[]);
+ assert.equal(first.stories[0].title,'一叶问道');assert.equal(second.stories[0].title,'一事见真');
+ assert.deepEqual((await response(11434).suggestions(input,[])).stories,first.stories);
+ assert.deepEqual(calls,[[11434,'extract'],[11434,'match'],[11435,'extract'],[11435,'match']]);
 });
 test('old caches without effort are not migrated into a newly configured effort namespace',async()=>{
  const f=fixture(),cache=new StoryDiscoveryCache(memory()),base=f.provider.status;

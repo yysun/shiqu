@@ -6,6 +6,8 @@
 
 SS 基线 `70b99a39`。维护者批准首次保存新提供方时升级为 v3，并明确暂不调用真实 Claude API。A2 的真实账户证据仍待验。
 
+实现提交 `87aad844`。独立检出发现部分新增行暂存位置有误，`51df6ed0` 修复。重新检出后类型检查、10 项定向用例和 Rust 格式检查通过。古典书库改动继续留在共享工作区。
+
 SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16,384 上下文。首个 `qwen3.5:latest` 请求超过 180 秒，重试和首次 `gemma4:e4b` 均返回可读 JSON，但由正式验收与编辑覆盖校验拒绝。AR 复核后用独立两幅《买椟还珠》样本保持请求与校验不变，`gemma4:e4b` 在 44.3 秒返回，三项校验通过。此次验证分镜审核适配的可行性，完整生产路径为独立验收。
 
 ## 设计与边界
@@ -27,17 +29,17 @@ SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16
 ### 2. 接通正式文字生成与绘图分工
 
 - [x] 完成 Messages 和 Chat Completions 适配，覆盖选题与核对、准备、提纲与分镜、审核、修订及已有文字停点。复用生产请求授权、取消、超时、安全错误和回执，不新增制作流水线。校验传入模型及连续的设置更改，让新请求使用新文字配置。发现缓存至少能区分不同本地地址下同名的模型，沿用现有缓存与调用合并机制，不写入密钥。
-- [ ] 在 `server/app.ts`、`server/provider-snapshot.ts`、制作协调器及相关入口中核对实际使用侧的就绪条件。从现有浏览器入口验证文字准备、确认与审核，通过正式 CLI 复现无图片配置的 `reviewed` 停点。图片缺失时展示待配置。检查 `server/dag-production.ts` 自动补记老故事快照的路径，防止新无图版本在仅保存全局图片设置时发图。读者明确应用图片设置并授权继续后，使用已有分镜和审核。保留旧版本可用快照及独立绘图凭据、暂停、只读、重试和版本围栏。
+- [x] 在 `server/app.ts`、`server/provider-snapshot.ts`、制作协调器及相关入口核对实际使用侧就绪条件。通过正式浏览器流程的受控试验和真实离线 CLI 验证无图文字停点。仅保存图片设置和重启不会发图，应用图片设置后仍需授权继续。旧图片快照在独立 CLI 中继续使用原凭据，并复用文字结果。
 
 ### 3. 读者能保存和切换提供方
 
-- [ ] 将两种选择、模型设置、Claude 密钥与可选图片状态贯通共用设置、CLI `--configure` 和启动覆盖、桌面私有运行传递及浏览器设置。确认共享格式决定后，用独立的 v1/v2、升级失败及新版本设置夹具覆盖 TS/Rust 互读、备份回退、修订冲突和密钥保留、替换、移除。密钥保存在本机共享设置的私有凭据表中，公开接口、作品库和证据均不包含明文凭据。
+- [x] 将两种选择、模型设置、Claude 密钥与可选图片状态贯通共用设置、CLI `--configure` 和启动覆盖、桌面私有运行传递及浏览器设置。独立夹具覆盖迁移、共享设置读取、修订冲突和密钥替换及移除。旧版 TS/Rust 拒绝 Node 写入的实际 v3 文件，从备份恢复后均读到原版 v2 设置、修订和合成密钥。
 - [x] 在现有设置页复用文本、图片、密钥和测试连接组件。分别显示用量来源、当前配置与已保存值。文字专用选项允许暂不设置图片，图片列表仍只有既有图片服务。用 `pnpm desktop:preview` 核对控制台入口，实际表单连接隔离的正式服务。在应用内浏览器核对桌面和窄屏，前后原图和 PDF 已归档。[界面审查](../../../../reviews/2026/11/29/generation-provider-access/review.md)
 - [x] 同步 `README.md`、`desktop/README.md`、`.docs/user-guide.md`、`.docs/development.md`、`.env.example` 和 CLI 帮助。同步 `skills/shiqu/SKILL.md` 与 `.docs/use-as-skill.md`，说明旧 Claude CLI 用法、Claude API 赠额与收费、Ollama 本地范围、独立图片设置、文字停点和共享设置回退。
 
 ### 4. 用正式入口验收并回归现有配置
 
-- [ ] 按[验收场景](../../../../tests/test-generation-provider-access.md)覆盖 `tests/system-settings.test.mjs`、`tests/browser-provider-settings.test.mjs`、`tests/separate-providers-flow.test.mjs` 和生产快照用例的相关边界。优先补充现有场景。新增测试登记 `tests/manifest.json` 和 `covers`，新增源码映射 `scripts/test-plan.mjs`。先用 `pnpm test:related` 或 `node --test` 做直接迭代，交付前预览 `pnpm test:changed --plan`，共享 checkout 执行 `pnpm test:pr --files` 限定本任务。运行 `pnpm typecheck`、`pnpm lint` 及对应原生检查。按影响执行 `pnpm test:models`、`pnpm test:startup`、`pnpm test:loopback` 和相应安全覆盖。
+- [x] 按[验收场景](../../../../tests/test-generation-provider-access.md)补充现有用例并登记覆盖。通过影响检查、类型检查、lint、原生 32 项、模型 497 项、启动 218 项、本机 loopback 185 项和安全保障检查。新加的端口缓存、实际 307、超时及 Codex 登录目录断言另行定向通过。
 - [ ] 验收 Ollama 断网至文字审核并回归已有 Codex 默认或自定义目录、文字和绘图组合、已有 Gemini/OpenAI 密钥及老图片快照。按授权安排一次隔离 Claude API 短故事至审核通过，保留请求和用量回执中的非敏感证据。未获准的真实调用保留待验，不能由 mock 或连接检查替代。仅在 S1 的官方适用范围内执行相应订阅试验，记录已确认的能力与用量。
 
 ## 架构审查
@@ -49,3 +51,9 @@ AR risk: non-low — 共享设置格式、凭据和生产派发边界同时变�
 AR review round: 2; reviewer: reused
 
 独立复审核对了本地云转发边界、浏览器和 CLI 的无图文字入口、仅保存图片设置及重启时的派发行为，以及 Claude 请求的重定向和真实 schema 探针。共享设置升级与真实 Claude 调用的授权仍在相应步骤前确认。本阶段只更新计划及验收文档。
+
+## 实现复核
+
+CR passed: no major findings. 第 3 轮独立复核覆盖浏览器地址复位、文字与绘图就绪分工、CLI 旧快照凭据和响应体取消，再核对受控 Claude 审片修订。
+
+本地和受控验收证据见[验收记录](../../../../tests/test-generation-provider-access.md#验收记录)。真实 Claude API 按维护者决定暂缓。Claude 和 Gemini 个人订阅的正式队列与续跑适用性仍待 S1。
