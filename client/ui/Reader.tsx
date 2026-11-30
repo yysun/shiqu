@@ -58,7 +58,6 @@ import StoryScript from './StoryScript';
 import StorySceneList from './StorySceneList';
 import {discoveryThemePresets} from '@/lib/reader-discovery-themes';
 import StoryDiscoveryForm,{discoveryThemes} from './StoryDiscoveryForm';
-import StoryCardSearch from './StoryCardSearch';
 import StoryEmbeddingSettings from './StoryEmbeddingSettings';
 import StoryCreationSetup from './StoryCreationSetup';
 import StoryReselection from './StoryReselection';
@@ -195,13 +194,13 @@ export default function Reader(){
  },[presentationId,presentationRead]);
  const [providerAllowed,setProviderAllowed]=useState(false),[providerOpen,setProviderOpen]=useState(0);
  const [providerRuntime,setProviderRuntime]=useState<ProviderSettingsView['runtime']|null>(null);
- const [searchOpen,setSearchOpen]=useState(false),[embeddingOpen,setEmbeddingOpen]=useState(false);
+ const [embeddingOpen,setEmbeddingOpen]=useState(false);
  useEffect(()=>{
   const open=()=>{
    if(location.hash==='#provider-settings'){setTab('me');setProviderOpen(n=>n+1);}
    if(location.hash==='#embedding-settings'){
     history.replaceState(history.state,'',location.pathname+location.search);
-    setSearchOpen(false);setTab('me');setEmbeddingOpen(true);
+    setTab('me');setEmbeddingOpen(true);
    }
   };
   open();window.addEventListener('hashchange',open);
@@ -729,8 +728,7 @@ export default function Reader(){
  const discoverLead=<><section className="yu-intro"><div><p className="yu-kicker">把片刻，留给一个好故事</p><h1>今天，想遇见<br/>什么<span>故事</span>？</h1></div><span className="yu-stamp">古意<br/>新生</span></section>
  <RecentStories key={heroes.map(h=>h.story.id).join('|')} items={heroes} loading={libraryLoading} bookName={bookName} onOpen={open} activeStoryId={heroStoryId} onActiveStoryChange={setHeroStoryId}/>
  <button className="yu-new-story-link" onClick={()=>choose()}><Sparkles size={16}/><span>生成我的故事</span><ArrowRight size={16}/></button></>;
- // 新建页的表单已含按章节/按故事/按主题，书目不再显示独立检索入口（新建页无法显示该面板）。
- const bookGrid=(searchLink:boolean)=><section className="yu-section"><div className="yu-section-title"><h2>从一本书开始</h2>{searchLink&&<StoryFlowAction onClick={()=>{setSearchOpen(true);setTab('discover');}}><Search size={14}/>查章节、找故事</StoryFlowAction>}</div><div className="yu-books">{availableChoices.map((b,i)=>{
+ const discoverBooks=<section className="yu-section"><div className="yu-section-title"><h2>从一本书开始</h2></div><div className="yu-books">{availableChoices.map((b,i)=>{
   const indexed=semanticIndexBooks.find(book=>book.id===b.id);
   const indexLabel=indexed?'yu-book-index-'+b.id:undefined;
   return <button key={b.id} onClick={()=>choose(b.id)} aria-label={'选择'+b.title} aria-describedby={indexLabel}>
@@ -742,7 +740,6 @@ export default function Reader(){
    <strong>{b.title}</strong><small>{b.note}</small>
   </button>;
  })}</div></section>;
- const discoverBooks=bookGrid(true);
  const discoverMoods=<section className="yu-section yu-theme-section"><div className="yu-section-title"><h2>或者，跟着心情走</h2><Sparkles size={17}/></div><div className="yu-moods">{moods.map((m,i)=><button key={m} className={selection.theme===m?'selected':''} onClick={()=>{choose(selection.bookId,m,false);}}>{i===0&&<Sparkles size={13}/>} {m}</button>)}</div></section>;
  const discoverSurprise=<button className="yu-surprise" onClick={()=>{const b=availableChoices[Math.floor(Math.random()*(availableChoices.length-1))];choose(b.id,moods[Math.floor(Math.random()*(moods.length-1))]);}}><span><Feather size={24}/></span><div><strong>不挑了，给我一个故事</strong><small>让偶然替你翻开第一页</small></div><ArrowRight size={19}/></button>;
  const discoverNote=<div className="yu-generation-note"><Sparkles size={13}/><p>故事、画面与文字，由 AI 为这一次阅读生成。</p></div>;
@@ -843,11 +840,11 @@ export default function Reader(){
  const openingStory=opening&&<p className="yu-inline-status" role="status">正在打开故事…</p>;
  const phoneTree=<>
  {story?readerMain:<>
- <header className="yu-header"><button className="yu-logo" onClick={()=>{setSearchOpen(false);setTab('discover');}} aria-label="拾趣，返回发现"><span><Feather size={22}/></span><strong>拾趣</strong><i/></button><span className="yu-header-note">片刻入戏，久久回味</span><button className="yu-avatar" onClick={()=>{setSearchOpen(false);setTab('me');}} aria-label="设置"><Settings size={19}/></button></header>
+ <header className="yu-header"><button className="yu-logo" onClick={()=>setTab('discover')} aria-label="拾趣，返回发现"><span><Feather size={22}/></span><strong>拾趣</strong><i/></button><span className="yu-header-note">片刻入戏，久久回味</span><button className="yu-avatar" onClick={()=>setTab('me')} aria-label="设置"><Settings size={19}/></button></header>
  <main className="yu-home" data-main="">
- {searchOpen?<StoryCardSearch books={availableChoices} onClose={()=>setSearchOpen(false)}/>:<>{openingStory}{tab==='discover'?<>{discoverLead}{discoverBrowse}</>:tab==='shelf'?shelfView:profileView}</>}
+ {openingStory}{tab==='discover'?<>{discoverLead}{discoverBrowse}</>:tab==='shelf'?shelfView:profileView}
  </main>
- <nav className="yu-tabbar" aria-label="主导航">{[{id:'discover',title:'发现',Icon:Compass},{id:'shelf',title:'书架',Icon:BookOpen},{id:'me',title:'设置',Icon:Settings}].map(({id,title,Icon})=><button key={id} className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>{setSearchOpen(false);setTab(id);window.scrollTo({top:0,behavior:'instant'});}}><Icon size={22} strokeWidth={tab===id?2:1.6}/><span>{title}</span>{tab===id&&<i/>}</button>)}</nav>
+ <nav className="yu-tabbar" aria-label="主导航">{[{id:'discover',title:'发现',Icon:Compass},{id:'shelf',title:'书架',Icon:BookOpen},{id:'me',title:'设置',Icon:Settings}].map(({id,title,Icon})=><button key={id} className={tab===id?'active':''} aria-current={tab===id?'page':undefined} onClick={()=>{setTab(id);window.scrollTo({top:0,behavior:'instant'});}}><Icon size={22} strokeWidth={tab===id?2:1.6}/><span>{title}</span>{tab===id&&<i/>}</button>)}</nav>
  </>}
  {configureSheet}
  {sceneSheet}
@@ -871,10 +868,10 @@ export default function Reader(){
   onOpen:openDocked,onResume:(session:ShelfSession)=>openWorkflow(session.id,true),onCreate:()=>navigate('create'),
   productionDock:{active:!sideContent,show:backToShelf,layout:(grid:ReactNode,productions:ReactNode)=><DesktopLibrary shelf={grid} reader={sideContent} productions={productions}/>},
  }):<DesktopLibrary shelf={shelfView}/>;
- const tabContent=tab==='shelf'?desktopLibrary:tab==='me'?profileView:<div className="yu-discover">{searchOpen?<StoryCardSearch books={availableChoices} onClose={()=>setSearchOpen(false)}/>:<><div className="yu-discover-lead">{discoverLead}</div><div className="yu-discover-browse">{discoverBrowse}</div></>}</div>;
+ const tabContent=tab==='shelf'?desktopLibrary:tab==='me'?profileView:<div className="yu-discover"><div className="yu-discover-lead">{discoverLead}</div><div className="yu-discover-browse">{discoverBrowse}</div></div>;
  // 桌面新建页：选择在左（或上），内联表单在右（或下），与手机面板共用表单组件与属性。
  const createPage=view.kind==='create'&&<main className="yu-home yu-desktop-main" data-main=""><DesktopCreate
-  choices={<>{bookGrid(false)}{discoverMoods}{discoverSurprise}</>}
+  choices={<>{discoverBooks}{discoverMoods}{discoverSurprise}</>}
   form={discoveryForm}/></main>;
  // 桌面阅读：舞台加可选侧栏（分镜列表或原文）；侧栏里选分镜只翻页，不关闭侧栏。
  const readerPanel=view.kind!=='reader'||!story?null:view.panel==='scenes'?<StorySceneList story={story} page={page} onSelect={goToPage}/>:view.panel==='source'?<><StorySource key={story.id} story={story} book={bookName(story)}/><StoryPublicationDetails story={story}/></>:null;
