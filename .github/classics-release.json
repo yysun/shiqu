@@ -1,0 +1,12 @@
+{
+  "sourceCommit": "11f163e798b064594185a64c711c8a8ebca4f5b4",
+  "version": "0.19.0",
+  "corpus": "4b9de539ce8db6c1a4334ff4ac283cd09e19593f7d969b56e15604aec2282399",
+  "model": {
+    "name": "qwen3-embedding:0.6b",
+    "digest": "ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+    "dimensions": 1024,
+    "encoding": "story-card-title-summary-v1"
+  },
+  "sha256": "7cf299504c957be5d6d5830f3e25f835f3115006fccde68673d7cf4ffd9b3c87"
+}
