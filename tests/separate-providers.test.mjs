@@ -106,18 +106,15 @@ test('settings keep the image provider optional, scoped to active credentials an
  assert.equal(resetProviderSettings({...defaultSystemSettings(f.library),imageProvider:'codex'}).imageProvider,undefined);
 });
 
-test('invocation overrides select the image provider and its key for one run without saving',async t=>{
+test('old invocation variables cannot change the saved image provider or its key',async t=>{
  const f=await temporary(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
  store.save({provider:'openai',imageProvider:'gemini',providerConfigured:true},[{provider:'openai',value:'saved-openai'},{provider:'gemini',value:'saved-gemini'}]);
  const revision=store.revision(),saved=effectiveProviderVariables(store,{});
  assert.equal(saved.SHIQU_IMAGE_PROVIDER,'gemini');assert.equal(saved.GEMINI_API_KEY,'saved-gemini');assert.ok(providerReady(saved));
- const override=effectiveProviderVariables(store,{SHIQU_IMAGE_PROVIDER:'openai'});
- assert.equal(override.SHIQU_IMAGE_PROVIDER,undefined);assert.equal(override.GEMINI_API_KEY,undefined);assert.ok(providerReady(override));
- const env=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'codex',GEMINI_API_KEY:'env-only'});
- assert.equal(env.SHIQU_IMAGE_PROVIDER,'gemini');assert.equal(env.GEMINI_API_KEY,'env-only');assert.equal(env.OPENAI_API_KEY,undefined);
+ assert.deepEqual(effectiveProviderVariables(store,{SHIQU_IMAGE_PROVIDER:'openai'}),saved);
+ assert.deepEqual(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'codex',GEMINI_API_KEY:'env-only'}),saved);
+ assert.deepEqual(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'readonly',SHIQU_IMAGE_PROVIDER:'invalid'}),saved);
  assert.equal(providerReady({SHIQU_AI_PROVIDER:'codex',SHIQU_IMAGE_PROVIDER:'gemini'}),false);
- assert.equal(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'readonly',SHIQU_IMAGE_PROVIDER:'invalid'}).SHIQU_AI_PROVIDER,'readonly');
- assert.throws(()=>effectiveProviderVariables(store,{SHIQU_IMAGE_PROVIDER:'invalid'}),/SHIQU_IMAGE_PROVIDER/);
  assert.equal(store.revision(),revision);assert.equal(store.key('gemini'),'saved-gemini');assert.equal(store.settings().imageProvider,'gemini');
 });
 
@@ -150,14 +147,7 @@ test('desktop checks each side with its own key and model, without generating co
  assert.equal(same.ok,true);assert.deepEqual(requests.map(r=>r.url),['https://api.openai.com/v1/models/text-model','https://api.openai.com/v1/models/gpt-image-2.5-sunburst']);
 });
 
-test('invocation-only Claude text draws only through an explicit image provider with that provider key',async t=>{
- const f=await temporary(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
- store.save({provider:'openai',providerConfigured:true},{provider:'openai',value:'saved-openai'});
- const plain=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'claude'});
- assert.equal(plain.SHIQU_IMAGE_PROVIDER,undefined);assert.equal(plain.OPENAI_API_KEY,'');assert.ok(providerReady(plain));
- const drawing=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'claude',SHIQU_IMAGE_PROVIDER:'openai'});
- assert.equal(drawing.SHIQU_IMAGE_PROVIDER,'openai');assert.equal(drawing.OPENAI_API_KEY,'saved-openai');assert.equal(drawing.GEMINI_API_KEY,undefined);assert.ok(providerReady(drawing));
- assert.equal(providerReady({SHIQU_AI_PROVIDER:'deepseek',DEEPSEEK_API_KEY:'k',SHIQU_IMAGE_PROVIDER:'gemini'}),false);
+test('the controlled Claude Code adapter delegates image work to the explicit image provider',async()=>{
  const c=controlled(),media=memoryMedia();
  const provider=createReaderProvider({SHIQU_AI_PROVIDER:'claude',SHIQU_IMAGE_PROVIDER:'gemini',GEMINI_API_KEY:'controlled'},media,c.transport,{async status(){return {configured:true};},async run(){assert.fail('Claude must not draw');}});
  assert.equal((await provider.status()).imageProvider,'gemini');await provider.generator().image(makePlan(8),0,'story','');assert.equal(c.calls.gemini.length,1);

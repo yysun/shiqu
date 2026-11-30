@@ -18,10 +18,10 @@ test('dev uses saved Google settings and ignores conflicting project .env withou
  await assertStopped(server);assert.deepEqual(await savedStartupState(f),before);
 });
 
-test('dev shell overrides saved Google configuration only for the current invocation',{timeout:45000},async t=>{
+test('dev shell can select a library while generation uses saved Google settings',{timeout:45000},async t=>{
  const f=await checkoutFixture(t);saveGoogle(f);const before=await savedStartupState(f),library=path.join(f.root,'explicit-shelf');
  const server=await startDevelopment(t,f,{variables:{SHIQU_AI_PROVIDER:'readonly',SHIQU_DATA_DIR:library}});
- const status=await (await fetch(server.origin+'/api/reader/status')).json();assert.equal(status.provider,'readonly');assert.equal(status.configured,false);assert.ok(server.output().includes(library));assert.ok(existsSync(path.join(library,'shiqu.sqlite')));assert.equal(existsSync(f.locations.library),false);
+ const status=await (await fetch(server.origin+'/api/reader/status')).json();assert.equal(status.provider,'gemini');assert.equal(status.configured,true);assert.equal(status.models.text,'saved-google-text');assert.ok(server.output().includes(library));assert.ok(existsSync(path.join(library,'shiqu.sqlite')));assert.equal(existsSync(f.locations.library),false);
  await assertStopped(server);assert.deepEqual(await savedStartupState(f),before);
 });
 

@@ -86,6 +86,8 @@ export async function productionFixture(t,provider='codex',variables={},storage=
   }
   if(String(url).endsWith('/chat/completions')&&provider==='local'){
    const body=JSON.parse(options.body),value=await planned(body.messages[1].content,body.response_format.json_schema.schema);
+   control.compatibleRequests??=[];
+   control.compatibleRequests.push({url:String(url),authorization:new Headers(options.headers).get('authorization'),redirect:options.redirect});
    control.textVia.add('local');
    return Response.json({model:body.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(value)}}]});
   }
@@ -98,11 +100,12 @@ export async function productionFixture(t,provider='codex',variables={},storage=
    control.textVia.add('claude-api');
    return Response.json({model:body.model,stop_reason:'end_turn',usage:{input_tokens:12,output_tokens:34},content:[{type:'text',text:JSON.stringify(value)}]});
   }
-  if(provider==='deepseek'){
+  if(provider==='deepseek'&&String(url).startsWith('https://api.deepseek.com/')){
    assert.equal(String(url),'https://api.deepseek.com/responses','No external source/inference request');
    assert.equal(options.headers.Authorization,'Bearer controlled');
    const body=JSON.parse(options.body),payload=JSON.parse(body.input[0].content),value=geminiEvidenceAnswer(await planned(body.input[0].content,body.text.format.schema),payload,body.text.format.schema);
-   return Response.json({status:'completed',id:'controlled',model:'deepseek-flash',usage:{input_tokens:1,output_tokens:1},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
+   control.textVia.add('deepseek');
+   return Response.json({status:'completed',id:'controlled',model:body.model,usage:{input_tokens:1,output_tokens:1},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
   }
   assert.match(String(url),/^https:\/\/generativelanguage.googleapis.com\//,'No external source/inference request');
   const body=JSON.parse(options.body),parts=body.contents[0].parts;

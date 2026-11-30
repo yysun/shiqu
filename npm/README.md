@@ -18,7 +18,9 @@ npx @apprun/shiqu
 
 按提示选择书库和生成服务，打开终端打印的网址即可使用。同一可信 Wi-Fi 下，手机可扫描终端二维码接着读。保持终端运行。按 Ctrl+C 等当前步骤保存后停服；提示后再按一次可立即停止。[CLI 使用说明](https://github.com/yysun/shiqu/blob/main/.docs/user-guide.md#cli-启动)
 
-在本机或可信局域网地址打开「设置 → 生成服务与模型」，可修改与桌面/CLI/技能共用的提供方、模型、推理和 API 密钥。页面区分已保存值与新任务配置；保存后用于新任务，无需重启，显式环境/配置文件覆盖仍优先。已保存密钥不会返回浏览器，手机也可通过可信局域网地址编辑；互联网隧道和跨站页面不提供此能力。局域网设备共享配置权限，新输入密钥经 HTTP 提交，仅在可信网络使用。
+macOS 和 Linux 的 CLI 在未保存生成服务时默认使用 Codex 订阅，先用 `codex login` 登录。Windows 首次从终端直接启动会询问生成服务。三平台复用已保存的配置，可用 `--configure` 修改，脚本可用 `config set --input -`。Windows 尚未配置时，无人值守启动和显式 `--config` 仍支持临时环境配置。OpenAI 兼容文字可填写本机 Ollama 或自定义 HTTPS Base URL，远程服务可保存独立密钥。
+
+在本机或可信局域网地址打开「设置 → 生成服务与模型」，可修改与桌面/CLI/技能共用的提供方、模型、推理和 API 密钥。桌面、CLI 与技能从同一配置读取，保存后用于新任务。已保存密钥不会返回浏览器，手机也可通过可信局域网地址编辑；互联网隧道和跨站页面不提供此能力。局域网设备共享配置权限，新输入密钥经 HTTP 提交，仅在可信网络使用。
 
 ### 2. Desktop：下载安装
 
@@ -105,7 +107,7 @@ pnpm run cli books index-import 世说新语 .data/story-index-build/shishuo.sql
 | 参数 | 用途 |
 | --- | --- |
 | `--port PORT`, `--host ADDRESS` | HTTP 端口（默认 3000）与监听地址（默认 0.0.0.0）；仅限本机访问时使用 `--host 127.0.0.1` |
-| `--data-dir DIR`, `--config FILE` | 指定书库目录，或加载指定的环境配置文件 |
+| `--data-dir DIR`, `--config FILE` | 指定书库目录，或加载端口等启动参数 |
 | `--configure`, `--reset-providers` | 配置或清除已保存的生成服务设置与密钥 |
 | `--backup DIR`, `--verify-backup DIR`, `--restore DIR`, `--diagnostics FILE` | 维护命令的参数形式，每次单独执行一项 |
 | `--help`, `--version` | 查看启动帮助或当前版本 |

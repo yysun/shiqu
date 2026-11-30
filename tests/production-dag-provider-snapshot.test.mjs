@@ -27,7 +27,11 @@ test('only drawing credentials determine whether an image snapshot is available'
  assert.deepEqual(providerForSnapshot(openai,{SHIQU_AI_PROVIDER:'gemini',GEMINI_API_KEY:'k'},media),{available:false,reason:'snapshot-unavailable'});
  assert.equal(providerForSnapshot(openai,{SHIQU_AI_PROVIDER:'gemini',OPENAI_API_KEY:'k2'},media).available,true);
  const textOnly=currentSnapshot({SHIQU_AI_PROVIDER:'deepseek',DEEPSEEK_API_KEY:'k'});
+ assert.deepEqual(textOnly,{provider:'readonly',models:{image:null}});
  assert.equal(providerForSnapshot(textOnly,{DEEPSEEK_API_KEY:'k'},media).available,false);
+ const legacy={provider:'deepseek',imageProvider:'openai',models:{image:'legacy-drawing'}};
+ assert.equal(snapshotVariables(legacy,{DEEPSEEK_API_KEY:'k'}).OPENAI_IMAGE_MODEL,'legacy-drawing');
+ assert.equal(providerForSnapshot(legacy,{OPENAI_API_KEY:'drawing-only'},media).available,true);
 });
 
 test('Codex drawing keeps its selected invocation model or omits it for the local default',()=>{

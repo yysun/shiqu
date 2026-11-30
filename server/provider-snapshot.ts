@@ -12,13 +12,13 @@ export type {ModelSnapshot};
 
 const imageModelVariable:Record<string,string>={gemini:'GEMINI_IMAGE_MODEL',openai:'OPENAI_IMAGE_MODEL',codex:'CODEX_MODEL'};
 
-/** 读取版本仍使用的图片密钥。显式启动值也可清空该密钥。 */
-export function snapshotCredentials(snapshot:{provider:string;imageProvider?:string},variables:Variables,store:Pick<SystemSettingsStore,'key'>,overrides:Variables):Variables{
+/** 从共享设置补齐当前版本仍使用的图片服务密钥。 */
+export function snapshotCredentials(snapshot:{provider:string;imageProvider?:string},variables:Variables,store:Pick<SystemSettingsStore,'key'>):Variables{
  const next={...variables};
  for(const name of new Set([snapshot.provider,snapshot.imageProvider])){
   if(name!=='gemini'&&name!=='openai')continue;
   const variable=providerKeyVariables[name];
-  if(typeof overrides[variable]==='string'||next[variable]?.trim())continue;
+  if(next[variable]?.trim())continue;
   const saved=store.key(name);if(saved)next[variable]=saved;
  }
  return next;
@@ -28,7 +28,7 @@ export function snapshotCredentials(snapshot:{provider:string;imageProvider?:str
 export function currentSnapshot(variables:Variables):ModelSnapshot{
  const {provider,imageProvider,models}=runtimeConfiguration(variables);
  // 显式记录空绘图选择，避免后续只改全局设置就给已确认版本自动补记图片服务。
- const imageSide=imageProvider||(provider==='local'||provider==='claude-api'?'readonly':provider);
+ const imageSide=imageProvider||(provider==='local'||provider==='claude-api'||provider==='deepseek'?'readonly':provider);
  const image=imageSide==='codex'?variables.CODEX_MODEL?.trim()||null:models.image||null;
  return {provider:imageSide,models:{image}};
 }

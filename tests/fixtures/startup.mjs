@@ -35,10 +35,11 @@ export async function freeStartupPort(){
  const socket=createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');const port=socket.address().port;
  await new Promise(resolve=>socket.close(resolve));return port;
 }
-export function startFixtureCli(f,args=[],variables={}){
+export function startFixtureCli(f,args=[],variables={},input){
  const source=new URL('../../server/cli.ts',import.meta.url).href;
  const program=`globalThis.fetch=async()=>{throw Error('TEST_EXTERNAL_NETWORK_DISABLED')};const {runCli}=await import(${JSON.stringify(source)});try{await runCli(process.argv[1],process.argv.slice(2))}catch(error){console.error(error.message);process.exitCode=1}`;
- const child=spawn(process.execPath,['--experimental-strip-types','--input-type=module','-e',program,f.root,...args],{cwd:f.root,env:{...f.env,...variables},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['--experimental-strip-types','--input-type=module','-e',program,f.root,...args],{cwd:f.root,env:{...f.env,...variables},stdio:[input===undefined?'ignore':'pipe','pipe','pipe']});
+ if(input!==undefined)child.stdin.end(JSON.stringify(input));
  let output='';child.stdout.on('data',chunk=>output+=chunk);child.stderr.on('data',chunk=>output+=chunk);
  const exit=once(child,'exit');
  async function stop(){if(child.exitCode!==null||child.signalCode!==null)return;child.kill('SIGTERM');const timer=setTimeout(()=>child.kill('SIGKILL'),5000);try{await exit;}finally{clearTimeout(timer);}}

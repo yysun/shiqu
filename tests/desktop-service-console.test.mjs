@@ -9,6 +9,7 @@ import {get} from 'node:http';
 import {startupFixture,freeStartupPort} from './fixtures/startup.mjs';
 import {historicalLibrary} from './fixtures/historical-library.mjs';
 import {SystemSettingsStore} from '../server/system-settings.ts';
+import {callCliService} from '../server/cli-service.ts';
 import {startDesktop,desktopFailure} from '../server/desktop.ts';
 import {browserProviderSettings} from '../server/browser-provider-settings.ts';
 import {effectiveProviderVariables} from '../server/cli-setup.ts';
@@ -18,10 +19,10 @@ import {checkProviderVariables} from '../server/provider-runtime.ts';
 import {providerSettingsPath as route} from '../lib/provider-settings.ts';
 import {privateNetworkAddress} from '../server/provider-settings-access.ts';
 const failNetwork=async()=>{throw Error('禁止测试外网请求');};
-async function fixture(t,patch={},overrides={},transport=failNetwork){
+async function fixture(t,patch={},key,transport=failNetwork){
  const f=await startupFixture(t),file=path.join(f.root,'native-config','desktop.sqlite'),library=path.join(f.root,'console-library');
- const store=new SystemSettingsStore(file,library),settings=store.save({port:await freeStartupPort(),...patch});store.close();
- const events=[],runtime=await startDesktop(settings,'',f.root,{settingsFile:file,overrides,onStatus:value=>events.push(value),transport});f.defer(()=>runtime.stop());
+ const store=new SystemSettingsStore(file,library),settings=store.save({port:await freeStartupPort(),...patch},key?{provider:patch.provider,value:key}:undefined);store.close();
+ const events=[],runtime=await startDesktop(settings,'',f.root,{settingsFile:file,onStatus:value=>events.push(value),transport});f.defer(()=>runtime.stop());
  const base=runtime.status.url,read=()=>fetch(base+route),save=body=>fetch(base+route,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify(body)});
  return {...f,file,library,settings,events,runtime,base,read,save,store:()=>new SystemSettingsStore(file,library,{existingOnly:true})};
 }
@@ -32,7 +33,7 @@ test('desktop stop tracks a provider settings check and force-stop aborts it', {
   started.resolve();
   signal.addEventListener('abort',()=>{cancelled.resolve();reject(signal.reason);},{once:true});
  });
- const f=await fixture(t,{provider:'gemini',providerConfigured:true},{GEMINI_API_KEY:'controlled'},transport);
+ const f=await fixture(t,{provider:'gemini',providerConfigured:true},'controlled',transport);
  const {revision}=await (await f.read()).json();
  const pending=f.save({action:'check',expectedRevision:revision}).catch(()=>undefined);
  await started.promise;
@@ -52,13 +53,31 @@ test('fresh desktop starts without generation setup; reader works and generation
  assert.equal(response.status,503);assert.match((await response.json()).error,/配置生成服务/);assert.deepEqual(await(await fetch(f.base+'/api/reader/sessions')).json(),[]);
  for(const route of ['/__desktop/library','/desktop/settings','/api/local/start','/api/local/quit'])assert.equal((await fetch(f.base+route)).status,404);
 });
-test('desktop uses the exact native store and invocation overrides; new-job configuration and supervisor summary agree',async t=>{
- const f=await fixture(t,{provider:'gemini',providerConfigured:true,textModel:'saved-text'}, {GEMINI_API_KEY:'synthetic-override-key',GEMINI_TEXT_MODEL:'runtime-text',SHIQU_REASONING_PLAN:'medium'});
- let view=await(await f.read()).json();assert.equal(view.runtime.models.text,'runtime-text');assert.equal(view.runtime.taskReasoningEfforts.plan,'medium');assert.equal(view.restartRequired,false);assert.deepEqual(view.overrides,['GEMINI_API_KEY','GEMINI_TEXT_MODEL','SHIQU_REASONING_PLAN']);
+test('接入已运行桌面的 CLI 用缺省 Codex，保留显式关闭生成',{skip:process.platform==='win32'},async t=>{
+ const f=await fixture(t,{codexPath:'/shiqu-controlled-codex-not-installed'});
+ const run=(args,input)=>callCliService(f.root,f.library,args,f.root,{...f.env,SHIQU_AI_PROVIDER:'gemini',GEMINI_API_KEY:'synthetic-ignore'},input);
+ const original={kind:'original',title:'隔离测试',text:'一位旅人站在村口，决定等到天亮再启程。'};
+ const {session}=await run(['stories','create','--input','-'],{original});
+ await run(['stories','resume',session.id]);
+ assert.equal((await (await f.read()).json()).settings.provider,'gemini');
+ const attempt=await run(['run',session.id,'--until','reviewed','--timeout','2']);
+ assert.equal(attempt.reason,'blocked');
+ assert.match(attempt.session.lifecycle.faults[0].message,/未找到 Codex CLI/);
+ const configured=(await(await f.read()).json()).settings;
+ assert.equal(configured.provider,'codex');
+ assert.equal((await f.save(edit(await(await f.read()).json(),{provider:'readonly'}))).status,200);
+ const stopped=await run(['run',session.id,'--until','reviewed','--timeout','2']).catch(error=>({code:error.code}));
+ assert.ok(stopped.reason==='blocked'||stopped.code==='PROVIDER_UNAVAILABLE');
+ assert.equal((await(await f.read()).json()).settings.provider,'readonly');
+});
+
+test('desktop uses the exact native store; new-job configuration and supervisor summary agree',async t=>{
+ const f=await fixture(t,{provider:'gemini',providerConfigured:true,textModel:'saved-text'},'synthetic-initial-key');
+ let view=await(await f.read()).json();assert.equal(view.runtime.models.text,'saved-text');assert.equal(view.restartRequired,false);assert.equal(Object.hasOwn(view,'overrides'),false);
  let response=await f.save(edit(view,{textModel:'new-saved-text'},{keyAction:'replace',key:'synthetic-saved-key'}));assert.equal(response.status,200);view=await response.json();assert.equal(view.restartRequired,false);assert.equal(f.runtime.status.restartRequired,false);
- response=await f.save(edit(view,{imageModel:'changed-image'}));view=await response.json();assert.equal(view.restartRequired,false);assert.equal(f.runtime.status.restartRequired,false);assert.equal(view.runtime.models.image,'changed-image');assert.equal(f.runtime.status.provider.models.text,'runtime-text');
+ response=await f.save(edit(view,{imageModel:'changed-image'}));view=await response.json();assert.equal(view.restartRequired,false);assert.equal(f.runtime.status.restartRequired,false);assert.equal(view.runtime.models.image,'changed-image');assert.equal(f.runtime.status.provider.models.text,'new-saved-text');
  const store=f.store();assert.equal(store.settings().textModel,'new-saved-text');assert.equal(store.key('gemini'),'synthetic-saved-key');assert.equal(store.settings().port,f.settings.port);store.close();
- assert.equal(existsSync(f.locations.settings),false,'platform-derived settings store is never created');assert.doesNotMatch(JSON.stringify(view)+JSON.stringify(f.runtime.status),/synthetic-override-key|synthetic-saved-key/);
+ assert.equal(existsSync(f.locations.settings),false,'platform-derived settings store is never created');assert.doesNotMatch(JSON.stringify(view)+JSON.stringify(f.runtime.status),/synthetic-initial-key|synthetic-saved-key/);
 });
 test('missing/corrupt desktop store fails safely for read/save/check/reset without replacement',async t=>{
  const f=await fixture(t),view=await(await f.read()).json();await rm(f.file);
@@ -69,14 +88,14 @@ test('missing/corrupt desktop store fails safely for read/save/check/reset witho
  await writeFile(f.file,'private-corrupt-bytes');assert.equal((await f.read()).status,503);assert.equal(readFileSync(f.file,'utf8'),'private-corrupt-bytes');assert.equal(existsSync(f.locations.settings),false);
 });
 test('saved connection check ignores drafts, checks metadata only; reset preserves native fields and rejects stale revisions',async t=>{
- const f=await startupFixture(t),store=f.store();store.save({provider:'gemini',providerConfigured:true,codexPath:'/native/codex',codexHome:'/native/login',internetEnabled:true,cloudflaredPath:'/native/cloudflared',port:3456},{provider:'gemini',value:'synthetic-private-key'});
- const overrides={GEMINI_TEXT_MODEL:'overridden-text'},variables=effectiveProviderVariables(store,overrides),calls=[];
- const handler=browserProviderSettings({variables,overrides,ports:[3456],locations:f.locations,existingOnly:true,transport:async(url,options)=>{calls.push({url,options});return Response.json({});}});
+ const f=await startupFixture(t),store=f.store();store.save({provider:'gemini',providerConfigured:true,textModel:'saved-text',codexPath:'/native/codex',codexHome:'/native/login',internetEnabled:true,cloudflaredPath:'/native/cloudflared',port:3456},{provider:'gemini',value:'synthetic-private-key'});
+ const variables=effectiveProviderVariables(store,{GEMINI_TEXT_MODEL:'legacy-text'}),calls=[];
+ const handler=browserProviderSettings({variables,ports:[3456],locations:f.locations,existingOnly:true,transport:async(url,options)=>{calls.push({url,options});return Response.json({});}});
  const base='http://127.0.0.1:3456',send=body=>handler(new Request(base+route,{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify(body)}),{remoteAddress:'127.0.0.1'});
- const before=store.snapshot();let response=await send({action:'check',expectedRevision:before.revision});assert.equal(response.status,200);assert.equal((await response.json()).ok,true);assert.equal(calls.length,2);assert.ok(calls.some(c=>c.url.endsWith('/overridden-text')));assert.ok(calls.every(c=>c.options.body===undefined&&c.options.method===undefined));
+ const before=store.snapshot();let response=await send({action:'check',expectedRevision:before.revision});assert.equal(response.status,200);assert.equal((await response.json()).ok,true);assert.equal(calls.length,2);assert.ok(calls.some(c=>c.url.endsWith('/saved-text')));assert.ok(calls.every(c=>c.options.body===undefined&&c.options.method===undefined));
  response=await send({action:'check',expectedRevision:before.revision,settings:{textModel:'unsaved'}});assert.equal(response.status,400);assert.equal(calls.length,2);
  store.save({port:3457});assert.equal((await send({action:'reset',expectedRevision:before.revision})).status,409);
- response=await send({action:'reset',expectedRevision:store.revision()});assert.equal(response.status,200);const view=await response.json(),after=store.settings();assert.equal(after.providerConfigured,false);assert.equal(after.codexPath,'/native/codex');assert.equal(after.codexHome,'/native/login');assert.equal(after.internetEnabled,true);assert.equal(after.cloudflaredPath,'/native/cloudflared');assert.equal(after.port,3457);assert.equal(after.dataDirectory,before.settings.dataDirectory);assert.equal(store.key('gemini'),'');assert.equal(view.runtime.models.text,'overridden-text');assert.equal(view.restartRequired,true);
+ response=await send({action:'reset',expectedRevision:store.revision()});assert.equal(response.status,200);const view=await response.json(),after=store.settings();assert.equal(after.providerConfigured,false);assert.equal(after.codexPath,'/native/codex');assert.equal(after.codexHome,'/native/login');assert.equal(after.internetEnabled,true);assert.equal(after.cloudflaredPath,'/native/cloudflared');assert.equal(after.port,3457);assert.equal(after.dataDirectory,before.settings.dataDirectory);assert.equal(store.key('gemini'),'');assert.equal(view.runtime.models.text,'saved-text');assert.equal(view.restartRequired,true);
 });
 test('real desktop HTTP allows private LAN hosts and denies foreign origins, normalized paths and native-only fields',async t=>{
  const f=await fixture(t),view=await(await f.read()).json();

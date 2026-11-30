@@ -35,25 +35,25 @@ import {desktopBackupError,runDesktopBackupCommand} from './desktop-backups.ts';
 
 export const desktopSettings=systemSettingsSchema;
 export type DesktopSettings=z.infer<typeof desktopSettings>;
-export const desktopStartRequest=z.object({action:z.enum(['start','test','upgrade']),settings:desktopSettings,key:z.string().max(4096).default(''),imageKey:z.string().max(4096).default(''),settingsFile:z.string().optional(),overrides:z.record(z.string()).default({})}).strict();
+export const desktopStartRequest=z.object({action:z.enum(['start','test','upgrade']),settings:desktopSettings,key:z.string().max(4096).default(''),imageKey:z.string().max(4096).default(''),settingsFile:z.string().optional()}).strict();
 type DesktopStart=z.infer<typeof desktopStartRequest>;
 export function desktopVariables(settings:DesktopSettings,key:string,imageKey=''){return settingsVariables(systemSettingsSchema.parse(settings),key,imageKey);}
 // 兼容现有原生测试入口；连接检查复用浏览器的元数据检查实现。
 export async function testDesktopProvider(settings:DesktopSettings,key:string,_root:string,transport:typeof fetch=fetch,imageKey=''){
  return checkProviderVariables(desktopVariables(settings,key,imageKey),transport);
 }
-export function desktopProviderConfiguration(settings:DesktopSettings,key:string,imageKey:string,settingsFile?:string,overrides:Record<string,string|undefined>={}){
+export function desktopProviderConfiguration(settings:DesktopSettings,key:string,imageKey:string,settingsFile?:string){
  if(!settingsFile)return {variables:desktopVariables(settings,key,imageKey)};
  if(!path.isAbsolute(settingsFile))throw Error('SETTINGS_STORE_UNAVAILABLE');
  const store=new SystemSettingsStore(settingsFile,settings.dataDirectory,{existingOnly:true});
- try{return {variables:effectiveProviderVariables(store,overrides),locations:{settings:settingsFile,library:settings.dataDirectory}};}finally{store.close();}
+ try{return {variables:effectiveProviderVariables(store,{}),locations:{settings:settingsFile,library:settings.dataDirectory}};}finally{store.close();}
 }
-export async function startDesktop(settings:DesktopSettings,key:string,root:string,options:{signal?:AbortSignal;onStatus?:(status:unknown)=>void;imageKey?:string;settingsFile?:string;overrides?:Record<string,string|undefined>;transport?:typeof fetch;installAgentSkill?:boolean;existingCli?:Awaited<ReturnType<typeof startCliService>>}={}){
+export async function startDesktop(settings:DesktopSettings,key:string,root:string,options:{signal?:AbortSignal;onStatus?:(status:unknown)=>void;imageKey?:string;settingsFile?:string;transport?:typeof fetch;installAgentSkill?:boolean;existingCli?:Awaited<ReturnType<typeof startCliService>>}={}){
  options.onStatus?.({running:false,phoneUrls:[],state:'upgrading'});
  const upgrade=ensureLibraryReady(settings.dataDirectory,root);
  const backup=upgrade?.backup||libraryUpgradeBackup(settings.dataDirectory);
  options.onStatus?.({running:false,phoneUrls:[],state:'starting',backup});
- const configuration=desktopProviderConfiguration(settings,key,options.imageKey||'',options.settingsFile,options.overrides);
+ const configuration=desktopProviderConfiguration(settings,key,options.imageKey||'',options.settingsFile);
  const release=options.existingCli?()=>{}:await ownDesktopData(settings.dataDirectory);
  const removeDiagnostics=installDiagnostics(settings.dataDirectory);
  let app:ReturnType<typeof createApplication>|undefined,server:ReturnType<typeof createHttpServer>|undefined,remoteServer:ReturnType<typeof createHttpServer>|undefined,tunnel:Awaited<ReturnType<typeof startDesktopTunnel>>|undefined;
@@ -65,7 +65,7 @@ export async function startDesktop(settings:DesktopSettings,key:string,root:stri
  function stop(closeCli=!options.existingCli){return stopped??=(async()=>{try{clearInterval(monitor);remote.revoke();app?.interruptWork();await Promise.all([tunnel?.stop(),stopCodexProcesses(),stopClaudeProcesses()]);await Promise.all([closeCli?cli?.close():undefined,close(remoteServer),close(server)]);await app?.close();if(!options.existingCli&&activated&&!process.exitCode)recordDesktopStop(settings.dataDirectory);}finally{recordDiagnostic(settings.dataDirectory,'service_stopped');removeDiagnostics();await release();}})();}
  try{
   options.signal?.throwIfAborted();
-  const providerSettings=configuration.locations?browserProviderSettings({variables:configuration.variables,overrides:options.overrides||{},live:true,ports:[settings.port],locations:configuration.locations,existingOnly:true}):undefined;
+  const providerSettings=configuration.locations?browserProviderSettings({variables:configuration.variables,live:true,ports:[settings.port],locations:configuration.locations,existingOnly:true}):undefined;
   const generationReady=!!providerSettings||providerReady(configuration.variables);
   app=createApplication({root,dataDirectory:settings.dataDirectory,variables:configuration.variables,providerVariables:providerSettings?()=>providerSettings.variables():undefined,snapshotVariables:providerSettings?snapshot=>providerSettings.variablesForSnapshot(snapshot):undefined,production:{autoStart:false},transport:options.transport});
   const activate=()=>{activated=true;if(generationReady)app!.startGeneration();};
@@ -79,7 +79,7 @@ export async function startDesktop(settings:DesktopSettings,key:string,root:stri
   const status:{running:boolean;state:string;pid:number;url:string;phoneUrls:string[];publicUrl:string;internetError:string;backup:typeof backup;agentSkill?:AgentSkillStatus}={running:true,state:'running',pid:process.pid,url:local,phoneUrls:phones,publicUrl:'',internetError:'',backup};
   function snapshot(){
    let provider;try{provider=providerSettings?.snapshot();}catch{return {...status,provider:runtimeConfiguration(configuration.variables),generating:app!.generating,settingsError:'无法读取共享生成设置，请检查本机配置后重试。'};}
-   return {...status,provider:runtimeConfiguration(configuration.variables),generating:app!.generating,...(provider?{provider:provider.runtime,restartRequired:provider.restartRequired,overrides:provider.overrides}:{})};
+   return {...status,provider:runtimeConfiguration(configuration.variables),generating:app!.generating,...(provider?{provider:provider.runtime,restartRequired:provider.restartRequired}:{})};
   }
   // 停止请求：空闲时立即停止；有进行中的工作时进入等候，状态为 stopping。
   const prepareStop=()=>{const drain=cli!.drain();if(!drain.idle)status.state='stopping';return drain;};
@@ -104,11 +104,11 @@ export async function startDesktop(settings:DesktopSettings,key:string,root:stri
   options.signal?.throwIfAborted();
   if(options.installAgentSkill)status.agentSkill=await ensureAgentSkill(root,{runtime:{node:process.execPath,cli:path.join(root,'dist/server/agent-cli.js')}});
   options.signal?.throwIfAborted();
-  if(!cli)cli=await startCliService(root,settings.dataDirectory,{application:app,desktop:desktopServiceControl(root,settings.dataDirectory,snapshot,prepareStop,()=>{void stop();})});
+  if(!cli)cli=await startCliService(root,settings.dataDirectory,{application:app,prepareCliGeneration:providerSettings?.prepareCliGeneration,desktop:desktopServiceControl(root,settings.dataDirectory,snapshot,prepareStop,()=>{void stop();})});
   if(!options.existingCli)activate();
   recordDiagnostic(settings.dataDirectory,'service_started');
   monitor=setInterval(()=>options.onStatus?.(snapshot()),1000);monitor.unref();
-  return {server,application:app,activate,get status(){return snapshot();},stop,prepareStop};
+  return {server,application:app,activate,prepareCliGeneration:providerSettings?.prepareCliGeneration,get status(){return snapshot();},stop,prepareStop};
  }catch(error){recordDiagnostic(settings.dataDirectory,'service_start_failed',{code:safeErrorCode(error)});await stop();throw error;}
 }
 export function desktopFailure(error:unknown){
@@ -234,7 +234,7 @@ export async function runDesktopControl(root=path.resolve(path.dirname(fileURLTo
      monitor=setInterval(()=>void pollAttached(),300);
      return;
     }
-    runtime=await startDesktop(input.settings,input.key,root,{signal:abort.signal,onStatus:send,imageKey:input.imageKey,settingsFile:input.settingsFile,overrides:input.overrides,installAgentSkill:true});starting=false;
+    runtime=await startDesktop(input.settings,input.key,root,{signal:abort.signal,onStatus:send,imageKey:input.imageKey,settingsFile:input.settingsFile,installAgentSkill:true});starting=false;
     if(detaching){await stop();return;}
     send(runtime.status);
    }catch(error){send({running:false,state:'failed',phoneUrls:[],error:desktopFailure(error)});starting=false;await stop();}

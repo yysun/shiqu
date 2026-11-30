@@ -393,37 +393,7 @@ pub fn launch(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "无法启动 Node 服务。")?;
-    let mut overrides = serde_json::Map::new();
-    for name in [
-        "SHIQU_AI_PROVIDER",
-        "SHIQU_IMAGE_PROVIDER",
-        "GEMINI_API_KEY",
-        "GEMINI_TEXT_MODEL",
-        "GEMINI_IMAGE_MODEL",
-        "OPENAI_API_KEY",
-        "OPENAI_TEXT_MODEL",
-        "OPENAI_IMAGE_MODEL",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_TEXT_MODEL",
-        "SHIQU_LOCAL_MODEL",
-        "SHIQU_LOCAL_MODEL_BASE_URL",
-        "CODEX_BIN",
-        "CODEX_MODEL",
-        "SHIQU_CODEX_HOME",
-        "CODEX_REASONING_EFFORT",
-        "SHIQU_REASONING_SUGGEST",
-        "SHIQU_REASONING_ART",
-        "SHIQU_REASONING_FRAMES",
-        "SHIQU_REASONING_OUTLINE",
-        "SHIQU_REASONING_PLAN",
-        "SHIQU_REASONING_REVIEW",
-        "SHIQU_REASONING_REPAIR",
-    ] {
-        if let Ok(value) = std::env::var(name) {
-            overrides.insert(name.into(), json!(value));
-        }
-    }
-    let input = json!({"action":"start","settings":settings,"settingsFile":settings_file,"overrides":overrides});
+    let input = json!({"action":"start","settings":settings,"settingsFile":settings_file});
     let wrote = child
         .stdin
         .as_mut()

@@ -13,14 +13,13 @@ import {installDiagnostics,recordDiagnostic,safeErrorCode} from './diagnostics.t
 import {browserProviderSettings,withBrowserProviderSettings} from './browser-provider-settings.ts';
 import {runtimeConfiguration} from './provider-runtime.ts';
 
-export async function startServer({root,variables=process.env,localAccess=false,settingsOverrides,settingsProxyToken,explicitSettingsBypass=false}:{root:string;variables?:NodeJS.ProcessEnv;localAccess?:boolean;settingsOverrides?:Record<string,string|undefined>;settingsProxyToken?:string;explicitSettingsBypass?:boolean}){
+export async function startServer({root,variables=process.env,localAccess=false,sharedProviderSettings=false,settingsProxyToken,environmentFallback}:{root:string;variables?:NodeJS.ProcessEnv;localAccess?:boolean;sharedProviderSettings?:boolean;settingsProxyToken?:string;environmentFallback?:NodeJS.ProcessEnv}){
  const config=serverConfig(variables);
  const release=await ownDesktopData(config.dataDirectory);
  const removeDiagnostics=installDiagnostics(config.dataDirectory);
- const providerSettings=settingsOverrides?browserProviderSettings({variables,overrides:settingsOverrides,proxyToken:settingsProxyToken,live:true,ports:[config.port,...(variables.SHIQU_DEV_FRONTEND_PORT?[Number(variables.SHIQU_DEV_FRONTEND_PORT)]:[])]}):undefined;
- const providerVariables=providerSettings?()=>{try{return providerSettings.variables();}catch(error){if(explicitSettingsBypass)return variables;throw error;}}:undefined;
+ const providerSettings=sharedProviderSettings?browserProviderSettings({variables,environmentFallback,proxyToken:settingsProxyToken,live:true,ports:[config.port,...(variables.SHIQU_DEV_FRONTEND_PORT?[Number(variables.SHIQU_DEV_FRONTEND_PORT)]:[])]}):undefined;
  let app:ReturnType<typeof createApplication>;
- try{app=createApplication({root,dataDirectory:config.dataDirectory,variables,providerVariables,snapshotVariables:providerSettings?snapshot=>{try{return providerSettings.variablesForSnapshot(snapshot);}catch(error){if(explicitSettingsBypass)return variables;throw error;}}:undefined});}
+ try{app=createApplication({root,dataDirectory:config.dataDirectory,variables,providerVariables:providerSettings?.variables,snapshotVariables:providerSettings?.variablesForSnapshot});}
  catch(error){recordDiagnostic(config.dataDirectory,'service_start_failed',{code:safeErrorCode(error)});removeDiagnostics();await release();throw error;}
  const urls=phoneUrls(config.host,config.port);
  const accessHosts=[`localhost:${config.port}`,`127.0.0.1:${config.port}`,`[::1]:${config.port}`,...urls.map(url=>new URL(url).host)];
@@ -86,7 +85,7 @@ export async function startServer({root,variables=process.env,localAccess=false,
    try{const saved=providerSettings?.snapshot();return saved?{...result,provider:saved.runtime,restartRequired:saved.restartRequired}:result;}
    catch{return {...result,settingsError:'无法读取共享生成设置，请检查本机配置后重试。'};}
   };
-  cli=await startCliService(root,config.dataDirectory,{application:app,...(localAccess?{desktop:desktopServiceControl(root,config.dataDirectory,status,()=>{desktopDraining=true;return cli!.drain();},()=>stop(true))}:{})});
+  cli=await startCliService(root,config.dataDirectory,{application:app,prepareCliGeneration:providerSettings?.prepareCliGeneration,...(localAccess?{desktop:desktopServiceControl(root,config.dataDirectory,status,()=>{desktopDraining=true;return cli!.drain();},()=>stop(true))}:{})});
  }catch(error){if(server.listening)server.close();recordDiagnostic(config.dataDirectory,'service_start_failed',{code:safeErrorCode(error)});await closeApplication();throw error;}
  const onInterrupt=()=>stop(false),onTerminate=()=>stop(true);
  process.on('SIGINT',onInterrupt);process.on('SIGTERM',onTerminate);

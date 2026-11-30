@@ -164,7 +164,7 @@ test('本地文字请求使用规定地址和完整 schema，云端模型与截�
  assert.equal(requests,3);
 });
 
-test('本地文字连接拒绝重定向，区分模型缺失、超时、取消和无效 JSON',async t=>{
+test('OpenAI 兼容文字拒绝重定向，区分模型缺失、超时、取消和无效 JSON',async t=>{
  let targetHits=0;
  const target=createServer((_request,response)=>{targetHits++;response.end('{}');});
  const redirect=createServer((_request,response)=>{response.writeHead(307,{Location:`http://127.0.0.1:${target.address().port}/leak`});response.end();});
@@ -178,6 +178,19 @@ test('本地文字连接拒绝重定向，区分模型缺失、超时、取消�
  const adapter=createHttpTextTransport('local',vars,fetch,5000);
  assert.equal((await checkProviderVariables(vars)).ok,false);
  await assert.rejects(send(adapter));assert.equal(targetHits,0);
+ const remote='https://compatible.example.test/private-prefix/v1',paths=[];
+ const remoteVariables={...vars,SHIQU_LOCAL_MODEL_BASE_URL:remote,SHIQU_LOCAL_API_KEY:'synthetic-compatible'};
+ // 使用真实的 HTTP 307 响应，避免在受控测试中访问远程域名。
+ const mappedTransport=(url,options)=>{
+  assert.ok(url.startsWith(remote+'/'));
+  assert.equal(new Headers(options.headers).get('authorization'),'Bearer synthetic-compatible');
+  const route=new URL(url).pathname;paths.push(route);
+  return fetch(`http://127.0.0.1:${redirect.address().port}${route}`,options);
+ };
+ assert.equal((await checkProviderVariables(remoteVariables,mappedTransport)).ok,false);
+ await assert.rejects(send(createHttpTextTransport('local',remoteVariables,mappedTransport,5000)));
+ assert.deepEqual(paths,['/private-prefix/v1/models','/private-prefix/v1/chat/completions']);
+ assert.equal(targetHits,0);
  for(const [response,expected] of [[new Response(null,{status:404}),/MODEL_UNAVAILABLE/],[new Response('invalid'),/INVALID_OUTPUT/]]){
   await assert.rejects(send(createHttpTextTransport('local',vars,async()=>response,5000)),expected);
  }

@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {parseEnv} from 'node:util';
 import {SystemSettingsStore} from './system-settings.ts';
 import {desktopLibraryPaths} from './library-directory.ts';
-import {configureProvider,cliProviderConfiguration,providerReady} from './cli-setup.ts';
+import {configureProvider,cliProviderConfiguration,windowsCliProviderFallback} from './cli-setup.ts';
 import {parseCliOptions, cliConfiguration} from './cli-options.ts';
 import {maintainLibrary} from './library-maintenance.ts';
 import {routeHeadless} from './headless-cli.ts';
@@ -43,10 +43,11 @@ For agent commands and JSON input examples:
 Relative paths use the directory you launched from. No .env file is loaded automatically.
 LAN access and phone QR codes are enabled by default; use the same trusted Wi-Fi.
 Connected devices share the library. Use --host 127.0.0.1 for local-only access.
-Saved provider settings are shared with the desktop app. First use asks for setup.
+Generation uses the desktop app’s saved settings. Without a saved provider, CLI defaults to Codex subscription on macOS and Linux. Use codex login to sign in.
+On Windows, the first direct launch in a terminal prompts for generation settings. To save settings from a script on any platform, use config set --input -.
 A successful normal launch prepares the bundled user skill. Use skill auto-install off to opt out.
 SHIQU_SKILL_AUTO_INSTALL=off skips startup installation; existing update consent is preserved.
-Environment/config overrides apply to this invocation only and are never saved automatically.
+Environment and --config may set service startup options. On Windows, a non-interactive launch or an explicit --config file can also supply a temporary SHIQU_AI_PROVIDER configuration before any generation settings are saved.
 `;
 
 export async function runCli(root:string, args = process.argv.slice(2), skillRuntime?:StartupSkillRuntime) {
@@ -73,11 +74,10 @@ export async function runCli(root:string, args = process.argv.slice(2), skillRun
   }
   const library=await cliConfiguration(options);
   inspectLibrary(library.SHIQU_DATA_DIR!);
-  if((options.dataDirectory||process.env.SHIQU_DATA_DIR)&&process.env.SHIQU_AI_PROVIDER&&providerReady(library)){
-    return start({root,variables:library,localAccess:true,settingsOverrides:{...library},explicitSettingsBypass:true});
-  }
+  const promptForSetup=!options.envFile&&process.stdin.isTTY&&process.stdout.isTTY;
+  const environmentFallback=windowsCliProviderFallback(library,locations.library,{promptForSetup});
   const store=new SystemSettingsStore(locations.settings,locations.library);
   let variables:Record<string,string|undefined>;
-  try{if(!options.port&&!process.env.PORT)library.PORT=String(store.settings().port);variables=await cliProviderConfiguration(store,library);}finally{store.close();}
-  return start({root,variables,localAccess:true,settingsOverrides:{...library}});
+  try{if(!options.port&&!process.env.PORT)library.PORT=String(store.settings().port);variables=await cliProviderConfiguration(store,library,undefined,environmentFallback);}finally{store.close();}
+  return start({root,variables,localAccess:true,sharedProviderSettings:true,environmentFallback});
 }

@@ -14,7 +14,7 @@ import {createClaudeRunner,ClaudeError,claudeEnvironment,stopClaudeProcesses} fr
 
 import {createReaderProvider,safeClaudeError} from '../server/generation.ts';
 
-import {effectiveProviderVariables,providerReady} from '../server/cli-setup.ts';
+import {effectiveProviderVariables} from '../server/cli-setup.ts';
 
 import {defaultSystemSettings} from '../lib/system-settings.ts';
 
@@ -108,11 +108,12 @@ test('Claude timeout and explicit shutdown kill outstanding children and preserv
  for(const call of (await fake.calls()).filter(call=>!call.args.includes('auth')))assert.throws(()=>process.kill(call.pid,0),error=>error.code==='ESRCH');
 });
 
-test('Claude invocation-only configuration preserves desktop profile and matches using its own model',async()=>{
- const saved=defaultSystemSettings('/isolated'),store={settings:()=>saved,key:()=>assert.fail('Claude must not load a saved API key')};
- const effective=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'claude',CLAUDE_MODEL:'claude-test'});assert.equal(effective.SHIQU_AI_PROVIDER,'claude');assert.equal(providerReady(effective),true);assert.equal(saved.provider,'gemini');
+test('控制夹具可验证 Claude Code 适配器，正式共享设置忽略旧启动变量',async()=>{
+ const saved=defaultSystemSettings('/isolated'),store={providerConfiguration:()=>({settings:saved,key:'',imageKey:''})};
+ const controlled={SHIQU_AI_PROVIDER:'claude',CLAUDE_MODEL:'claude-test'};
+ const effective=effectiveProviderVariables(store,controlled);assert.equal(effective.SHIQU_AI_PROVIDER,'gemini');assert.equal(effective.CLAUDE_MODEL,undefined);
  let seen;const runner={status:async()=>({configured:true,model:'claude-test'}),run:async input=>{seen=input;return {text:JSON.stringify({matches:[{id:1,verdict:'yes',reason:'原文支持。'}]}),model:'claude-test',requestId:'fixture',usage:{}};}};
- const provider=createReaderProvider(effective,{},fetch,runner),status=await provider.status();assert.equal(status.provider,'claude');assert.equal(status.models.image,'');assert.equal(status.themeMatching.model,'claude-test');
+ const provider=createReaderProvider(controlled,{},fetch,runner),status=await provider.status();assert.equal(status.provider,'claude');assert.equal(status.models.image,'');assert.equal(status.themeMatching.model,'claude-test');
  await provider.matchStories('主题',[{id:'a'.repeat(64),title:'故事',text:'原文'}]);assert.equal(seen.model,'claude-test');
  await assert.rejects(provider.generator().image({},0,'id'),/TEXT_ONLY/);
  assert.match(safeClaudeError(new ClaudeError('CLAUDE_LOGIN_REQUIRED')),/claude auth login/);

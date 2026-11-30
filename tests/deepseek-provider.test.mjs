@@ -1,6 +1,7 @@
 // 适配器与配置契约使用受控输入；真实启动和制作流程由独立文件覆盖。
 import {PaidDispatchDenied,withPaidDispatch} from '../server/paid-dispatch.ts';
 import test from 'node:test';
+import {providerReady} from '../server/cli-setup.ts';
 
 import assert from 'node:assert/strict';
 
@@ -23,6 +24,8 @@ const reviewCall=gen=>dag(gen).review({source,brief:'梗概',outline,title:outli
 const completed=value=>Response.json({status:'completed',model:'deepseek-flash',id:'controlled',usage:{input_tokens:12,output_tokens:34},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]});
 
 test('DeepSeek cannot use OpenAI/Gemini keys or invoke image generation',async()=>{
+ assert.equal(providerReady({SHIQU_AI_PROVIDER:'deepseek',DEEPSEEK_API_KEY:'k',SHIQU_IMAGE_PROVIDER:'gemini'}),true);
+ assert.equal(providerReady({SHIQU_AI_PROVIDER:'deepseek',GEMINI_API_KEY:'drawing-only',SHIQU_IMAGE_PROVIDER:'gemini'}),false);
  let calls=0;const transport=async()=>{calls++;return completed(outline);};
  const missing=createReaderProvider({SHIQU_AI_PROVIDER:'deepseek',OPENAI_API_KEY:'wrong-openai',GEMINI_API_KEY:'wrong-gemini'},{},transport);
  assert.equal((await missing.status()).configured,false);

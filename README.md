@@ -13,7 +13,7 @@
 
 ## 快速开始制作
 
-AI 生成服务可选 Codex 订阅、OpenAI API 或 Gemini。文字还可使用 Claude Console 的 API 密钥，或接入本机 Ollama 等兼容服务。图片服务可单独选择，也可以先只做到文字审核。[如何选择后端](.docs/user-guide.md#如何选择后端)
+AI 生成服务可选 Codex 订阅、OpenAI API 或 Gemini。文字还可使用 Claude Console 或 DeepSeek 的 API 密钥，或接入 Ollama 或使用自定义 HTTPS 地址的 OpenAI 兼容服务。图片服务可单独选择，也可以先只做到文字审核。[如何选择后端](.docs/user-guide.md#如何选择后端)
 
 三种方式开始制作你的连环画，任选一种：
 
@@ -25,7 +25,7 @@ AI 生成服务可选 Codex 订阅、OpenAI API 或 Gemini。文字还可使用 
 npx @apprun/shiqu
 ```
 
-按提示选择书库和生成服务，打开终端打印的网址即可使用。同一 Wi-Fi 下，手机可扫描终端二维码接着读；保持终端运行，按 Ctrl+C 停止。
+按提示选择书库。macOS 和 Linux 首启默认使用 Codex 订阅，Windows 首次从终端直接启动会询问生成服务。CLI 和桌面优先使用同一份保存配置。三平台都可用 `npx @apprun/shiqu --configure` 修改。打开终端打印的网址即可使用。同一 Wi-Fi 下，手机可扫描终端二维码接着读。保持终端运行，按 Ctrl+C 停止。 [CLI 配置说明](.docs/user-guide.md#首次配置与修改服务)
 
 > 默认对局域网开放，所有可连接设备共享书架和生成权限，可信局域网设备也可修改共享模型与服务配置，仅限可信网络使用；只允许本机访问时加 `--host 127.0.0.1`。API 密钥以明文保存在本机设置数据库中。详见[使用前了解](.docs/user-guide.md#使用前了解)。
 

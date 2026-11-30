@@ -62,6 +62,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub claude_api_model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub deep_seek_text_model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub local_model: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub local_model_base_url: String,
@@ -105,6 +107,7 @@ impl Settings {
             openai_text_model: openai_text_model(),
             openai_image_model: openai_image_model(),
             claude_api_model: String::new(),
+            deep_seek_text_model: String::new(),
             local_model: String::new(),
             local_model_base_url: String::new(),
             node_path: String::new(),
@@ -160,6 +163,7 @@ impl Settings {
                 "readonly",
                 "claude-api",
                 "local",
+                "deepseek",
             ]
             .contains(&self.provider.as_str())
         {
@@ -177,6 +181,7 @@ impl Settings {
             &self.codex_model,
             &self.openai_text_model,
             &self.openai_image_model,
+            &self.deep_seek_text_model,
         ] {
             if model.len() > 100
                 || !model
@@ -207,29 +212,45 @@ impl Settings {
                 return Err("文本模型 ID 无效。".into());
             }
         }
-        if self
-            .local_model
-            .split([':', '/', '-'])
-            .any(|part| part.eq_ignore_ascii_case("cloud"))
+        let remote_model = self.local_model_base_url.starts_with("https://");
+        if !remote_model
+            && self
+                .local_model
+                .split([':', '/', '-'])
+                .any(|part| part.eq_ignore_ascii_case("cloud"))
         {
             return Err("请选择本地模型，云端模型不可用。".into());
         }
         if !self.local_model_base_url.is_empty() {
-            let url = tauri::Url::parse(&self.local_model_base_url)
-                .map_err(|_| "请填写本机模型服务的 /v1 地址。")?;
-            if self.local_model_base_url.len() > 300
-                || url.scheme() != "http"
-                || !matches!(
-                    url.host_str(),
-                    Some("127.0.0.1" | "localhost" | "[::1]" | "::1" | "host.docker.internal")
-                )
+            let address = &self.local_model_base_url;
+            let invalid = "请填写本机 /v1 地址或远程 HTTPS Base URL。";
+            let url = tauri::Url::parse(address).map_err(|_| invalid)?;
+            if address.len() > 300
+                || url.host().is_none()
                 || !url.username().is_empty()
                 || url.password().is_some()
                 || url.query().is_some()
                 || url.fragment().is_some()
+            {
+                return Err(invalid.into());
+            }
+            if remote_model {
+                let canonical = format!(
+                    "{}{}",
+                    url.origin().ascii_serialization(),
+                    url.path().trim_end_matches('/')
+                );
+                if *address != canonical || url.path().contains('%') {
+                    return Err(invalid.into());
+                }
+            } else if url.scheme() != "http"
+                || !matches!(
+                    url.host_str(),
+                    Some("127.0.0.1" | "localhost" | "[::1]" | "::1" | "host.docker.internal")
+                )
                 || !matches!(url.path(), "/v1" | "/v1/")
             {
-                return Err("请填写本机模型服务的 /v1 地址。".into());
+                return Err(invalid.into());
             }
         }
         for value in [
@@ -463,7 +484,7 @@ impl Store {
         Ok((settings, revision, gemini, openai))
     }
     pub fn key_for(&self, provider: &str) -> Result<String, String> {
-        if !["gemini", "openai", "claude-api"].contains(&provider) {
+        if !["gemini", "openai", "claude-api", "deepseek", "local"].contains(&provider) {
             return Ok(String::new());
         }
         self.db
@@ -506,11 +527,17 @@ impl Store {
             if matches!(change, KeyChange::Keep) {
                 continue;
             }
-            if !["gemini", "openai", "claude-api"].contains(provider)
+            if !["gemini", "openai", "claude-api", "deepseek", "local"].contains(provider)
                 || (*provider != settings.provider
                     && *provider != settings.effective_image_provider())
             {
                 return Err("所选服务不使用 API 密钥。".into());
+            }
+            if *provider == "local"
+                && matches!(change, KeyChange::Set(_))
+                && !settings.local_model_base_url.starts_with("https://")
+            {
+                return Err("API 密钥只可用于远程 HTTPS 地址。".into());
             }
             if keys[..index]
                 .iter()
@@ -527,12 +554,26 @@ impl Store {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|_| STORE_ERROR)?;
         if version == 2
-            && (["local", "claude-api"].contains(&settings.provider.as_str())
+            && (["local", "claude-api", "deepseek"].contains(&settings.provider.as_str())
                 || !settings.claude_api_model.is_empty()
+                || !settings.deep_seek_text_model.is_empty()
                 || !settings.local_model.is_empty()
                 || !settings.local_model_base_url.is_empty())
         {
             return Err("请先在生成服务设置中保存新的提供方。".into());
+        }
+        let needs_deepseek =
+            settings.provider == "deepseek" || !settings.deep_seek_text_model.is_empty();
+        let needs_compatible_key = settings.local_model_base_url.starts_with("https://");
+        if version == 3 && (needs_deepseek || needs_compatible_key) {
+            let schema: String = tx
+                .query_row("SELECT sql FROM sqlite_schema WHERE name='desktop_credentials' AND type='table'", [], |row| row.get(0))
+                .map_err(|_| SCHEMA_ERROR)?;
+            if (needs_deepseek && !schema.contains("'deepseek'"))
+                || (needs_compatible_key && !schema.contains("'local'"))
+            {
+                return Err("请先在生成服务设置中保存新的提供方。".into());
+            }
         }
         let revision: i64 = tx
             .query_row(
@@ -543,6 +584,17 @@ impl Store {
             .map_err(|_| STORE_ERROR)?;
         if expected.is_some_and(|value| value != revision) {
             return Err("设置已由另一入口修改，请重新读取后保存。".into());
+        }
+        // 更换地址与密钥变更必须在同一次写入提交。
+        let previous: String = tx
+            .query_row("SELECT value FROM desktop_settings WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .map_err(|_| STORE_ERROR)?;
+        let previous: Settings = serde_json::from_str(&previous).map_err(|_| SCHEMA_ERROR)?;
+        if previous.local_model_base_url != settings.local_model_base_url {
+            tx.execute("DELETE FROM desktop_credentials WHERE name='local'", [])
+                .map_err(|_| STORE_ERROR)?;
         }
         let value = serde_json::to_string(settings).map_err(|_| STORE_ERROR)?;
         tx.execute(
@@ -589,6 +641,7 @@ impl Store {
         settings.openai_text_model = defaults.openai_text_model;
         settings.openai_image_model = defaults.openai_image_model;
         settings.claude_api_model.clear();
+        settings.deep_seek_text_model.clear();
         settings.local_model.clear();
         settings.local_model_base_url.clear();
         settings.codex_path.clear();
@@ -1071,7 +1124,7 @@ mod tests {
         let file = folder.join("desktop.sqlite");
         let library = folder.join("library");
         let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/system-settings.ts");
-        let script = r#"import {pathToFileURL} from 'node:url';const {SystemSettingsStore}=await import(pathToFileURL(process.argv[1]).href);const store=new SystemSettingsStore(process.argv[2],process.argv[3]);if(process.argv[4]==='write'){store.save({provider:'openai',imageProvider:'gemini',providerConfigured:true,libraryConfigured:true},[{provider:'openai',value:'interop-test-only'},{provider:'gemini',value:'interop-image-only'}]);}else{const saved=store.settings();if(saved.provider!=='gemini'||saved.imageProvider!=='openai'||store.key('gemini')!=='native-test-only'||store.key('openai')!=='interop-test-only')throw Error('Interop mismatch');store.save({port:3457,imageProvider:null});}store.close();"#;
+        let script = r#"import {pathToFileURL} from 'node:url';const {SystemSettingsStore}=await import(pathToFileURL(process.argv[1]).href);const store=new SystemSettingsStore(process.argv[2],process.argv[3]);if(process.argv[4]==='write'){store.save({provider:'openai',imageProvider:'gemini',providerConfigured:true,libraryConfigured:true},[{provider:'openai',value:'interop-test-only'},{provider:'gemini',value:'interop-image-only'}]);}else{const saved=store.settings();if(saved.provider!=='gemini'||saved.imageProvider!=='openai'||store.key('gemini')!=='native-test-only'||store.key('openai')!=='interop-test-only')throw Error('Interop mismatch');store.save({port:3457,imageProvider:null,provider:'deepseek',deepSeekTextModel:'deepseek-pro'},{provider:'deepseek',value:'interop-deepseek-only'});}store.close();"#;
         let run = |phase: &str| {
             let status = Command::new("node")
                 .args([
@@ -1104,6 +1157,12 @@ mod tests {
         run("read");
         let store = Store::open(&file, &folder).unwrap();
         assert_eq!(store.settings().unwrap().port, 3457);
+        assert_eq!(store.settings().unwrap().provider, "deepseek");
+        assert_eq!(
+            store.settings().unwrap().deep_seek_text_model,
+            "deepseek-pro"
+        );
+        assert_eq!(store.key_for("deepseek").unwrap(), "interop-deepseek-only");
         assert_eq!(store.settings().unwrap().image_provider, "");
         let raw: String = store
             .db
@@ -1112,6 +1171,29 @@ mod tests {
             })
             .unwrap();
         assert!(!raw.contains("imageProvider"));
+        drop(store);
+        let remote = r#"import {pathToFileURL} from 'node:url';const {SystemSettingsStore}=await import(pathToFileURL(process.argv[1]).href);const store=new SystemSettingsStore(process.argv[2],process.argv[3]);store.save({provider:'local',localModel:'org/model:cloud',localModelBaseUrl:'https://example.test/tenant-a/v1'},{provider:'local',value:'native-compatible-fixture'});store.close();"#;
+        let status = Command::new("node")
+            .args(["--input-type=module", "-e", remote])
+            .arg(&module)
+            .arg(&file)
+            .arg(&library)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut store = Store::open(&file, &folder).unwrap();
+        let mut settings = store.settings().unwrap();
+        assert_eq!(
+            settings.local_model_base_url,
+            "https://example.test/tenant-a/v1"
+        );
+        assert_eq!(store.key().unwrap(), "native-compatible-fixture");
+        settings.port = 3458;
+        store.save(&settings, KeyChange::Keep).unwrap();
+        assert_eq!(store.key().unwrap(), "native-compatible-fixture");
+        settings.local_model_base_url = "https://example.test/tenant-b/v1".into();
+        store.save(&settings, KeyChange::Keep).unwrap();
+        assert!(store.key().unwrap().is_empty());
         drop(store);
         fs::remove_dir_all(folder).unwrap();
     }

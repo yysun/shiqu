@@ -53,16 +53,20 @@ fn settings_view(app: &tauri::AppHandle, control: &mut Control) -> Result<Value,
     let store = open_store(app, control)?;
     let (settings, revision, gemini, openai) = store.settings_snapshot()?;
     let claude = !store.key_for("claude-api")?.is_empty();
+    let deepseek = !store.key_for("deepseek")?.is_empty();
+    let compatible = !store.key_for("local")?.is_empty();
     let present = |provider: &str| match provider {
         "gemini" => gemini,
         "openai" => openai,
         "claude-api" => claude,
+        "deepseek" => deepseek,
+        "local" => compatible,
         _ => false,
     };
     let key_present = present(&settings.provider);
     let image_key_present = present(settings.effective_image_provider());
     Ok(
-        json!({"settings":settings,"revision":revision,"keyPresent":key_present,"imageKeyPresent":image_key_present,"providerKeys":{"gemini":gemini,"openai":openai,"claude-api":claude},"runtimeConfigured":provider_configuration(&store).map(|(settings,key,image_key)| provider_ready(&settings,&key,&image_key)).unwrap_or(false),"credentialError":null,"platform":std::env::consts::OS}),
+        json!({"settings":settings,"revision":revision,"keyPresent":key_present,"imageKeyPresent":image_key_present,"providerKeys":{"gemini":gemini,"openai":openai,"claude-api":claude,"deepseek":deepseek,"local":compatible},"runtimeConfigured":provider_configuration(&store).map(|(settings,key,image_key)| provider_ready(&settings,&key,&image_key)).unwrap_or(false),"credentialError":null,"platform":std::env::consts::OS}),
     )
 }
 fn open_store(app: &tauri::AppHandle, control: &mut Control) -> Result<config::Store, String> {
@@ -74,7 +78,7 @@ fn open_store(app: &tauri::AppHandle, control: &mut Control) -> Result<config::S
 }
 // Read-only needs nothing; each active API provider needs its own credential.
 fn provider_ready(settings: &Settings, key: &str, image_key: &str) -> bool {
-    let api = |name: &str| ["gemini", "openai", "claude-api"].contains(&name);
+    let api = |name: &str| ["gemini", "openai", "claude-api", "deepseek"].contains(&name);
     let image = settings.effective_image_provider();
     settings.provider == "readonly"
         || (!(api(&settings.provider) && key.is_empty())
@@ -82,77 +86,15 @@ fn provider_ready(settings: &Settings, key: &str, image_key: &str) -> bool {
             && (settings.provider != "local" || !settings.local_model.is_empty())
             && !(image != settings.provider && api(image) && image_key.is_empty()))
 }
-// Invocation overrides never mutate the saved settings or import environment credentials.
+// 原生状态与服务启动只读取已保存的提供方和凭据。
 fn provider_configuration(store: &config::Store) -> Result<(Settings, String, String), String> {
-    provider_configuration_with(store, |name| std::env::var(name).ok())
-}
-fn provider_configuration_with(
-    store: &config::Store,
-    read: impl Fn(&str) -> Option<String>,
-) -> Result<(Settings, String, String), String> {
-    let mut settings = store.settings()?;
-    if let Some(value) = read("SHIQU_AI_PROVIDER") {
-        settings.provider = value;
-    }
-    // Blank keeps the saved image choice; read-only ignores the image side, matching the CLI.
-    if let Some(value) = read("SHIQU_IMAGE_PROVIDER").filter(|value| !value.trim().is_empty()) {
-        if settings.provider != "readonly" {
-            settings.image_provider = value.trim().into();
-        }
-    }
-    for (name, target) in [
-        ("GEMINI_TEXT_MODEL", &mut settings.text_model),
-        ("GEMINI_IMAGE_MODEL", &mut settings.image_model),
-        ("OPENAI_TEXT_MODEL", &mut settings.openai_text_model),
-        ("OPENAI_IMAGE_MODEL", &mut settings.openai_image_model),
-        ("ANTHROPIC_TEXT_MODEL", &mut settings.claude_api_model),
-        ("SHIQU_LOCAL_MODEL", &mut settings.local_model),
-        (
-            "SHIQU_LOCAL_MODEL_BASE_URL",
-            &mut settings.local_model_base_url,
-        ),
-        ("CODEX_MODEL", &mut settings.codex_model),
-        ("CODEX_BIN", &mut settings.codex_path),
-        ("SHIQU_CODEX_HOME", &mut settings.codex_home),
-        (
-            "CODEX_REASONING_EFFORT",
-            &mut settings.codex_reasoning_effort,
-        ),
-    ] {
-        if let Some(value) = read(name) {
-            *target = value;
-        }
-    }
-    let mut efforts =
-        serde_json::to_value(&settings.task_reasoning_efforts).map_err(|_| "任务推理设置无效。")?;
-    for task in [
-        "suggest", "art", "frames", "outline", "plan", "review", "repair",
-    ] {
-        if let Some(value) = read(&format!("SHIQU_REASONING_{}", task.to_uppercase())) {
-            efforts[task] = value.into();
-        }
-    }
-    settings.task_reasoning_efforts =
-        serde_json::from_value(efforts).map_err(|_| "任务推理设置无效。")?;
-    settings.validate()?;
-    let credential = |provider: &str| -> Result<String, String> {
-        let name = match provider {
-            "openai" => Some("OPENAI_API_KEY"),
-            "gemini" => Some("GEMINI_API_KEY"),
-            "claude-api" => Some("ANTHROPIC_API_KEY"),
-            _ => None,
-        };
-        match name.and_then(&read) {
-            Some(value) => config::validate_key(&value),
-            None => store.key_for(provider),
-        }
-    };
-    let key = credential(&settings.provider)?;
+    let settings = store.settings()?;
+    let key = store.key_for(&settings.provider)?;
     let image = settings.effective_image_provider();
     let image_key = if image == settings.provider {
         String::new()
     } else {
-        credential(image)?
+        store.key_for(image)?
     };
     Ok((settings, key, image_key))
 }
@@ -809,58 +751,17 @@ mod tests {
             .unwrap();
         drop(store);
         let mut store = config::Store::open(&file, &folder).unwrap();
-        let (loaded, key, _) = provider_configuration_with(&store, |_| None).unwrap();
+        let (loaded, key, _) = provider_configuration(&store).unwrap();
         assert_eq!(loaded.text_model, "saved-model");
         assert_eq!(key, "disposable-command-key");
         store.save(&settings, config::KeyChange::Delete).unwrap();
-        assert!(provider_configuration_with(&store, |_| None)
-            .unwrap()
-            .1
-            .is_empty());
+        assert!(provider_configuration(&store).unwrap().1.is_empty());
         #[cfg(not(windows))]
         {
             settings.provider = "codex".into();
             store.save(&settings, config::KeyChange::Keep).unwrap();
-            assert!(provider_configuration_with(&store, |_| None)
-                .unwrap()
-                .1
-                .is_empty());
+            assert!(provider_configuration(&store).unwrap().1.is_empty());
         }
-        drop(store);
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-    #[test]
-    fn provider_environment_is_invocation_only_and_does_not_import_credentials() {
-        let folder =
-            std::env::temp_dir().join(format!("shiqu-provider-env-{}", std::process::id()));
-        let file = folder.join("desktop.sqlite");
-        let mut store = config::Store::open(&file, &folder).unwrap();
-        let settings = store.settings().unwrap();
-        store
-            .save(&settings, config::KeyChange::Set("saved-gemini"))
-            .unwrap();
-        let revision = store.revision().unwrap();
-        let (effective, key, _) = provider_configuration_with(&store, |name| match name {
-            "SHIQU_AI_PROVIDER" => Some("openai".into()),
-            "OPENAI_API_KEY" => Some("env-only-key".into()),
-            "OPENAI_TEXT_MODEL" => Some("env-model".into()),
-            _ => None,
-        })
-        .unwrap();
-        assert_eq!(effective.provider, "openai");
-        assert_eq!(effective.openai_text_model, "env-model");
-        assert_eq!(key, "env-only-key");
-        assert_eq!(store.settings().unwrap().provider, "gemini");
-        assert!(store.key_for("openai").unwrap().is_empty());
-        assert_eq!(store.revision().unwrap(), revision);
-        assert!(
-            provider_configuration_with(&store, |name| if name == "GEMINI_API_KEY" {
-                Some("private-invalid\nkey".into())
-            } else {
-                None
-            })
-            .is_err()
-        );
         drop(store);
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -883,7 +784,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let (loaded, key, image_key) = provider_configuration_with(&store, |_| None).unwrap();
+        let (loaded, key, image_key) = provider_configuration(&store).unwrap();
         assert_eq!(loaded.image_provider, "gemini");
         assert_eq!((key.as_str(), image_key.as_str()), ("text-only-key", ""));
         assert!(!provider_ready(&loaded, &key, &image_key));
@@ -894,30 +795,9 @@ mod tests {
                 None,
             )
             .unwrap();
-        let (loaded, key, image_key) = provider_configuration_with(&store, |_| None).unwrap();
+        let (loaded, key, image_key) = provider_configuration(&store).unwrap();
         assert_eq!(image_key, "image-only-key");
         assert!(provider_ready(&loaded, &key, &image_key));
-        // The image override is invocation-only; an unused provider's key is never read.
-        let (effective, _, image_key) = provider_configuration_with(&store, |name| match name {
-            "SHIQU_IMAGE_PROVIDER" => Some("openai".into()),
-            _ => None,
-        })
-        .unwrap();
-        assert_eq!(effective.effective_image_provider(), "openai");
-        assert!(image_key.is_empty());
-        assert_eq!(store.settings().unwrap().image_provider, "gemini");
-        // Blank keeps the saved choice; read-only ignores an invalid image override.
-        let blank = provider_configuration_with(&store, |name| {
-            (name == "SHIQU_IMAGE_PROVIDER").then(|| " ".into())
-        })
-        .unwrap();
-        assert_eq!(blank.0.image_provider, "gemini");
-        assert!(provider_configuration_with(&store, |name| match name {
-            "SHIQU_AI_PROVIDER" => Some("readonly".into()),
-            "SHIQU_IMAGE_PROVIDER" => Some("invalid".into()),
-            _ => None,
-        })
-        .is_ok());
         settings.provider = "readonly".into();
         assert!(store
             .save_keys_at(&settings, &[("gemini", config::KeyChange::Delete)], None)

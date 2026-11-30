@@ -10,7 +10,7 @@ import {privateNetworkAddress,providerSettingsNetworkAccess} from '../server/pro
 import {existsSync} from 'node:fs';
 import {browserProviderSettings} from '../server/browser-provider-settings.ts';
 import {createHttpServer} from '../server/http.ts';
-import {effectiveProviderVariables} from '../server/cli-setup.ts';
+import {effectiveProviderVariables,windowsCliProviderFallback} from '../server/cli-setup.ts';
 import {createApplication} from '../server/app.ts';
 import {startDesktop} from '../server/desktop.ts';
 import {defaultSystemSettings} from '../lib/system-settings.ts';
@@ -25,7 +25,7 @@ async function fixture(t,overrides={}){
  store.save({provider:'gemini',providerConfigured:true,libraryConfigured:true,textModel:'saved-google-text',imageModel:'saved-google-image'},{provider:'gemini',value:googleKey});
  store.save({provider:'openai',openaiTextModel:'saved-openai-text',openaiImageModel:'saved-openai-image'},{provider:'openai',value:openaiKey});store.save({provider:'gemini'});
  const variables=effectiveProviderVariables(store,overrides);
- const handler=browserProviderSettings({variables,overrides,ports:[3456,3457],locations:f.locations});
+ const handler=browserProviderSettings({variables,ports:[3456,3457],locations:f.locations});
  const read=(headers={},remote=peer,url=origin+providerSettingsPath)=>handler(new Request(url,{headers}),remote);
  const save=(body,headers={},remote=peer)=>handler(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)}),remote);
  const view=async()=>{const response=await read();assert.equal(response.status,200);return response.json();};
@@ -33,6 +33,24 @@ async function fixture(t,overrides={}){
 }
 const body=(view,settings=view.settings,extra={})=>({settings,expectedRevision:view.revision,keyAction:'keep',...extra});
 async function safeJson(response){const result=await response.json(),serialized=JSON.stringify(result);assert.ok(!serialized.includes(googleKey));assert.ok(!serialized.includes(openaiKey));assert.ok(!serialized.includes('replacement-secret'));return result;}
+
+test('Windows CLI browser startup keeps the temporary profile live until the user saves generation settings',async t=>{
+ const f=await startupFixture(t),store=f.store(),calls=[];
+ const secret='fixture-ephemeral-key';
+ const environmentFallback=windowsCliProviderFallback({SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:secret,OPENAI_TEXT_MODEL:'fixture-text'},f.locations.library,{platform:'win32'});
+ const handler=browserProviderSettings({variables:{},environmentFallback,live:true,ports:[3456],locations:f.locations,transport:async(url,init)=>{
+  calls.push({url,token:init.headers.Authorization});return new Response('{}');
+ }});
+ const request=input=>handler(new Request(origin+providerSettingsPath,input===undefined?{}:{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)}),peer);
+ const initial=await(await request()).json();
+ assert.equal(initial.runtime.provider,'openai');assert.equal(initial.runtime.models.text,'fixture-text');assert.equal(initial.keyPresent.openai,false);
+ assert.equal(handler.variables().OPENAI_API_KEY,secret);assert.doesNotMatch(JSON.stringify(initial),/fixture-ephemeral-key/);
+ assert.equal((await(await request({action:'check',expectedRevision:initial.revision})).json()).ok,true);
+ assert.ok(calls.length>0&&calls.every(call=>call.url.startsWith('https://api.openai.com/v1/models/')&&call.token==='Bearer '+secret));
+ const saved=await(await request({expectedRevision:initial.revision,settings:{provider:'readonly'},keyAction:'keep'})).json();
+ assert.equal(saved.runtime.provider,'readonly');assert.equal(handler.variables().OPENAI_API_KEY,undefined);assert.equal(store.key('openai'),'');
+ assert.equal(store.revision(),initial.revision+1);
+});
 
 test('local view and revision-checked save preserve unrelated shared settings and immutable running models',async t=>{
  const f=await fixture(t),before=f.settingsStore.settings(),current=await f.view();
@@ -88,12 +106,13 @@ test('仅保存关闭生成时保留模型、独立图片服务和密钥',async 
  assert.equal(f.settingsStore.key('openai'),openaiKey);
 });
 
-test('invocation overrides report names only and drift follows the effective active provider',async t=>{
+test('saved settings determine drift even when old launch variables conflict',async t=>{
  const f=await fixture(t,{GEMINI_API_KEY:'override-private-key',GEMINI_TEXT_MODEL:'override-text'}),current=await f.view();
- assert.equal(current.runtime.models.text,'override-text');assert.equal(current.restartRequired,false);assert.deepEqual(current.overrides,['GEMINI_API_KEY','GEMINI_TEXT_MODEL']);assert.ok(!JSON.stringify(current).includes('override-private-key'));
- let response=await f.save(body(current,{...current.settings,textModel:'saved-under-override'},{keyAction:'replace',key:'replacement-secret'}));assert.equal(response.status,200);let next=await safeJson(response);assert.equal(next.restartRequired,false);assert.equal(next.runtime.models.text,'override-text');
- response=await f.save(body(next,{...next.settings,openaiTextModel:'inactive-change'}));assert.equal(response.status,200);next=await safeJson(response);assert.equal(next.restartRequired,false);
- response=await f.save(body(next,{...next.settings,imageModel:'effective-image-change'}));assert.equal(response.status,200);next=await safeJson(response);assert.equal(next.restartRequired,true);
+ assert.equal(current.runtime.models.text,'saved-google-text');assert.equal(current.restartRequired,false);assert.ok(!JSON.stringify(current).includes('override-private-key'));assert.equal(Object.hasOwn(current,'overrides'),false);
+ let response=await f.save(body(current,{...current.settings,openaiTextModel:'inactive-change'}));
+ assert.equal(response.status,200);let next=await safeJson(response);assert.equal(next.restartRequired,false);
+ response=await f.save(body(next,{...next.settings,textModel:'updated-saved-value'},{keyAction:'replace',key:'replacement-secret'}));
+ assert.equal(response.status,200);next=await safeJson(response);assert.equal(next.restartRequired,true);assert.equal(next.runtime.models.text,'saved-google-text');
 });
 
 test('stale, malformed, invalid effort and unrelated-field writes fail without partial settings or key updates',async t=>{
@@ -167,7 +186,7 @@ test('LAN changes share revisions, preserve running configuration and never retu
 test('development settings fail closed behind legacy proxies or missing proof, while CLI stays direct',async t=>{
  const f=await fixture(t);
  for(const proxyToken of ['', 'private-fixture-proof']){
-  const handler=browserProviderSettings({variables:f.variables,overrides:{},ports:[3456,3457],locations:f.locations,proxyToken});
+  const handler=browserProviderSettings({variables:f.variables,ports:[3456,3457],locations:f.locations,proxyToken});
   for(const host of ['127.0.0.1:3456','127.0.0.1:3457'])for(const supplied of [undefined,'forged-client-proof']){
    const headers=supplied?{[providerSettingsProofHeader]:supplied}:{};assert.equal((await handler(new Request('http://'+host+providerSettingsPath,{headers}),peer)).status,403);
    assert.equal((await handler(new Request('http://'+host+providerSettingsPath,{method:'POST',headers:{...headers,Origin:'http://'+host,'Content-Type':'application/json'},body:'{}'}),peer)).status,403);
@@ -209,10 +228,16 @@ test('Codex settings load and save without launching a slow or unavailable CLI r
  assert.equal(current.settings.codexModel,'next-codex-model');assert.equal(current.runtime.models.text,'next-codex-model');assert.equal(current.restartRequired,false);assert.equal(existsSync(marker),false);await cli.stop();
 });
 
-test('fully explicit CLI startup survives a corrupt saved store; settings failures stay safe',async t=>{
- const f=await startupFixture(t);await mkdir(path.dirname(f.locations.settings),{recursive:true});await writeFile(f.locations.settings,'corrupt-private-store');
- const port=await freeStartupPort(),process=startFixtureCli(f,['--data-dir',path.join(f.root,'explicit-library'),'--port',String(port)],{SHIQU_AI_PROVIDER:'readonly'});await process.ready();
- const base=`http://127.0.0.1:${port}`,response=await fetch(base+providerSettingsPath);assert.equal(response.status,503);assert.ok(!(await response.text()).includes('corrupt-private-store'));assert.equal((await fetch(base+'/api/reader/status')).status,200);await process.stop();
+test('CLI does not bypass corrupt saved settings and leaves the original file intact',async t=>{
+ const f=await startupFixture(t),port=await freeStartupPort(),directory=path.join(f.root,'explicit-library');
+ await mkdir(path.dirname(f.locations.settings),{recursive:true});
+ await writeFile(f.locations.settings,'test-only-corruption');
+ const run=startFixtureCli(f,['--port',String(port),'--data-dir',directory],{SHIQU_AI_PROVIDER:'readonly'});
+ assert.equal(await run.ended(),1);
+ assert.match(run.output(),/共享设置数据库/);
+ assert.equal(existsSync(directory),false);
+ const {readFile}=await import('node:fs/promises');
+ assert.equal(await readFile(f.locations.settings,'utf8'),'test-only-corruption');
 });
 
 test('generic reader and native desktop listeners do not expose browser credential settings',async t=>{
@@ -225,7 +250,7 @@ test('generic reader and native desktop listeners do not expose browser credenti
 
 test('separate image provider saves its own key, clears with null and reports both runtime sides',async t=>{
  const f=await fixture(t,{SHIQU_IMAGE_PROVIDER:'openai'});let current=await f.view();
- assert.equal(current.runtime.provider,'gemini');assert.equal(current.runtime.imageProvider,'openai');assert.equal(current.runtime.models.image,'saved-openai-image');assert.equal(current.runtime.models.text,'saved-google-text');assert.ok(current.overrides.includes('SHIQU_IMAGE_PROVIDER'));
+ assert.equal(current.runtime.provider,'gemini');assert.equal(current.runtime.imageProvider,undefined);assert.equal(current.runtime.models.image,'saved-google-image');assert.equal(current.runtime.models.text,'saved-google-text');
  let response=await f.save(body(current,{...current.settings,provider:'codex',imageProvider:'openai'},{imageKeyAction:'replace',imageKey:'replacement-secret'}));assert.equal(response.status,200);current=await safeJson(response);
  assert.equal(current.settings.imageProvider,'openai');assert.equal(f.settingsStore.key('openai'),'replacement-secret');assert.equal(f.settingsStore.key('gemini'),googleKey);
  // A key action for an image provider that is not separate is refused without changes.
@@ -277,34 +302,25 @@ for(const image of ['gemini','openai'])for(const imageKeyAction of ['replace','r
 }
 
 
-test('startup Gemini key permits Codex text plus Gemini images without saving the key',async t=>{
- const f=await fixture(t,{GEMINI_API_KEY:'synthetic-startup-key'});f.settingsStore.save({},{provider:'gemini',value:null});
- const before=await f.view();assert.equal(before.keyPresent.gemini,false);assert.equal(before.keyOverrides.gemini,true);
- const response=await f.save(body(before,{provider:'codex',imageProvider:'gemini'}));assert.equal(response.status,200);
- const saved=await response.json();assert.equal(saved.settings.provider,'codex');assert.equal(saved.settings.imageProvider,'gemini');assert.equal(saved.keyPresent.gemini,false);assert.equal(saved.keyOverrides.gemini,true);assert.equal(f.settingsStore.key('gemini'),'');assert.equal(saved.runtime.provider,'gemini');assert.equal(saved.restartRequired,true);assert.ok(!JSON.stringify(saved).includes('synthetic-startup-key'));
- const without=browserProviderSettings({variables:f.variables,overrides:{},ports:[3456],locations:f.locations});
- const denied=await without(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body(saved,{provider:'codex',imageProvider:'gemini'}))}),peer);assert.equal(denied.status,400);assert.equal(f.settingsStore.key('gemini'),'');
-});
-
-
-for(const provider of ['gemini','openai'])test(`${provider} startup keys obey override precedence and stay out of storage`,async t=>{
+for(const provider of ['gemini','openai'])test(`${provider} requires a saved key and ignores legacy launch values`,async t=>{
  const keyName=provider==='gemini'?'GEMINI_API_KEY':'OPENAI_API_KEY',secret='synthetic-startup-only';
  const f=await fixture(t,{[keyName]:secret});f.settingsStore.save({provider},{provider,value:null});
- let view=await f.view();assert.equal(view.keyPresent[provider],false);assert.equal(view.keyOverrides[provider],true);
- for(const settings of [{provider},{provider:'codex',imageProvider:provider}]){const response=await f.save(body(view,settings));assert.equal(response.status,200);view=await response.json();assert.equal(f.settingsStore.key(provider),'');assert.ok(!JSON.stringify(view).includes(secret));}
+ const view=await f.view();assert.equal(view.keyPresent[provider],false);
+ for(const settings of [{provider},{provider:'codex',imageProvider:provider}]){
+  const response=await f.save(body(view,settings));
+  assert.equal(response.status,400);assert.match((await response.json()).error,/填写 API 密钥/);
+ }
  f.settingsStore.save({provider},{provider,value:'saved-key'});
  for(const value of ['', ' ', 'invalid\nkey']){
-  const handler=browserProviderSettings({variables:f.variables,overrides:{[keyName]:value},ports:[3456],locations:f.locations,live:true});
-  const before=f.settingsStore.snapshot();const response=await handler(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body(before,{provider}))}),peer);
-  assert.equal(response.status,400);assert.match((await response.json()).error,/启动密钥/);assert.equal(f.settingsStore.revision(),before.revision);assert.equal(f.settingsStore.key(provider),'saved-key');
+  const handler=browserProviderSettings({variables:{...f.variables,[keyName]:value},ports:[3456],locations:f.locations,live:true});
+  assert.equal(handler.variables()[keyName],'saved-key');
  }
 });
-
-test('live settings expose next-job variables but keep process paths and port fixed',async t=>{
- const f=await fixture(t);const handler=browserProviderSettings({variables:{...f.variables,CODEX_BIN:'/launched/codex',PORT:'3456'},overrides:{},ports:[3456],locations:f.locations,live:true});
+test('live settings use the saved Codex path while the listener keeps its port',async t=>{
+ const f=await fixture(t);const handler=browserProviderSettings({variables:{...f.variables,CODEX_BIN:'/launched/codex',PORT:'3456'},ports:[3456],locations:f.locations,live:true});
  f.settingsStore.save({provider:'codex',imageProvider:'gemini',codexPath:'/next-launch/codex',port:4567,codexModel:'new-codex'});
  const view=await(await handler(new Request(origin+providerSettingsPath),peer)).json();assert.equal(view.appliesToNewJobs,true);assert.equal(view.restartRequired,false);assert.equal(view.runtime.provider,'codex');assert.equal(view.runtime.models.text,'new-codex');
- const variables=handler.variables();assert.equal(variables.CODEX_BIN,'/launched/codex');assert.equal(variables.PORT,'3456');assert.equal(variables.SHIQU_AI_PROVIDER,'codex');assert.equal(variables.GEMINI_API_KEY,googleKey);
+ const variables=handler.variables();assert.equal(variables.CODEX_BIN,'/next-launch/codex');assert.equal(variables.PORT,'3456');assert.equal(variables.SHIQU_AI_PROVIDER,'codex');assert.equal(variables.GEMINI_API_KEY,googleKey);
 });
 
 test('Claude API 密钥可在设置页替换和移除，连接检查只请求官方模型元数据',async t=>{
@@ -320,7 +336,7 @@ test('Claude API 密钥可在设置页替换和移除，连接检查只请求官
  await save({keyAction:'replace',key:'fixture-private-second'});
  assert.equal(view.keyPresent[provider],true);
  assert.equal(f.settingsStore.key('gemini'),googleKey);
- const check=browserProviderSettings({variables:f.variables,overrides:{},ports:[3456],locations:f.locations,live:true,transport:async(url,options)=>{
+ const check=browserProviderSettings({variables:f.variables,ports:[3456],locations:f.locations,live:true,transport:async(url,options)=>{
   calls.push([url,options.method,options.redirect,new Headers(options.headers).get('authorization')]);return Response.json({id:model});
  }});
  const result=await check(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'check',expectedRevision:view.revision})}),peer);
@@ -344,13 +360,68 @@ test('本地模型可独立更改 Base URL 并恢复默认地址',async t=>{
  assert.equal(f.handler.variables().SHIQU_LOCAL_MODEL_BASE_URL,'http://127.0.0.1:11434/v1');
 });
 
+test('远程兼容地址及密钥只由本机配置，地址变更原子清理旧密钥',async t=>{
+ const f=await fixture(t),model='openai/fixture:cloud',secret='synthetic-compatible-private';
+ const patch={provider:'local',localModel:model,localModelBaseUrl:'https://models.example.test/tenant-a/v1/'};
+ const previous=await f.view();
+ const response=await f.save(body(previous,patch,{keyAction:'replace',key:secret}));assert.equal(response.status,200);
+ const view=await response.json();assert.equal(view.canManageRemote,true);
+ assert.equal(view.settings.localModelBaseUrl,'https://models.example.test/tenant-a/v1');assert.equal(view.keyPresent.local,true);
+ assert.ok(!JSON.stringify(view).includes(secret));
+ assert.equal(f.handler.variables().SHIQU_LOCAL_API_KEY,secret);
+ assert.equal(effectiveProviderVariables(f.settingsStore,{SHIQU_LOCAL_API_KEY:'legacy-key'}).SHIQU_LOCAL_API_KEY,secret);
+ const calls=[],handler=browserProviderSettings({variables:f.variables,ports:[3456],locations:f.locations,live:true,transport:async(url,options)=>{
+  calls.push([url,options.method,options.redirect,new Headers(options.headers).get('authorization')]);return Response.json({data:[{id:model}]});
+ }});
+ const check=await handler(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'check',expectedRevision:view.revision})}),peer);
+ assert.equal((await check.json()).ok,true);
+ assert.deepEqual(calls,[['https://models.example.test/tenant-a/v1/models',undefined,'error','Bearer '+secret]]);
+ const lan=Object.values(networkInterfaces()).flat().find(entry=>entry&&!entry.internal&&entry.family==='IPv4'&&privateNetworkAddress(entry.address))?.address;
+ if(lan){
+  const base='http://'+lan+':3456',proxy='proxy-fixture-proof';
+  const guarded=browserProviderSettings({variables:f.variables,ports:[3456],locations:f.locations,live:true,proxyToken:proxy});
+  const request=input=>guarded(new Request(base+providerSettingsPath,{method:'POST',headers:{Origin:base,'Content-Type':'application/json',[providerSettingsProofHeader]:proxy},body:JSON.stringify(input)}),peer);
+  assert.equal((await request(body(view,{localModelBaseUrl:'https://models.example.test/tenant-b/v1'}))).status,403);
+  assert.equal((await request(body(view,{},{keyAction:'remove'}))).status,403);
+  assert.equal((await request({action:'check',expectedRevision:view.revision})).status,403);
+  assert.equal((await request({action:'reset',expectedRevision:view.revision})).status,403);
+ }
+ for(const invalid of ['http://models.example.test/v1','https://user:secret@models.example.test/v1','https://models.example.test/v1?key=secret']){
+  assert.equal((await f.save(body(view,{localModelBaseUrl:invalid}))).status,400);
+ }
+ assert.equal(f.settingsStore.key('local'),secret);
+ const updated=await f.save(body(view,{localModelBaseUrl:'https://models.example.test/tenant-b/v1'}));assert.equal(updated.status,200);
+ let saved=await updated.json();assert.equal(saved.keyPresent.local,false);assert.equal(f.handler.variables().SHIQU_LOCAL_API_KEY,'');
+ const recreated=await f.save(body(saved,{localModelBaseUrl:'https://another.example.test/api/v1'},{keyAction:'replace',key:'fixture-new-key'}));
+ assert.equal(recreated.status,200);saved=await recreated.json();
+ assert.equal(f.handler.variables().SHIQU_LOCAL_API_KEY,'fixture-new-key');
+ const local=await f.save(body(saved,{localModel:'gemma4:e4b',localModelBaseUrl:'http://127.0.0.1:11434/v1'}));assert.equal(local.status,200);
+ assert.equal(f.handler.variables().SHIQU_LOCAL_API_KEY,undefined);assert.equal(f.settingsStore.key('local'),'');
+});
+
+test('DeepSeek 保存独立文本密钥，连接检查不生成内容',async t=>{
+ const f=await fixture(t),provider='deepseek',secret='fixture-private-deepseek',model='deepseek-pro',calls=[];
+ const current=await f.view(),response=await f.save(body(current,{provider,deepSeekTextModel:model,imageProvider:null},{keyAction:'replace',key:secret}));
+ assert.equal(response.status,200);const saved=await response.json();
+ assert.equal(saved.keyPresent.deepseek,true);assert.equal(saved.settings.deepSeekTextModel,model);assert.ok(!JSON.stringify(saved).includes(secret));
+ const check=browserProviderSettings({variables:f.variables,ports:[3456],locations:f.locations,live:true,transport:async(url,options)=>{
+  calls.push([url,options.body,options.redirect,new Headers(options.headers).get('authorization')]);return Response.json({data:[{id:model}]});
+ }});
+ const result=await check(new Request(origin+providerSettingsPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({action:'check',expectedRevision:saved.revision})}),peer);
+ assert.equal((await result.json()).ok,true);
+ assert.deepEqual(calls,[['https://api.deepseek.com/models',undefined,'error','Bearer '+secret]]);
+ const removed=await f.save(body(saved,{provider},{keyAction:'remove'}));
+ assert.equal(removed.status,200);assert.equal((await removed.json()).keyPresent.deepseek,false);
+ assert.equal(f.settingsStore.key('gemini'),googleKey);
+});
+
 test('a story snapshot keeps its own provider credentials after the global provider is switched',async t=>{
  const f=await fixture(t);
  // 全局设置当前为 Gemini；故事的快照指向 OpenAI，其已保存的密钥也要可用。
  const variables=f.handler.variablesForSnapshot({provider:'openai',models:{text:'gpt-text',image:null}});
  assert.equal(variables.OPENAI_API_KEY,openaiKey);
  assert.equal(variables.GEMINI_API_KEY,googleKey,'the current provider keeps working too');
- // 启动覆盖值优先于已保存的密钥。
+ // 旧环境密钥不能影响已有图片快照。
  const overridden=await fixture(t,{OPENAI_API_KEY:'x'.repeat(40)});
- assert.equal(overridden.handler.variablesForSnapshot({provider:'openai',models:{text:null,image:null}}).OPENAI_API_KEY,'x'.repeat(40));
+ assert.equal(overridden.handler.variablesForSnapshot({provider:'openai',models:{text:null,image:null}}).OPENAI_API_KEY,openaiKey);
 });

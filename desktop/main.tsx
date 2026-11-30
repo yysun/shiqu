@@ -13,7 +13,7 @@ import type {Status,ServiceState} from './console-state';
 import {defaultSystemSettings} from '../lib/system-settings';
 import type {SystemSettings} from '../lib/system-settings';
 import './styles.css';
-type View={settings:SystemSettings;revision:number;providerKeys?:{gemini:boolean;openai:boolean;'claude-api'?:boolean}};
+type View={settings:SystemSettings;revision:number;providerKeys?:{gemini:boolean;openai:boolean;'claude-api'?:boolean;deepseek?:boolean;local?:boolean}};
 type NodeInfo={version:string};
 const nativeFields=['dataDirectory','port','internetEnabled','cloudflaredPath','codexPath','codexHome'] as const;
 const nativeValues=(settings:SystemSettings)=>Object.fromEntries(nativeFields.map(name=>[name,settings[name]]));

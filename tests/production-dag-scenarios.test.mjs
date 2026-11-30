@@ -2502,9 +2502,15 @@ test('CLI reviewed boundary succeeds when a saved drawing provider is unavailabl
  delete doc.dag.products[`frameImage:${key}`];delete doc.dag.frames[key].image;doc.images[0]='';
  await f.app.services.database.prepare('UPDATE stories SET document=?,production_complete=0 WHERE id=?').bind(JSON.stringify(doc),id).run();
  await f.stop();
+ const {desktopLibraryPaths}=await import('../server/library-directory.ts');
+ const {SystemSettingsStore}=await import('../server/system-settings.ts');
+ const variables={SHIQU_AI_PROVIDER:'gemini',GEMINI_API_KEY:'unused-legacy-key'};
+ const {settings,library}=desktopLibraryPaths({home:f.root,variables});
+ const store=new SystemSettingsStore(settings,library);
+ store.save({provider:'openai',providerConfigured:true});store.close();
  const reviewed=await executeHeadless(process.cwd(),['run',id,'--until','reviewed','--data-dir',f.dataDirectory],{
   home:f.root,
-  variables:{SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:'',GEMINI_API_KEY:''},
+  variables,
  });
  assert.equal(reviewed.reason,'reviewed');
  assert.equal(reviewed.session.lifecycle.service,'snapshot-unavailable');

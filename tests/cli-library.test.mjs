@@ -110,7 +110,7 @@ async function freePort(){
 function cliProcess(root,args,home,variables={}){
  const source=new URL('../server/cli.ts',import.meta.url).href;
  const program=`import {runCli} from ${JSON.stringify(source)};try{await runCli(${JSON.stringify(root)},${JSON.stringify(args)});}catch(error){console.error(error.message);process.exitCode=1;}`;
- const child=spawn(process.execPath,['--experimental-strip-types','--input-type=module','-e',program],{cwd:root,env:{PATH:process.env.PATH,HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),SYSTEMROOT:process.env.SYSTEMROOT||'',SHIQU_AI_PROVIDER:'readonly',...variables},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['--experimental-strip-types','--input-type=module','-e',program],{cwd:root,env:{PATH:process.env.PATH,HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),SYSTEMROOT:process.env.SYSTEMROOT||'',...variables},stdio:['ignore','pipe','pipe']});
  let logs='';child.stdout.on('data',data=>{logs+=data;});child.stderr.on('data',data=>{logs+=data;});
  return {child,logs:()=>logs};
 }
@@ -131,7 +131,7 @@ async function stopProcess(process){
 test('CLI creates the saved desktop shelf, shares media/progress, rejects overlap, and releases failed startup', {timeout:30000},async t=>{
  const context=await fixture(t),root=await processFixture(t),directory=path.join(context.home,'saved stories');
  const variables=process.platform==='win32'?{APPDATA:path.join(context.home,'roaming')}:{},savedContext={...context,variables};
- await desktopSettings(savedContext,JSON.stringify({dataDirectory:directory}));
+ await desktopSettings(savedContext,JSON.stringify({dataDirectory:directory,provider:'readonly'}));
  const port=await freePort(),origin='http://127.0.0.1:'+port,args=['--port',String(port)];
  let current=cliProcess(root,args,context.home);t.after(()=>stopProcess(current));await ready(current);
  const request=(route,options={})=>fetch(origin+route,{signal:AbortSignal.timeout(5000),...options});
@@ -186,7 +186,9 @@ async function terminated(pid,timeoutMs=2000){
 test('CLI signal stops a hanging Codex request before draining HTTP and releasing the library', {skip:process.platform==='win32',timeout:15000},async t=>{
  const context=await fixture(t),root=await processFixture(t),directory=path.join(context.home,'shelf'),marker=path.join(root,'provider-pids.json'),fake=path.join(root,'fake codex');
  await writeFile(fake,`#!/usr/bin/env node\nimport {writeFileSync} from 'node:fs';import {spawn} from 'node:child_process';const descendant=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});writeFileSync(${JSON.stringify(marker)},JSON.stringify({parent:process.pid,descendant:descendant.pid}));setInterval(()=>{},1000);`,{mode:0o755});
- const port=await freePort(),current=cliProcess(root,['--port',String(port),'--data-dir',directory],context.home,{SHIQU_AI_PROVIDER:'codex',CODEX_BIN:fake});
+ const locations=desktopLibraryPaths(context),store=new SystemSettingsStore(locations.settings,locations.library);
+ store.save({provider:'codex',codexPath:fake,providerConfigured:true});store.close();
+ const port=await freePort(),current=cliProcess(root,['--port',String(port),'--data-dir',directory],context.home,{CODEX_BIN:'/legacy-path-ignored'});
  t.after(()=>stopProcess(current));await ready(current);
  const pending=fetch('http://127.0.0.1:'+port+'/api/reader/status',{signal:AbortSignal.timeout(10000)}).catch(()=>null);
  let pids;

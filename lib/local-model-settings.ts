@@ -12,6 +12,20 @@ export function localModelOrigin(value:string,paths:readonly string[]):URL{
 
 export function localModelBaseUrl(value:string){return localModelOrigin(value,['/v1','/v1/']).origin+'/v1';}
 
+export function compatibleModelBaseUrl(value:string){
+ if(!value.startsWith('https://'))return localModelBaseUrl(value);
+ const url=new URL(value);
+ // eslint-disable-next-line no-control-regex
+ if(value.length>300||/[\s\u0000-\u001f\u007f?#\\]/.test(value)||!url.hostname||url.username||url.password||url.pathname.includes('%')){
+  throw Error('请输入有效的 HTTPS Base URL。');
+ }
+ return url.origin+url.pathname.replace(/\/+$/,'');
+}
+export function remoteModelBaseUrl(value:string|undefined){return value?.startsWith('https://')===true;}
+export function validCompatibleModel(model:string,baseUrl:string|undefined){
+ return remoteModelBaseUrl(baseUrl)?/^[\w][\w./:-]{0,159}$/.test(model):validLocalModel(model);
+}
+
 export function validLocalModel(model:string){
  return /^[\w][\w./:-]{0,159}$/.test(model)&&!/(?:^|[:/-])cloud(?:$|[:/-])/i.test(model);
 }

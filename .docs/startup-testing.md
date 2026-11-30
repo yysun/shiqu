@@ -21,10 +21,12 @@ Fault injection, migration termination, SQL triggers, chmod and cleanup apply on
 
 | Boundary | Checked-in coverage |
 | --- | --- |
-| Saved versus invocation provider | Every supported saved provider × explicit/unset provider × saved/explicit/empty/unrelated key; verifies effective provider, key isolation, prompt decisions and unchanged database |
-| Flags, shell, selected env file, database and defaults | Real CLI process table; port/library/provider/model precedence, ignored unselected `.env`, complete fresh overrides, explicit empty keys, invalid/incomplete providers and corrupt-settings bypass |
+| Saved versus legacy generation environment | Conflicting provider, model and key variables leave the saved provider and credentials in effect |
+| Windows CLI environment fallback | A complete explicitly selected temporary profile applies to a fresh standalone CLI process. Saved settings and generation-off take priority, and temporary credentials stay out of the settings database. |
+| First-time interactive configuration | A direct Windows terminal launch prompts for a supported provider. macOS and Linux default to Codex. After a provider is saved, another launch uses it without asking or switching to competing environment credentials. |
+| Flags, shell, selected env file, database and defaults | Real CLI process table; port and library precedence, ignored legacy generation variables, Codex default for fresh CLI on supported systems, and refusal to start from a corrupt settings file |
 | Library discovery | Saved path, valid legacy `cli-library.json` import, existing default library, prompted choice and unconfirmed default; legacy JSON remains byte-for-byte unchanged |
-| First terminal launch | Fresh home for OpenAI, Gemini, Codex and read-only; hidden key input, startup and restart without repeated questions |
+| First terminal launch | Fresh CLI defaults to Codex on macOS and Linux. Explicit OpenAI, Gemini, Codex and generation-off selections persist across restart. Key input stays hidden |
 | Configure before library selection | Provider saved first; unconfirmed default does not silently become a library choice |
 | Cancellation and validation | Ctrl+C/EOF at library/key input, EOF after entering a replacement key, invalid provider choice and missing new key; no partial provider writes |
 | Switching and reset | Separate keys/models, blank retention for selected provider, interactive reset, preserved story sentinel/library/port/network settings; existing process tests cover non-TTY reset |

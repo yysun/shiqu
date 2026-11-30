@@ -15,6 +15,7 @@ import {createServer} from 'node:net';
 import {planSchema,selectionSchema} from '../lib/reader-model.ts';
 
 import {png} from './fixtures/images.mjs';
+import {settingsFixture} from './fixtures/startup.mjs';
 const selection=selectionSchema.parse({bookId:'zhuangzi',storyTitle:'庄周梦蝶',theme:'放下执念',length:8,voice:false});
 const plan={title:'庄周梦蝶',summary:'梦醒之后',sourceReference:'《庄子·齐物论》庄周梦蝶',adaptationNote:'现代改编',reflection:'谁在梦中？',characters:'An adult Chinese philosopher in a plain linen robe in ancient China.',pages:Array.from({length:8},()=>({caption:'庄周梦见自己成为一只蝴蝶，自由自在地飞来飞去。',prompt:'An adult philosopher dreams of becoming a butterfly in an ancient garden.'}))};
 function assets(){const values=new Map();return {values,async get(key){const item=values.get(key);return item?{body:item.bytes,contentType:item.contentType,async arrayBuffer(){return item.bytes.slice().buffer;}}:null;},async put(key,value,{contentType}){values.set(key,{bytes:new Uint8Array(value),contentType});}};}
@@ -57,7 +58,7 @@ test('runner uses ChatGPT auth, isolated stdin jobs, effective tool restrictions
  for(const process of processes){assert.ok(process.args.includes('shell_tool'));assert.ok(process.args.includes('view_image'));assert.ok(process.args.includes('plugins'));assert.ok(process.args.includes('code_mode'));assert.ok(process.args.includes('features.code_mode_host=true'));assert.ok(!process.args.some(arg=>arg.includes('private story')));assert.deepEqual(Object.values(process.credentials),[false,false,false,false]);await assert.rejects(access(process.cwd));}
  const start=logs.find(item=>item.method==='thread/start');assert.equal(start.params.config.mcp_servers['inherited-private-server'].enabled,false);assert.equal(start.params.config.forced_login_method,'chatgpt');assert.equal(start.params.approvalPolicy,'never');assert.equal(start.params.ephemeral,true);
  assert.equal(logs.find(item=>item.method==='turn/start').params.input[0].text,'private story; $(do-not-execute)');
- const ordinary=await fakeCli(t),defaultHome=createCodexRunner({CODEX_BIN:ordinary.binary},{environment:{PATH:process.env.PATH,HOME:os.homedir()}});
+ const ordinary=await fakeCli(t),defaultHome=createCodexRunner({CODEX_BIN:ordinary.binary},{environment:{PATH:process.env.PATH,HOME:os.homedir(),CODEX_HOME:'/legacy-codex-home'}});
  assert.equal((await defaultHome.status()).configured,true);
  assert.equal((await defaultHome.run({instructions:'Return JSON only',prompt:'test'})).model,'test-codex-model');
  const defaults=(await ordinary.log()).filter(item=>item.args);
@@ -233,9 +234,11 @@ test('REST reports Codex readiness without a Gemini key and routes production te
 });
 
 test('pnpm login helper shares the configured home, strips API keys and rejects API-key login flags',async t=>{
- const fake=await fakeCli(t),env={...process.env,CODEX_BIN:fake.binary,SHIQU_CODEX_HOME:os.tmpdir(),OPENAI_API_KEY:'do-not-pass',CODEX_API_KEY:'do-not-pass',GEMINI_API_KEY:'do-not-pass'};
+ const fake=await fakeCli(t),fixture=await settingsFixture(t),loginHome=path.join(fixture.root,'saved-login');
+ const store=fixture.store();store.save({provider:'codex',codexPath:fake.binary,codexHome:loginHome});store.close();
+ const env={...fixture.env,CODEX_BIN:'/unused-legacy-binary',SHIQU_CODEX_HOME:'/legacy-cli-home',CODEX_HOME:'/legacy-codex-home',OPENAI_API_KEY:'do-not-pass',CODEX_API_KEY:'do-not-pass',GEMINI_API_KEY:'do-not-pass'};
  const status=spawnSync(process.execPath,['scripts/codex-login.mjs','status'],{env,encoding:'utf8'});assert.equal(status.status,0,status.stderr);
- const child=(await fake.log()).find(row=>row.args);assert.deepEqual(child.args,['login','status']);assert.equal(child.home,path.resolve(os.tmpdir()));assert.ok(Object.values(child.credentials).every(value=>value===false));
+ const child=(await fake.log()).find(row=>row.args);assert.deepEqual(child.args,['login','status']);assert.equal(child.home,loginHome);assert.ok(Object.values(child.credentials).every(value=>value===false));
  const login=spawnSync(process.execPath,['scripts/codex-login.mjs','login','--','--device-auth'],{env,encoding:'utf8'});assert.equal(login.status,0,login.stderr);assert.deepEqual((await fake.log()).filter(row=>row.args).at(-1).args,['login','--device-auth']);
  const rejected=spawnSync(globalThis.process.execPath,['scripts/codex-login.mjs','login','--with-api-key'],{env,encoding:'utf8'});assert.equal(rejected.status,1);assert.match(rejected.stderr,/codex:login/);
 });

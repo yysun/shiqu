@@ -102,6 +102,7 @@ flowchart TB
 | **OpenAI API** | 想通过 API 使用 OpenAI 的文本与图片模型 | 选择 OpenAI API，填写 API 密钥及文本、图片模型 | macOS / Linux / Windows；API 单独计费 |
 | **Gemini** | 使用 Gemini 生成，或需要从网页 URL 选题 | 选择 Gemini，填写 API 密钥及文本、图片模型 | macOS / Linux / Windows；按 Gemini API 项目计费 |
 | **Claude API** | 用 Claude 做文字选题、分镜和审核 | 填写支持结构化输出的模型 ID 和 Claude Console API 密钥 | 使用该 API 组织的赠额或余额 |
+| **DeepSeek** | 用 DeepSeek 做文字选题、分镜和审核 | 填写 DeepSeek API 密钥，默认模型为 `deepseek-flash` | 使用 DeepSeek API 账户余额 |
 | **本地模型** | 在本机写分镜和审核 | 填写兼容 OpenAI Chat Completions 的本机 Base URL 与模型 ID | 由本机运行器和模型决定 |
 | **关闭生成** | 只阅读、整理已有书库 | 在模型设置顶部点「关闭生成」并保存 | macOS / Linux / Windows；停止发起新的生成 |
 
@@ -176,22 +177,25 @@ CLI 与桌面版共用配置目录中的 `desktop.sqlite`，库目录保存在�
 
 ### 首次配置与修改服务
 
-不必先准备环境变量。找到或建立书库后，CLI 会复用保存的完整服务配置；尚未配置时，依次询问服务和必要信息：
+CLI 在三平台复用同一份已保存设置。首次从终端直接启动时，macOS 和 Linux 默认用 Codex 订阅，Windows 会询问生成服务。配置完成后，下次启动直接使用保存值。三平台都可用 `--configure` 修改服务。
 
 | 选择 | 需要什么 | 费用 |
 | --- | --- | --- |
 | Codex | 另行安装 Codex CLI 并先运行 `codex login`，可选择模型 | 使用订阅额度；macOS / Linux 支持 |
 | OpenAI API | OpenAI API 密钥、文本和图片模型 | 单独 API 计费，不使用 Codex 订阅额度 |
 | Gemini | Gemini API 密钥、文本和图片模型 | 按 Gemini API 项目计费 |
-| Claude API | Claude Console API 密钥和文字模型 | 使用 Claude Console 组织的 API 赠额或余额 |
-| 本地模型 | 已运行的本机服务与模型 | 使用本机运行器 |
-| 只读 | 无需密钥 | 不调用生成服务，已有故事仍可阅读整理 |
+| Claude API | Claude Console API 密钥和文字模型，CLI 默认 `claude-sonnet-5-5` | 使用 Claude Console 组织的 API 赠额或余额 |
+| DeepSeek | DeepSeek API 密钥和文字模型，默认 `deepseek-flash` | 使用 DeepSeek API 账户余额 |
+| OpenAI 兼容 | Base URL 和文字模型 ID。远程 HTTPS 可附独立 API 密钥 | 本机运行或由该服务计费 |
+| 关闭生成 | 无需密钥 | 不产生生成费用，已有故事仍可阅读整理 |
 
-选择文字服务后，可以另选**图片服务**。Codex、OpenAI API 或 Gemini 的默认值是沿用文字服务。Claude API 或本地模型的默认值是暂不绘图。另选的 API 图片服务使用自己的密钥和图片模型，只读模式忽略图片服务。
+选择文字服务后，可以另选**图片服务**。Codex、OpenAI API 或 Gemini 的默认值是沿用文字服务。Claude API、DeepSeek 和 OpenAI 兼容服务默认暂不绘图。另选的 API 图片服务使用自己的密钥和图片模型，只读模式忽略图片服务。
 
 Claude API 调用使用你在 Claude Console 所属组织已领取的 API 赠额或余额，赠额适用条件及用完后的收费取决于该组织的配置。[Claude API 计费说明](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
 
-使用 Ollama 时，先安装本机模型，并在 Ollama 进程中设置 `OLLAMA_NO_CLOUD=1`。在拾趣中填写 Base URL（默认 `http://127.0.0.1:11434/v1`）和 `ollama list` 显示的模型 ID。兼容服务需提供带 JSON Schema 的 `/v1/chat/completions`。地址限本机或容器宿主 `host.docker.internal`，实际推理是否留在本机由运行器和模型决定。故事卡嵌入模型另行配置。[Ollama 本地模式](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+使用 Ollama 时，先安装本机模型，并在 Ollama 进程中设置 `OLLAMA_NO_CLOUD=1`。在拾趣中填写 Base URL（默认 `http://127.0.0.1:11434/v1`）和 `ollama list` 显示的模型 ID。兼容服务需提供带 JSON Schema 的 `/v1/chat/completions`。本机 HTTP 地址支持回环或容器宿主 `host.docker.internal`。实际推理是否留在本机由运行器和模型决定。故事卡嵌入模型另行配置。[Ollama 本地模式](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
+远程 OpenAI 兼容服务使用它提供的 HTTPS Base URL 和模型 ID。Base URL 保留服务自己的前缀，例如 `https://models.example/api/v1`。若服务要求密钥，在同一设置卡中单独填写。更换地址时，旧密钥会清除。此设置只能在拾趣所在电脑或 CLI 保存。后续文字任务会把故事正文和提示词发给该地址。保存和连接检查不提交正文。
 
 暂不绘图时可以准备、确认故事并完成文字审核。CLI 可用 `run STORY_ID --until reviewed`。要为这版故事补图，先保存图片服务，再在绘图步骤点「应用当前模型设置」，最后继续制作。
 
@@ -202,41 +206,36 @@ npx @apprun/shiqu --configure
 npx @apprun/shiqu --reset-providers
 ```
 
-`--configure` 重新选择或修改服务并保存，然后退出。切换服务保留其他服务的模型和密钥。`--reset-providers` 清除所有已保存的服务选择、模型和 API 密钥，保留故事、阅读进度、书库及网络设置；终端中会重新询问，非交互环境则重置后退出并提示再配置。重置影响后续生产步骤；已开始的步骤继续原配置。有效启动覆盖仍优先，未移除的环境密钥不会因为清空数据库而失效。
+`--configure` 重新选择或修改服务并保存，然后退出。切换服务保留其他服务的模型和密钥。`--reset-providers` 清除所有已保存的服务选择、模型和 API 密钥，保留故事、阅读进度、书库及网络设置；终端中会重新询问，非交互环境则重置后退出并提示再配置。重置影响后续生产步骤；已开始的步骤继续原配置。
 
-配置与桌面版存放在同一个独立 `desktop.sqlite`，不在故事数据库内；以后从另一入口启动也不重复问。API 密钥是明文，由本机文件权限保护，Unix 下目录/文件权限为 0700/0600。设置页面和 HTTP 不返回已存密钥。 页面分别标明“已保存”与“启动提供”：启动密钥不自动复制进数据库，可显式输入保存；存在启动覆盖时仍优先于保存密钥，替换或删除保存值不会移除该覆盖。备份设置数据库会包含密钥；只分享故事目录不会携带全局设置。
+配置与桌面版存放在同一个独立 `desktop.sqlite`，不在故事数据库内；以后从另一入口启动也不重复问。API 密钥是明文，由本机文件权限保护，Unix 下目录/文件权限为 0700/0600。设置页面和 HTTP 不返回已存密钥。备份设置数据库会包含密钥；只分享故事目录不会携带全局设置。
 
-源码开发的 `pnpm dev`（含 `local`）与技能调用的 CLI 同样复用这些保存值；显式 shell 环境变量仍优先，不改数据库。开发后端不自动加载项目 `.env`，旧文件里的提供方/模型/密钥不会覆盖桌面选择。`local` 仅把书库改为 checkout 内的独立目录。初次开发可用 `pnpm cli --configure` 保存配置；修改后下一项生产步骤读取新值，无需重启；CLI 下一次执行也会读取新值。
+源码开发的 `pnpm dev`（含 `local`）、`pnpm start` 和技能调用的 CLI 同样读取共享设置。`local` 仅把书库改为 checkout 内的独立目录。初次开发可用 `pnpm cli --configure` 保存配置；修改后下一项生产步骤读取新值，无需重启；CLI 下一次执行也会读取新值。
 
-使用桌面、`pnpm dev` 或 CLI 浏览器服务时，可在电脑本机的 `localhost` / `127.0.0.1` 或可信局域网地址打开「设置 → 生成服务与模型」。这里编辑同一套保存设置，可选择文本服务、图片服务（默认与文本服务相同）、模型、推理档位，并分别保留、替换或移除两边的 API 密钥；已保存密钥不会显示。页面单独列出当前运行配置和启动覆盖，保存后新文字步骤使用新配置，绘图继续使用本版的图片服务及模型，已开始的步骤继续使用原配置；显式启动覆盖仍优先。手机可通过可信局域网地址编辑同一配置；互联网隧道和跨站页面不提供此能力。桌面服务也使用同一设置页。
+使用桌面、`pnpm dev` 或 CLI 浏览器服务时，可在电脑本机的 `localhost` / `127.0.0.1` 或可信局域网地址打开「设置 → 生成服务与模型」。这里编辑同一套保存设置，可选择文本服务、图片服务（默认与文本服务相同）、模型、推理档位，并分别保留、替换或移除两边的 API 密钥；已保存密钥不会显示。保存后新文字步骤使用新配置，绘图继续使用本版的图片服务及模型。已开始的步骤继续使用原配置。手机可通过可信局域网地址编辑同一配置；互联网隧道和跨站页面不提供此能力。桌面服务也使用同一设置页。
 
-文本和图片各自按「订阅」和「API 密钥」分组。本地模型位于文本的「其他方式」。Codex 使用 ChatGPT 订阅额度。Gemini 和 OpenAI 使用各自的 API 密钥，Claude API 也在文本的密钥组内。需要仅阅读和整理书库时，在页首点「关闭生成」并保存。这次保存只关闭新的文本和绘图生成，保留已保存的模型和密钥。重新选择文本服务并保存即可恢复生成。CLI 中对应的模式名仍是 `readonly`。
+文本和图片各自按「订阅」和「API 密钥」分组。本地模型位于文本的「其他方式」。两个「订阅」组都只提供 Codex，使用 ChatGPT 订阅额度。Gemini 和 OpenAI 使用各自的 API 密钥，Claude API 和 DeepSeek 也在文本的密钥组内。需要仅阅读和整理书库时，在页首点「关闭生成」并保存。这次保存只关闭新的文本和绘图生成，保留已保存的模型和密钥。重新选择文本服务并保存即可恢复生成。CLI 中对应的模式名仍是 `readonly`。
 
 即使当前入口不能编辑设置，页面仍可显示阅读服务正在使用的提供方与图片模型。若编辑入口不可用，请确认使用本机或可信局域网地址并重新读取；旧版本服务需先升级。读取本机设置展示下一生产步骤使用的配置，不等待 Codex / Claude 登录检查；未检查的登录状态不会显示为已连接或未连接。
 
-### 环境变量与配置文件覆盖
+### 命令行和无人值守运行
 
-显式环境变量/配置文件用于本次启动，不自动保存或覆盖数据库。可用于自动化运行：
+先在「生成服务与模型」保存设置，或运行 `npx @apprun/shiqu --configure`。自动化也可通过 `config set --input -` 从私有标准输入保存同一配置。已保存的提供方、模型和密钥优先。无人值守阅读可将生成服务保存为「关闭生成」。
 
-```dotenv
-SHIQU_AI_PROVIDER=openai
-OPENAI_API_KEY=your-key
-# 可选，覆盖已保存模型：
-OPENAI_TEXT_MODEL=gpt-6.1-sol
-OPENAI_IMAGE_MODEL=gpt-image-2.5-sunburst
-```
+`--config /absolute/path/to/shiqu.env` 可载入端口、监听地址和书库目录。命令参数优先于 shell 变量，shell 变量优先于配置文件。非交互首次运行仍需已选择或显式指定的书库。macOS 和 Linux 在尚未保存生成服务时默认使用 Codex 订阅。先用 `codex login` 登录 ChatGPT。
 
-其他服务分别使用 `SHIQU_AI_PROVIDER=codex`，或 `SHIQU_AI_PROVIDER=gemini` 与 `GEMINI_API_KEY`。无人值守只阅读可用 `SHIQU_AI_PROVIDER=readonly`。
+Windows CLI 尚未保存生成配置时，无人值守启动可用 `SHIQU_AI_PROVIDER` 和对应凭据。浏览器服务启动也可显式传入私有 `--config` 文件，单次 `run` 或 `books cards` 从当前 shell 读取。临时值仅用于当前调用。连接到桌面或开发入口启动的服务时，使用该服务已保存的设置。 [启动配置示例](../.env.example)
 
-Claude API 使用 `SHIQU_AI_PROVIDER=claude-api`、`ANTHROPIC_API_KEY` 和 `ANTHROPIC_TEXT_MODEL`。本地模型使用 `SHIQU_AI_PROVIDER=local`、`SHIQU_LOCAL_MODEL`，可用 `SHIQU_LOCAL_MODEL_BASE_URL` 覆盖地址。已有 `SHIQU_AI_PROVIDER=claude` 仍通过本机 Claude Code 登录，只接受当次启动设置。
+| `SHIQU_AI_PROVIDER` | 对应设置 |
+| --- | --- |
+| `gemini` | `GEMINI_API_KEY`，可选 `GEMINI_TEXT_MODEL`、`GEMINI_IMAGE_MODEL` |
+| `openai` | `OPENAI_API_KEY`，可选 `OPENAI_TEXT_MODEL`、`OPENAI_IMAGE_MODEL` |
+| `claude-api` | `ANTHROPIC_API_KEY` 和 `ANTHROPIC_TEXT_MODEL` |
+| `deepseek` | `DEEPSEEK_API_KEY`，可选 `DEEPSEEK_TEXT_MODEL` |
+| `local` | `SHIQU_LOCAL_MODEL`，可选本机 HTTP `SHIQU_LOCAL_MODEL_BASE_URL`。远程 HTTPS 地址和密钥通过设置页或 `config set` 保存 |
+| `readonly` | 关闭生成，无需密钥 |
 
-另用一种服务画图时，加 `SHIQU_IMAGE_PROVIDER=gemini`（或 `openai`、`codex`）及该服务所需的凭据。留空保留已保存的图片服务。没有已保存图片服务时，图文提供方沿用自身，文字专用提供方停在绘图前。`IMAGE_SIZE` 只在 OpenAI 画图时生效。
-
-```bash
-npx @apprun/shiqu --config /absolute/path/to/shiqu.env
-```
-
-不自动读取当前目录的 `.env`；已有环境变量优先于显式配置文件，命令行参数优先于两者。非交互运行必须已有可用保存配置，或完整指定服务；不会等待终端输入。新环境也要显式提供书库路径。更多变量见 [.env.example](../.env.example)。
+独立绘图服务可通过 `SHIQU_IMAGE_PROVIDER` 选 `gemini` 或 `openai`，并提供它的密钥。
 
 ## CLI 与 Codex 技能
 
@@ -395,11 +394,11 @@ Windows：[下载安装程序](https://github.com/yysun/shiqu/releases/latest/do
 
 API 密钥可保留、替换或移除；新输入密钥通过本机或可信局域网 HTTP 提交，保存的密钥永不返回原文，只显示存在状态。密钥仍以明文保存在受系统文件权限保护的共享设置库中。手机和电脑均可通过实际私有 LAN 接口地址进入生成设置；可信 LAN 设备共享配置修改权限，互联网隧道和跨站页面仍被拒绝。不要使用自建反代或端口转发把设置入口暴露到公网。
 
-保存设置不会重启或打断生成。每项文字任务开始时读取当前服务、模型和推理档位。制作确认记录本版图片服务及模型，使用当前凭据。「应用当前模型设置」可更新本版后续绘图。已开始的步骤不受后续修改影响。启动覆盖仍优先，覆盖项仅显示名称。生成服务未就绪时显示「测试连接」，只检查保存值与启动覆盖的模型元数据或 Codex 登录，不提交未保存内容、不生成故事，也不保证配额。设置页不提供一键重置入口；明确需要清空共享配置时，可使用 CLI 的配置重置命令。
+保存设置不会重启或打断生成。每项文字任务开始时读取当前服务、模型和推理档位。制作确认记录本版图片服务及模型，使用当前凭据。「应用当前模型设置」可更新本版后续绘图。已开始的步骤不受后续修改影响。生成服务未就绪时显示「测试已保存的连接」，只检查保存配置的模型元数据或 Codex 登录，不提交未保存内容、不生成故事，也不保证配额。设置页不提供一键重置入口；明确需要清空共享配置时，可使用 CLI 的配置重置命令。
 
 本机路径、数据目录、端口和互联网访问只能在控制台停止服务后修改，并保留原生文件选择器。过期修订的保存会明确拒绝；重新读取后再修改，避免覆盖另一入口的变更。桌面子进程按原生指定的精确设置库路径读写。桌面不自动读取项目 `.env`。
 
-首次保存 Claude API 或本地模型时，拾趣在共享设置库旁创建并校验 `settings-v2-backup-<编号>.sqlite`，再把设置库升到 v3。回退旧版前先退出桌面并停止 CLI 服务，在设置目录中保留新版文件及其数据库附属文件，再把已核对的 v2 备份复制为 `desktop.sqlite`。恢复后须重新填写升级以来的新设置。备份含已保存密钥，保存在私有位置。作品库无需迁移。
+首次在 v2 设置库保存 Claude API、DeepSeek 或本地模型时，拾趣先创建并校验 `settings-v2-backup-<编号>.sqlite`，再把设置库升到 v3。旧开发版 v3 在首次保存 DeepSeek 时创建 `settings-v3-backup-<编号>.sqlite` 并扩展密钥表。回退时先退出桌面并停止 CLI 服务，在设置目录保留新版文件及其数据库附属文件，再把对应的已校验备份复制为 `desktop.sqlite`。恢复后须重新填写升级以来的新设置。备份含已保存密钥，保存在私有位置。作品库无需迁移。
 
 ## 在手机上阅读
 
@@ -756,7 +755,7 @@ macOS 默认位置：
 2. 相比 0.8.6，本版不新增书库迁移，仍使用格式版本 1，最低兼容应用仍为 0.8.0；更早版本仍需执行缺少的迁移并校验备份。从 0.7.x 或更旧版本升级先阅读[0.8.0 升级说明](#升级到-080)，不要用旧程序打开合并后的书库。
 3. 桌面现在是服务控制台，书架、队列及生成配置统一到浏览器。在运行服务的电脑上，通过 `localhost` / `127.0.0.1` 或可信局域网地址打开「我的 → 生成服务与模型」；手机和局域网可以编辑共享配置，已存密钥不返回；互联网隧道不开放此入口。本机路径仍在控制台停止服务后修改，Codex 路径位于高级设置。
 4. 可分别选择文字和图片服务，未指定图片服务时沿用文字服务。保存独立图片服务后旧版桌面与 CLI 无法读取该设置，回退需恢复匹配的设置备份。保存不打断任务，新步骤直接使用保存配置，无需重启；检查连接不生成内容，也不证明配额充足。
-5. Docker 容器入口已移除，改用桌面、CLI 或源码启动。开发服务复用共享保存配置，不自动加载项目 `.env`；显式 shell 覆盖只影响本次启动。
+5. Docker 容器入口已移除，改用桌面、CLI 或源码启动。开发服务复用共享保存配置。
 6. 已安装技能副本不会随 CLI 更新自动替换。0.9.0 发布后可运行 `npx --yes @apprun/shiqu@0.9.0 skill update --scope global`；项目副本在对应项目目录使用 `--scope project`，再重新读取技能并遵守已有版本锁。
 
 ### 升级到 0.8.6
@@ -796,8 +795,8 @@ pnpm library:maintain --verify-backup /absolute/private-backups/shiqu-2026-11-03
 # 恢复只能写入不存在的新目录，原书库和备份都保留
 pnpm library:maintain --restore /absolute/private-backups/shiqu-2026-11-03 --data-dir /absolute/restored-library
 
-# 恢复后先以只读服务检查书架、图片和进度
-SHIQU_AI_PROVIDER=readonly SHIQU_DATA_DIR=/absolute/restored-library pnpm dev
+# 恢复后检查书架、图片和进度。如需停用生成，先在设置中选「关闭生成」。
+SHIQU_DATA_DIR=/absolute/restored-library pnpm dev
 
 # 诊断可在运行中导出；输出文件必须不存在且位于书库之外
 pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.json

@@ -687,7 +687,9 @@
         "server/http.ts",
         "server/provider-settings-access.ts",
         "tests/fixtures/startup.mjs",
-        "server/start.ts"
+        "server/start.ts",
+        "lib/local-model-settings.ts",
+        "server/http-text-provider.ts"
       ],
       "manualOnly": true,
       "requiresLoopback": true
@@ -894,9 +896,11 @@
         "lib/provider-settings.ts",
         "lib/reader-api.ts",
         "lib/story-publication.ts",
+        "lib/system-settings.ts",
         "server/app.ts",
         "server/cli.ts",
         "server/cli-service.ts",
+        "server/cli-setup.ts",
         "server/desktop.ts",
         "server/desktop-backups.ts",
         "server/desktop-owner.ts",
@@ -961,7 +965,11 @@
         "server/codex-runner.ts",
         "server/desktop.ts",
         "server/generation.ts",
-        "tests/fixtures/images.mjs"
+        "tests/fixtures/images.mjs",
+        "scripts/codex-env.mjs",
+        "scripts/codex-login.mjs",
+        "server/system-settings.ts",
+        "tests/fixtures/startup.mjs"
       ],
       "manualOnly": true,
       "requiresLoopback": true,
@@ -1039,6 +1047,7 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "server/cli-setup.ts",
         "server/paid-dispatch.ts",
         "server/generation.ts",
         "tests/fixtures/gemini-evidence.mjs",
@@ -1269,7 +1278,9 @@
         "server/system-settings.ts",
         "tests/fixtures/historical-library.mjs",
         "tests/fixtures/startup.mjs",
-        "tests/fixtures/story.mjs"
+        "tests/fixtures/story.mjs",
+        "server/cli-service.ts",
+        "server/headless-cli.ts"
       ],
       "manualOnly": true,
       "requiresLoopback": true
@@ -3445,13 +3456,17 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "server/cli-setup.ts",
+        "server/system-settings.ts",
         "server/headless-cli.ts",
         "server/app.ts",
         "server/reader-production.ts",
         "tests/fixtures/gemini-evidence.mjs",
         "tests/fixtures/images.mjs",
         "tests/fixtures/production.mjs",
-        "tests/fixtures/production-data.mjs"
+        "tests/fixtures/production-data.mjs",
+        "lib/local-model-settings.ts",
+        "server/http-text-provider.ts"
       ],
       "modelRelated": true,
       "manualOnly": true
@@ -3614,6 +3629,11 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "server/browser-provider-settings.ts",
+        "server/cli-setup.ts",
+        "server/cli.ts",
+        "server/start.ts",
+        "server/system-settings.ts",
         "tests/fixtures/startup.mjs"
       ],
       "manualOnly": true,

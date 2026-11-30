@@ -1,7 +1,7 @@
 // Claude Messages 和本地 Chat Completions 只负责传输，业务输出由正式制作契约校验。
 import {z} from 'zod';
 import {beforePaidSend,recordPaidResponse} from './paid-dispatch.ts';
-import {defaultLocalModelBaseUrl,localModelBaseUrl,validClaudeApiModel,validLocalModel} from '../lib/local-model-settings.ts';
+import {defaultLocalModelBaseUrl,compatibleModelBaseUrl,remoteModelBaseUrl,validClaudeApiModel,validCompatibleModel} from '../lib/local-model-settings.ts';
 import {promptRecord} from '../lib/reader-prompt-records.ts';
 
 type Variables=Record<string,string|undefined>;
@@ -45,25 +45,26 @@ function claudeSchema(input:unknown):unknown{
 export function httpTextConfiguration(provider:HttpTextName,variables:Variables){
  const claude=provider==='claude-api';
  const model=(claude?variables.ANTHROPIC_TEXT_MODEL:variables.SHIQU_LOCAL_MODEL)?.trim()||'';
- const key=claude?variables.ANTHROPIC_API_KEY?.trim()||'':'';
  let base=anthropicBase;
- if(!claude){try{base=localModelBaseUrl(variables.SHIQU_LOCAL_MODEL_BASE_URL?.trim()||defaultLocalModelBaseUrl);}catch{base='';}}
- const validModel=claude?validClaudeApiModel(model):validLocalModel(model);
+ if(!claude){try{base=compatibleModelBaseUrl(variables.SHIQU_LOCAL_MODEL_BASE_URL?.trim()||defaultLocalModelBaseUrl);}catch{base='';}}
+ const remote=!claude&&remoteModelBaseUrl(base);
+ const key=(claude?variables.ANTHROPIC_API_KEY:remote?variables.SHIQU_LOCAL_API_KEY:undefined)?.trim()||'';
+ const validModel=claude?validClaudeApiModel(model):validCompatibleModel(model,base);
  const issue=!base?'INVALID_ENDPOINT':!validModel?'INVALID_MODEL':claude&&!key?'SERVICE_AUTH':undefined;
- return {base,model,key,issue,label:claude?'Claude API':'本地模型'};
+ return {base,model,key,issue,label:claude?'Claude API':remote?'OpenAI 兼容':'本地模型'};
 }
 
 export function createHttpTextTransport(provider:HttpTextName,variables:Variables,transport:typeof fetch,timeoutMs:number){
  const configuration=httpTextConfiguration(provider,variables),{base,model,key,issue,label}=configuration,claude=provider==='claude-api';
  const safeError=(error:unknown)=>{
   const code=error instanceof TextRequestError?error.message:error instanceof z.ZodError?'INVALID_OUTPUT':error instanceof Error&&/timeout|abort/i.test(error.name)?'TIMEOUT':'UNAVAILABLE';
-  const messages:Record<string,string>={INVALID_ENDPOINT:'请填写本机模型服务的 /v1 地址。',INVALID_MODEL:claude?'请选择受支持的 Claude 模型。':'请选择已安装的本地文字模型，云端模型不可用。',
-   MODEL_UNAVAILABLE:'找不到指定模型，请检查模型 ID 和访问权限。',SERVICE_AUTH:'请检查 API 密钥与模型权限。',SERVICE_QUOTA:'请检查 Claude API 组织的余额和配额。',RATE_LIMITED:'请求受限，请稍后重试。',
-   REQUEST_REJECTED:claude?'请求被拒绝，请检查模型是否支持结构化输出，以及 Claude Console 的组织和工作区支出上限。':'请求被拒绝，请检查本地模型和 JSON Schema 支持。',
+  const messages:Record<string,string>={INVALID_ENDPOINT:'请填写本机 /v1 地址或远程 HTTPS Base URL。',INVALID_MODEL:claude?'请选择受支持的 Claude 模型。':'请检查模型 ID。本机模式须选择已安装的本地模型。',
+   MODEL_UNAVAILABLE:'找不到指定模型，请检查模型 ID 和访问权限。',SERVICE_AUTH:'请检查 API 密钥与模型权限。',SERVICE_QUOTA:'请检查所用服务的余额和配额。',RATE_LIMITED:'请求受限，请稍后重试。',
+   REQUEST_REJECTED:claude?'请求被拒绝，请检查模型是否支持结构化输出，以及 Claude Console 的组织和工作区支出上限。':'请求被拒绝，请检查模型的 JSON Schema 支持。',
    REFUSED:'模型拒绝生成，请检查制作要求。',TRUNCATED:'结果被截断，请检查模型的上下文及输出上限。',INVALID_OUTPUT:'返回结果未通过结构化校验。',TIMEOUT:'等待超时，可重试当前步骤。'};
   return label+'：'+(messages[code]||'请求未完成，请检查服务和网络状态。');
  };
- const headers:Record<string,string>=claude?{'anthropic-version':'2026-10-21',Authorization:'Bearer '+key}:{};
+ const headers:Record<string,string>=claude?{'anthropic-version':'2026-10-21',Authorization:'Bearer '+key}:key?{Authorization:'Bearer '+key}:{};
  async function request(route:string,body?:unknown,signal?:AbortSignal){
   if(issue)throw new TextRequestError(issue);
   const requestTimeout=AbortSignal.timeout(body?timeoutMs:10000);

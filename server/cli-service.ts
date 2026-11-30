@@ -9,6 +9,7 @@ import type {Socket} from 'node:net';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
+import {withoutProviderVariables} from '../lib/system-settings.ts';
 import {createHttpServer} from './http.ts';
 import type {HttpPeer} from './http.ts';
 import {desktopOwner,expectDesktopStop,ownerProcessExists,ownDesktopDataSync,publishDesktopOwner,recordDesktopStop} from './desktop-owner.ts';
@@ -27,7 +28,7 @@ type Application=ReturnType<typeof createApplication>;
 type Drain={idle:boolean;settled:Promise<void>};
 type DesktopRequest={action:'attach'|'promote'|'status'|'stop'|'force';version:string;start?:unknown};
 type DesktopControl=(request:DesktopRequest,peer:HttpPeer)=>Promise<object>|object;
-type Runtime={application?:Application;managed?:{onIdle:()=>void};desktop?:DesktopControl;generation?:ReaderProvider;localBooks?:LocalBooks};
+type Runtime={application?:Application;prepareCliGeneration?:()=>boolean;managed?:{onIdle:()=>void;affinity?:string};desktop?:DesktopControl;generation?:ReaderProvider;localBooks?:LocalBooks};
 type Failure=ReturnType<typeof cliFailure>;
 type Event={progress:string}|{data:unknown}|{failure:Failure};
 const headers={'Cache-Control':'no-store','Content-Type':'application/x-ndjson'};
@@ -63,7 +64,7 @@ function matches(a:string,b:string){
 }
 function affinity(root:string,environment:NodeJS.ProcessEnv){
  // macOS 可以向子进程补上此系统编码变量，它与 CLI 的模型及书库设置无关。
- const entries=Object.entries(environment).filter(([name])=>name!=='__CF_USER_TEXT_ENCODING').sort();
+ const entries=Object.entries(withoutProviderVariables(environment)).filter(([name])=>name!=='__CF_USER_TEXT_ENCODING').sort();
  return createHash('sha256').update(JSON.stringify([root,entries])).digest('hex');
 }
 
@@ -133,7 +134,7 @@ export async function startCliService(root:string,directory:string,runtime:Runti
       const pauseForBackup=()=>{
        const resume=pause(id);if(!resume)throw busyBackup();return resume;
       };
-      const data=await executeHeadless(root,args,{cwd,input,host:{directory,application:runtime.application,pauseForBackup},signal:controller.signal,
+      const data=await executeHeadless(root,args,{cwd,input,host:{directory,application:runtime.application,prepareCliGeneration:runtime.prepareCliGeneration,pauseForBackup},signal:controller.signal,
        progress:line=>send({progress:line}),generation:runtime.generation,localBooks:runtime.localBooks});
       send({data});
      }catch(error){send({failure:cliFailure(error)});}
@@ -163,7 +164,7 @@ export async function startCliService(root:string,directory:string,runtime:Runti
   await ended;
  })();
  // 启用阅读器前等自动服务已接收的命令收尾；失败恢复原进程及空闲计时。
- async function promote(start:(signal:AbortSignal)=>Promise<{application:Application;activate:()=>void}>,signal?:AbortSignal){
+ async function promote(start:(signal:AbortSignal)=>Promise<{application:Application;activate:()=>void;prepareCliGeneration?:()=>boolean}>,signal?:AbortSignal){
   if(!runtime.managed||!accepting||closing)throw Error('DATA_BUSY');
   promoting=true;accepting=false;refreshIdle();
   const cancel=signal??new AbortController().signal;
@@ -173,7 +174,7 @@ export async function startCliService(root:string,directory:string,runtime:Runti
    const handoff=await start(cancel);
    cancel.throwIfAborted();
    publishDesktopOwner(directory,{protocol,url},true);
-   runtime.application=handoff.application;runtime.managed=undefined;
+   runtime.application=handoff.application;runtime.prepareCliGeneration=handoff.prepareCliGeneration;runtime.managed=undefined;
    handoff.activate();
   }finally{promoting=false;accepting=!closing;refreshIdle();}
  }
@@ -182,13 +183,13 @@ export async function startCliService(root:string,directory:string,runtime:Runti
   const address=server.address();
   if(!address||typeof address==='string')throw Error('CLI_SERVICE_LISTENER');
   url='http://'+localHost+':'+address.port;
-  publishDesktopOwner(directory,{protocol,url,...(runtime.managed?{affinity:affinity(root,process.env)}:{})});
+  publishDesktopOwner(directory,{protocol,url,...(runtime.managed?{affinity:runtime.managed.affinity||affinity(root,process.env)}:{})});
   refreshIdle();
   return {close,url,pause,drain,promote};
  }catch(error){await close();throw error;}
 }
 
-export async function runCliServiceProcess(root:string,directory:string){
+export async function runCliServiceProcess(root:string,directory:string,runAffinity?:string){
  if(process.send&&!process.connected)return;
  const reply=(message:string|Failure)=>{if(process.connected)process.send?.(message,()=>{});};
  let release:()=>void;
@@ -214,7 +215,7 @@ export async function runCliServiceProcess(root:string,directory:string){
      const {startDesktop,desktopStartRequest}=await import('./desktop.ts');
      const request=desktopStartRequest.parse(input);
      if(request.action!=='start'||canonicalPath(request.settings.dataDirectory)!==canonicalPath(directory))throw Error('DATA_BUSY');
-     next=await startDesktop({...request.settings,dataDirectory:directory},request.key,root,{signal:cancel,imageKey:request.imageKey,settingsFile:request.settingsFile,overrides:request.overrides,existingCli:service});
+     next=await startDesktop({...request.settings,dataDirectory:directory},request.key,root,{signal:cancel,imageKey:request.imageKey,settingsFile:request.settingsFile,existingCli:service});
      return next;
     },signal?AbortSignal.any([signal,shutdown.signal]):shutdown.signal);
     desktop=next!;
@@ -227,7 +228,7 @@ export async function runCliServiceProcess(root:string,directory:string){
    promotion=enableReader(input,signal);
    try{return await promotion;}finally{promotion=undefined;}
   });
-  service=await startCliService(root,directory,{managed:{onIdle:onSignal},desktop:control});
+  service=await startCliService(root,directory,{managed:{onIdle:onSignal,affinity:runAffinity},desktop:control});
   process.off('disconnect',disconnected);
   if(abandoned){await stop();return;}
   process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);
@@ -238,10 +239,10 @@ export async function runCliServiceProcess(root:string,directory:string){
  }
 }
 
-function launch(root:string,directory:string,environment:NodeJS.ProcessEnv){
+function launch(root:string,directory:string,environment:NodeJS.ProcessEnv,runAffinity=''){
  const child=spawn(process.execPath,['--input-type=module','-e',
-  'const [entry,root,directory]=process.argv.slice(1);process.argv.length=1;const {runCliServiceProcess}=await import(entry);await runCliServiceProcess(root,directory);',
-  import.meta.url,root,directory],{detached:true,windowsHide:true,stdio:['ignore','ignore','ignore','ipc'],env:environment});
+  'const [entry,root,directory,affinity]=process.argv.slice(1);process.argv.length=1;const {runCliServiceProcess}=await import(entry);await runCliServiceProcess(root,directory,affinity);',
+  import.meta.url,root,directory,runAffinity],{detached:true,windowsHide:true,stdio:['ignore','ignore','ignore','ipc'],env:environment});
  let failure:Failure|undefined,finished=false;
  child.once('error',()=>{failure=cliFailure(Error('CLI_SERVICE_STARTUP'));finished=true;});
  child.once('exit',code=>{
@@ -340,14 +341,17 @@ async function cancel(owner:Owner,id:string){
  }finally{agent.destroy();}
 }
 
-export async function callCliService(root:string,directory:string,args:string[],cwd:string,environment:NodeJS.ProcessEnv,input?:unknown,signal?:AbortSignal){
+export async function callCliService(root:string,directory:string,args:string[],cwd:string,environment:NodeJS.ProcessEnv,input?:unknown,signal?:AbortSignal,environmentFallback?:NodeJS.ProcessEnv){
  // 先保留原本拒绝书库目录符号链接的规则，再归一化父目录用于查找服务。
  try{if(lstatSync(directory).isSymbolicLink())throw Error('LIBRARY_UNSAFE_DIRECTORY');}
  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
  directory=canonicalPath(directory);
  const deadline=Date.now()+startupMs,controller=new AbortController();
  const command:Command={id:randomUUID(),args,cwd,input};
- const key=affinity(root,environment);
+ const workerEnvironment={...withoutProviderVariables(environment),...environmentFallback};
+ // 临时凭据只进入当前调用的短时进程。用随机标识隔离该进程，所有者文件不记录凭据或其摘要。
+ const runAffinity=environmentFallback?randomUUID():undefined;
+ const key=runAffinity||affinity(root,workerEnvironment);
  let child:ReturnType<typeof launch>|undefined,activeOwner:Owner|undefined,nextLaunch=0;
  const stop=()=>{
   if(activeOwner)void cancel(activeOwner,command.id).then(accepted=>{if(!accepted)controller.abort();},()=>controller.abort());
@@ -381,7 +385,7 @@ export async function callCliService(root:string,directory:string,args:string[],
    }
    if(child?.failure&&child.failure.code!=='LIBRARY_BUSY')throw asError(child.failure);
    if((!alive||unavailable)&&!child?.pending&&Date.now()>=nextLaunch){
-    child=launch(root,directory,environment);nextLaunch=Date.now()+750;
+    child=launch(root,directory,workerEnvironment,runAffinity);nextLaunch=Date.now()+750;
    }
    if(alive&&!owner.managed&&!owner.service&&Date.now()>deadline-startupMs+2000)throw asError(cliFailure(Error('DATA_BUSY')));
    await delay(40,undefined,{signal:controller.signal}).catch(()=>{});

@@ -12,7 +12,7 @@ import type {ReaderProvider} from '../lib/reader-provider.ts';
 import type {MediaStore} from '../lib/services.ts';
 import {configuredTaskReasoning,reasoningTasks} from '../lib/reader-reasoning.ts';
 import type {ReasoningEffort,ReasoningTask} from '../lib/reader-reasoning.ts';
-import {openaiDefaultModels} from '../lib/system-settings.ts';
+import {openaiDefaultModels,deepSeekDefaultModel} from '../lib/system-settings.ts';
 import {storyboardGenerator} from '../lib/reader-storyboard.ts';
 import {freshSuggestions,suggestionBatchSchema} from '../lib/reader-suggestions.ts';
 import {localChoicesJson,localScanJson,localCardsJson,localCardsOutputTokens,localCatalogOutputJson,localCatalogOutputTokens,localChoices,localReadingPrompt,localSuggestionPayload} from '../lib/reader-local-contract.ts';
@@ -79,7 +79,7 @@ function createResponsesProvider(provider:'openai'|'deepseek'|HttpTextName,varia
  const key=(deepseek?variables.DEEPSEEK_API_KEY:variables.OPENAI_API_KEY)?.trim()||'';
  const reasoning=configuredTaskReasoning(variables),timeoutMs=deepseek||provider==='local'?15*60*1000:readerStoryboardTimeoutMs;
  const httpText=provider==='claude-api'||provider==='local'?createHttpTextTransport(provider,variables,transport,timeoutMs):undefined;
- const models=httpText?{text:httpText.model,image:''}:deepseek?{text:variables.DEEPSEEK_TEXT_MODEL?.trim()||'deepseek-flash',image:''}:{text:variables.OPENAI_TEXT_MODEL?.trim()||openaiDefaultModels.text,image:variables.OPENAI_IMAGE_MODEL?.trim()||openaiDefaultModels.image};
+ const models=httpText?{text:httpText.model,image:''}:deepseek?{text:variables.DEEPSEEK_TEXT_MODEL?.trim()||deepSeekDefaultModel,image:''}:{text:variables.OPENAI_TEXT_MODEL?.trim()||openaiDefaultModels.text,image:variables.OPENAI_IMAGE_MODEL?.trim()||openaiDefaultModels.image};
  const safeError=httpText?.safeError||(deepseek?safeDeepSeekError:safeOpenAIError);
  if(deepseek)for(const task of reasoningTasks)reasoning[task]=deepSeekEffort(reasoning[task]);
  const matchingModel=deepseek||httpText?models.text:themeMatchModel,matchingEffort=deepseek?deepSeekEffort(themeMatchEffort):themeMatchEffort,label=httpText?.label||(deepseek?'DeepSeek API':'OpenAI API');
@@ -127,10 +127,10 @@ function createResponsesProvider(provider:'openai'|'deepseek'|HttpTextName,varia
    const parsed=contract.parse(result.value,stories);report({acceptedCount:parsed.matches.length});return parsed;
   });
  return {
-  ...(httpText?{textOnly:true}:{}),
+  ...(httpText||deepseek?{textOnly:true}:{}),
   ...(provider==='local'&&httpText?{cacheIdentity:createHash('sha256').update(httpText.base).digest('hex')}:{}),
   generationTimeoutMs:phase=>['recommend','plan','reflection','review','repair','restyle','image'].includes(phase)?timeoutMs:null,
-  async status(){return {configured:httpText?!httpText.issue:!!key,provider,models,voiceEnabled:false,...(httpText?{}:{taskReasoningEfforts:reasoning}),themeMatching:{model:matchingModel,reasoningEffort:httpText?'default':matchingEffort},...(httpText?.issue?{reason:httpText.issue,message:httpText.message}:deepseek&&!key?{message:'请通过 DEEPSEEK_API_KEY 提供 DeepSeek 密钥；不会使用其他提供方的密钥。'}:{})};},
+  async status(){return {configured:httpText?!httpText.issue:!!key,provider,models,voiceEnabled:false,...(httpText?{}:{taskReasoningEfforts:reasoning}),themeMatching:{model:matchingModel,reasoningEffort:httpText?'default':matchingEffort},...(httpText?.issue?{reason:httpText.issue,message:httpText.message}:deepseek&&!key?{message:'请保存 DeepSeek API 密钥，或通过 DEEPSEEK_API_KEY 提供。'}:{})};},
   async suggestions(selection,excluded,localBook,reading){
    const scanning=localBook?.purpose==='scan'||localBook?.purpose==='catalog';
    const cards=localBook?.purpose==='cards';reading?.signal?.throwIfAborted();
@@ -152,8 +152,8 @@ function createResponsesProvider(provider:'openai'|'deepseek'|HttpTextName,varia
    original:(selection,plan,id)=>saveStoryOriginal(media,selection,plan,id,transport),
    async recommend(selection,_id,original,prepareRequirements=false){const result=await text(frameRecommendationPrompt,frameRecommendationPayload(selection,original,prepareRequirements),frameRecommendationOutputJson(original,prepareRequirements,preparesSelectedStory(selection,original)),reasoning.frames,original.storyBrief?4096:2048);return {...result,value:frameRecommendationOutputSchema(original,prepareRequirements,preparesSelectedStory(selection,original)).parse(result.value)};},
    async image(plan,page,id,reference,style='ink-pencil',productionPrompt='',artifactId,layout='portrait',artStylePrompt,promptOverride){
+    if(deepseek)throw new ReaderError(400,'DeepSeek 仅支持文字制作，请在「生成服务与模型」单独配置图片服务。');
     if(httpText)throw new ReaderError(400,'请在「生成服务与模型」单独配置图片服务。');
-    if(deepseek)throw new ReaderError(400,'DeepSeek 当前仅支持文字制作，请在分镜审核后停止；不会自动调用其他提供方生图。');
     if(layout==='landscape'&&(!reference||!artifactId))throw new OpenAIError('INVALID_ANCHOR');
     const size=layout==='landscape'?landscapeImageSize:imageRequestSize(variables.IMAGE_SIZE)?.size;if(!size)throw new OpenAIError('INVALID_IMAGE_SIZE',400);
     const prompt=promptOverride??imagePrompt(plan,page,style,productionPrompt,!!reference,layout,artStylePrompt);

@@ -69,7 +69,7 @@ class Terminal:
                 break
         # Only generated test keys can occur in these transcripts; still redact them on failure.
         transcript = self.output.decode(errors="replace")
-        for key in ["test-only-openai", "test-only-gemini", "test-only-discarded", "test-only-edited"]:
+        for key in ["test-only-openai", "test-only-gemini", "test-only-claude-api", "test-only-discarded", "test-only-edited"]:
             transcript = transcript.replace(key, "[test key]")
         raise AssertionError(f"Did not reach {text!r}; exit={self.child.poll()}; transcript={transcript}")
 
@@ -136,10 +136,10 @@ class StartupTerminalTests(unittest.TestCase):
         }
         if "TMPDIR" in os.environ:
             self.env["TMPDIR"] = os.environ["TMPDIR"]
-        fake_codex = self.root / "forbidden-codex"
+        fake_codex = self.root / "codex"
         fake_codex.write_text(f"#!{NODE}\nthrow Error('PTY_MUST_NOT_INVOKE_CODEX');\n")
         fake_codex.chmod(0o700)
-        self.env["CODEX_BIN"] = str(fake_codex)
+        self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
         config = self.home / "Library/Application Support" if sys.platform == "darwin" else self.home / "config"
         self.database = config / "com.shiqu.desktop/desktop.sqlite"
         self.children = []
@@ -181,6 +181,11 @@ class StartupTerminalTests(unittest.TestCase):
         elif provider == "codex":
             child.expect("Codex 模型")
             child.send("\n")
+        elif provider == "claude-api":
+            child.expect("API 密钥（输入隐藏")
+            child.send((key or "") + "\n")
+            child.expect("Claude 文本模型 ID（回车使用 claude-sonnet-5-5）")
+            child.send("\n")
 
     def configure(self, provider, key=None, models=("", "")):
         child = self.start("--configure")
@@ -198,22 +203,25 @@ class StartupTerminalTests(unittest.TestCase):
         return self.start("--port", str(port)), port
 
     def test_first_launch_each_provider_and_restart_without_questions(self):
-        # Every first launch starts with a fresh home, so no prior provider hides setup bugs.
-        for provider in ["openai", "gemini", "codex", "readonly"]:
+        # 每种显式配置都从独立的初始设置开始。
+        self.env.update(SHIQU_AI_PROVIDER="gemini", GEMINI_API_KEY="test-only-conflicting-shell-key")
+        for provider in ["openai", "gemini", "codex", "readonly", "claude-api"]:
             with self.subTest(provider=provider):
                 if self.database.exists():
                     shutil.rmtree(self.database.parent)
                     for shelf in [self.home / "Library/Application Support/com.shiqu.desktop/library", self.home / "data/com.shiqu.desktop/library"]:
                         if shelf.exists():
                             shutil.rmtree(shelf)
+                self.configure(provider, "test-only-" + provider)
                 child, port = self.running()
                 child.expect("请输入要使用或创建的目录")
                 child.send("\n")
-                self.choose(child, provider, "test-only-" + provider)
                 child.expect("拾趣: http://")
                 if provider != "codex":
                     status = child.request_json(f"http://127.0.0.1:{port}/api/reader/status")
                     self.assertEqual(status["provider"], provider)
+                    if provider == "claude-api":
+                        self.assertEqual(status["models"]["text"], "claude-sonnet-5-5")
                 self.assertNotIn(("test-only-" + provider).encode(), child.output)
                 child.close()
                 self.children.remove(child)
@@ -223,6 +231,16 @@ class StartupTerminalTests(unittest.TestCase):
                 self.assertNotIn("请输入要使用或创建的目录".encode(), restarted.output)
                 restarted.close()
                 self.children.remove(restarted)
+
+    def test_fresh_start_defaults_to_codex_without_asking_for_provider(self):
+        child, _ = self.running()
+        child.expect("请输入要使用或创建的目录")
+        child.send("\n")
+        child.expect("拾趣: http://")
+        self.assertNotIn("选择生成服务".encode(), child.output)
+        settings, _, keys = self.state()
+        self.assertEqual(settings["provider"], "codex")
+        self.assertEqual(keys, {})
 
     def test_configure_before_library_selection(self):
         self.configure("openai", "test-only-openai")

@@ -6,8 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
 import {SystemSettingsStore} from '../server/system-settings.ts';
-import {defaultSystemSettings,settingsVariables} from '../lib/system-settings.ts';
-import {configureProvider,cliProviderConfiguration,effectiveProviderVariables} from '../server/cli-setup.ts';
+import {defaultSystemSettings,settingsVariables,withoutProviderVariables} from '../lib/system-settings.ts';
+import {configureProvider,cliProviderConfiguration,effectiveProviderVariables,windowsCliProviderFallback} from '../server/cli-setup.ts';
 
 async function fixture(t){const root=await mkdtemp(path.join(os.tmpdir(),'shiqu system settings '));t.after(()=>rm(root,{recursive:true,force:true}));return {root,file:path.join(root,'config','desktop.sqlite'),library:path.join(root,'library')};}
 function prompts(answers,keys=[]){return {text:async()=>{assert.ok(answers.length,'unexpected text prompt');const answer=answers.shift();if(answer instanceof Error)throw answer;return answer;},secret:async()=>{assert.ok(keys.length,'unexpected secret prompt');const key=keys.shift();if(key instanceof Error)throw key;return key;}};}
@@ -43,7 +43,7 @@ test('首次保存新提供方时备份 v2，并在同一事务中保存 v3 和�
  store.save(next,{provider:'claude-api',value:'test-claude'},revision);
  assert.equal(version(f.file),3);assert.equal(store.revision(),revision+1);assert.equal(store.key('gemini'),'test-gemini');
  assert.equal(effectiveProviderVariables(store,{}).ANTHROPIC_API_KEY,'test-claude');
- assert.equal(effectiveProviderVariables(store,{ANTHROPIC_API_KEY:'test-override'}).ANTHROPIC_API_KEY,'test-override');
+ assert.equal(effectiveProviderVariables(store,{ANTHROPIC_API_KEY:'test-override'}).ANTHROPIC_API_KEY,'test-claude');
  const [name,...extra]=await backups();assert.ok(name);assert.deepEqual(extra,[]);
  const backupFile=path.join(path.dirname(f.file),name);assert.equal(version(backupFile),2);
  const backup=new SystemSettingsStore(backupFile,f.library);t.after(()=>backup.close());
@@ -80,16 +80,67 @@ test('configure prompts only required fields, retains keys on blank input, and c
  assert.deepEqual(store.settings(),before);assert.equal(store.revision(),revision);assert.equal(store.key('gemini'),'');
  await configureProvider(store,prompts(['readonly']));assert.equal(store.key('openai'),'test-only-openai');assert.equal(store.settings().provider,'readonly');
 });
-test('invocation overrides choose only the effective provider key and never save environment values',async t=>{
+test('old invocation variables neither switch the provider nor import its credentials',async t=>{
  const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
  store.save({provider:'gemini',providerConfigured:true},{provider:'gemini',value:'saved-gemini'});
  store.save({provider:'openai'},{provider:'openai',value:'saved-openai'});store.save({provider:'gemini'});
  const revision=store.revision();
- assert.equal(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai'}).OPENAI_API_KEY,'saved-openai');
+ assert.equal(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai'}).OPENAI_API_KEY,undefined);
  const effective=await cliProviderConfiguration(store,{SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:'env-only',OPENAI_TEXT_MODEL:'env-model'});
- assert.equal(effective.OPENAI_API_KEY,'env-only');assert.equal(effective.OPENAI_TEXT_MODEL,'env-model');assert.equal(store.key('openai'),'saved-openai');assert.equal(store.settings().provider,'gemini');assert.equal(store.revision(),revision);
+ assert.equal(effective.OPENAI_API_KEY,undefined);assert.notEqual(effective.OPENAI_TEXT_MODEL,'env-model');assert.equal(store.key('openai'),'saved-openai');assert.equal(store.settings().provider,'gemini');assert.equal(store.revision(),revision);
  const mapped=settingsVariables({...store.settings(),provider:'codex'},'never-for-codex');assert.equal(mapped.OPENAI_API_KEY,undefined);assert.equal(mapped.GEMINI_API_KEY,undefined);
 });
+test('Windows CLI validates only complete selected env profiles and respects saved generation choices',async t=>{
+ const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
+ const source={shiqu_ai_provider:'OPENAI',openai_api_key:'fixture-env-key',openai_text_model:'env-model',GEMINI_API_KEY:'unselected-key',PORT:'3781'};
+ const windows={platform:'win32'},fallback=windowsCliProviderFallback(source,f.library,windows);
+ assert.equal(fallback.OPENAI_API_KEY,'fixture-env-key');assert.equal(fallback.GEMINI_API_KEY,undefined);
+ assert.equal(withoutProviderVariables(source,'win32').openai_api_key,undefined);
+ assert.equal(windowsCliProviderFallback(source,f.library,{platform:'darwin'}),undefined);
+ assert.equal(windowsCliProviderFallback(source,f.library,{platform:'linux'}),undefined);
+ assert.equal(windowsCliProviderFallback(source,f.library,{...windows,promptForSetup:true}),undefined);
+ for(const patch of [{shiqu_ai_provider:''},{shiqu_ai_provider:'codex'},{openai_api_key:'key\nline'},{openai_text_model:'bad model'},{SHIQU_IMAGE_PROVIDER:'codex'},{SHIQU_IMAGE_PROVIDER:'gemini',GEMINI_API_KEY:''}]){
+  assert.equal(windowsCliProviderFallback({...source,...patch},f.library,windows),undefined);
+ }
+ const local={SHIQU_AI_PROVIDER:'local',SHIQU_LOCAL_MODEL:'gemma4:e4b',SHIQU_LOCAL_API_KEY:'must-not-be-sent'};
+ assert.equal(windowsCliProviderFallback(local,f.library,windows).SHIQU_LOCAL_API_KEY,undefined);
+ assert.equal(windowsCliProviderFallback({...local,SHIQU_LOCAL_MODEL_BASE_URL:'http://remote.example/v1'},f.library,windows),undefined);
+ assert.equal(windowsCliProviderFallback({...local,SHIQU_LOCAL_MODEL_BASE_URL:'https://remote.example/v1'},f.library,windows),undefined);
+ const claude={SHIQU_AI_PROVIDER:'claude-api',ANTHROPIC_API_KEY:'text-only',ANTHROPIC_TEXT_MODEL:'claude-fixture',SHIQU_IMAGE_PROVIDER:'gemini',GEMINI_API_KEY:'draw-only'};
+ assert.equal(windowsCliProviderFallback(claude,f.library,windows).ANTHROPIC_API_KEY,'text-only');
+ assert.equal(windowsCliProviderFallback(claude,f.library,windows).GEMINI_API_KEY,'draw-only');
+ assert.equal(windowsCliProviderFallback({...claude,ANTHROPIC_TEXT_MODEL:''},f.library,windows),undefined);
+ const previousRevision=store.revision(),effective=()=>effectiveProviderVariables(store,{PORT:source.PORT},{environmentFallback:fallback});
+ assert.equal(effective().OPENAI_TEXT_MODEL,'env-model');assert.equal(effective().PORT,'3781');
+ assert.equal(store.revision(),previousRevision);assert.equal(store.key('openai'),'');
+ store.save({provider:'openai'},{provider:'openai',value:'saved-inactive-key'});
+ store.save({provider:'gemini'});
+ assert.equal(effective().OPENAI_API_KEY,undefined);
+ assert.equal(store.key('openai'),'saved-inactive-key');
+ store.resetProviders();
+ store.save({provider:'gemini',imageProvider:'openai'});
+ assert.equal(effective().OPENAI_API_KEY,'');
+ store.save({provider:'gemini',imageProvider:null},{provider:'gemini',value:'saved-legacy-key'});
+ assert.equal(effective().GEMINI_API_KEY,'saved-legacy-key');assert.equal(effective().OPENAI_API_KEY,undefined);
+ store.save({provider:'openai',providerConfigured:true});
+ assert.equal(effective().OPENAI_API_KEY,'');assert.notEqual(effective().OPENAI_TEXT_MODEL,'env-model');
+ store.save({provider:'readonly',providerConfigured:true});
+ assert.equal(effective().SHIQU_AI_PROVIDER,'readonly');assert.equal(effective().OPENAI_API_KEY,undefined);
+});
+
+test('Windows first interactive setup uses the Claude default and the next launch keeps the saved account',async t=>{
+ const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
+ const answers=['claude-api','',''],questions=[];
+ const prompt={text:async question=>{questions.push(question);return answers.shift();},secret:async question=>{assert.match(question,/输入隐藏/);return 'fixture-claude-user-key';}};
+ await configureProvider(store,prompt,'win32');
+ assert.doesNotMatch(questions[0],/Codex/);
+ assert.match(questions[2],/回车使用 claude-sonnet-5-5/);
+ assert.equal(store.settings().claudeApiModel,'claude-sonnet-5-5');
+ const shell={SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:'other-fixture-account',ANTHROPIC_API_KEY:'other-claude-account'};
+ const next=await cliProviderConfiguration(store,shell,prompts([]),windowsCliProviderFallback(shell,f.library,{platform:'win32'}));
+ assert.equal(next.SHIQU_AI_PROVIDER,'claude-api');assert.equal(next.ANTHROPIC_API_KEY,'fixture-claude-user-key');assert.equal(next.OPENAI_API_KEY,undefined);
+});
+
 test('development and CLI share saved provider models, credentials and per-task reasoning defaults',async t=>{
  const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
  const efforts={suggest:'low',art:'medium',frames:'high',outline:'low',plan:'medium',review:'high',repair:'low'};
@@ -100,25 +151,59 @@ test('development and CLI share saved provider models, credentials and per-task 
  assert.equal(variables.GEMINI_TEXT_MODEL,'saved-google-text');assert.equal(variables.GEMINI_IMAGE_MODEL,'saved-google-image');
  for(const [task,effort] of Object.entries(efforts))assert.equal(variables['SHIQU_REASONING_'+task.toUpperCase()],effort);
  assert.deepEqual(await cliProviderConfiguration(store,{}),variables);
- const override=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai',OPENAI_TEXT_MODEL:'override-text',SHIQU_REASONING_PLAN:'low'});
- assert.equal(override.OPENAI_API_KEY,'saved-openai-key');assert.equal(override.GEMINI_API_KEY,undefined);assert.equal(override.OPENAI_TEXT_MODEL,'override-text');assert.equal(override.OPENAI_IMAGE_MODEL,'saved-openai-image');assert.equal(override.SHIQU_REASONING_PLAN,'low');
- assert.equal(effectiveProviderVariables(store,{GEMINI_API_KEY:''}).GEMINI_API_KEY,'');
- assert.throws(()=>effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'unknown'}),/SHIQU_AI_PROVIDER/);
+ const conflicting=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai',OPENAI_TEXT_MODEL:'override-text',SHIQU_REASONING_PLAN:'low',CODEX_HOME:'/legacy',IMAGE_SIZE:'invalid'});
+ assert.deepEqual(conflicting,variables);
+ assert.equal(effectiveProviderVariables(store,{GEMINI_API_KEY:''}).GEMINI_API_KEY,'saved-google-key');
+ assert.deepEqual(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'unknown'}),variables);
  assert.deepEqual(store.settings(),before);assert.equal(store.revision(),revision);assert.equal(store.key('gemini'),'saved-google-key');
 });
+test('OpenAI 兼容终端交互使用打开时的修订，过时提示不会覆盖新地址和密钥',async t=>{
+ const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
+ store.save({provider:'local',localModel:'fixture/model',localModelBaseUrl:'https://a.example.test/v1'},{provider:'local',value:'original-key'});
+ const prompt=prompts(['local','','','']);
+ const read=prompt.text;
+ prompt.text=async()=>{prompt.text=read;store.save({localModelBaseUrl:'https://b.example.test/v1'},{provider:'local',value:'new-key'});return read();};
+ prompt.secret=async()=>'';
+ await assert.rejects(configureProvider(store,prompt),/另一入口/);
+ const current=store.providerConfiguration();
+ assert.equal(current.settings.localModelBaseUrl,'https://b.example.test/v1');assert.equal(current.key,'new-key');
+});
+
 test('reset clears only provider settings, keeping library/network state and no API key in story data',async t=>{
  const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
  store.save({provider:'openai',providerConfigured:true,port:3400,internetEnabled:true,libraryConfigured:true},{provider:'openai',value:'test-only-key'});
  store.resetProviders();assert.equal(store.key('openai'),'');assert.equal(store.settings().providerConfigured,false);assert.equal(store.settings().port,3400);assert.equal(store.settings().internetEnabled,true);assert.equal(store.settings().dataDirectory,f.library);assert.equal(store.settings().libraryConfigured,true);
  await assert.rejects(stat(f.library));
 });
-test('DeepSeek invocation needs its own key and leaves shared provider settings and credentials unchanged',async t=>{
+for(const startingVersion of [2,3])test(`首次保存 DeepSeek 时备份 v${startingVersion}，并保存到 v3`,async t=>{
  const f=await fixture(t),store=new SystemSettingsStore(f.file,f.library);t.after(()=>store.close());
- store.save({provider:'gemini',providerConfigured:true},{provider:'gemini',value:'saved-gemini'});const before=store.settings(),revision=store.revision();
- const effective=await cliProviderConfiguration(store,{SHIQU_AI_PROVIDER:'deepseek',DEEPSEEK_API_KEY:'deepseek-only'});
- assert.equal(effective.DEEPSEEK_API_KEY,'deepseek-only');assert.notEqual(effective.GEMINI_API_KEY,'saved-gemini');assert.equal(effective.SHIQU_REASONING_FRAMES,before.taskReasoningEfforts.frames);
- await assert.rejects(cliProviderConfiguration(store,{SHIQU_AI_PROVIDER:'deepseek',OPENAI_API_KEY:'wrong-provider'}),/DEEPSEEK_API_KEY/);
- assert.deepEqual(store.settings(),before);assert.equal(store.revision(),revision);assert.equal(store.key('gemini'),'saved-gemini');
+ store.save({provider:'gemini',port:3199},{provider:'gemini',value:'fixture-drawing'});
+ if(startingVersion===3){
+  const legacy=new DatabaseSync(f.file);
+  legacy.exec("ALTER TABLE desktop_credentials RENAME TO old_credentials; CREATE TABLE desktop_credentials(name TEXT PRIMARY KEY CHECK(name IN ('gemini','openai','claude-api')),value TEXT NOT NULL); INSERT INTO desktop_credentials SELECT * FROM old_credentials; DROP TABLE old_credentials; PRAGMA user_version=3;");
+  legacy.close();
+ }
+ const directory=path.dirname(f.file),prefix=`settings-v${startingVersion}-backup-`,revision=store.revision();
+ const backups=async()=>(await readdir(directory)).filter(name=>name.startsWith(prefix));
+ const selection={provider:'deepseek',deepSeekTextModel:'deepseek-pro',imageProvider:'gemini',providerConfigured:true};
+ assert.throws(()=>store.save(selection,{provider:'deepseek',value:'invalid\nkey'},revision));
+ assert.throws(()=>store.save(selection,undefined,revision-1),/另一入口/);
+ assert.equal(store.revision(),revision);assert.deepEqual(await backups(),[]);
+ await configureProvider(store,prompts(['deepseek','gemini','deepseek-pro',''],['fixture-deepseek','']));
+ const filename=(await backups())[0];assert.ok(filename);
+ const backupFile=path.join(directory,filename),original=new DatabaseSync(backupFile,{readOnly:true});
+ assert.equal(original.prepare('PRAGMA user_version').get().user_version,startingVersion);
+ assert.equal(original.prepare('SELECT revision FROM desktop_settings').get().revision,revision);
+ assert.equal(original.prepare("SELECT value FROM desktop_credentials WHERE name='gemini'").get().value,'fixture-drawing');
+ assert.equal(original.prepare('PRAGMA quick_check').get().quick_check,'ok');original.close();
+ const expanded=new DatabaseSync(f.file,{readOnly:true});assert.equal(expanded.prepare('PRAGMA user_version').get().user_version,3);expanded.close();
+ assert.equal(store.revision(),revision+1);assert.equal(store.settings().port,3199);assert.equal(store.snapshot().keyPresent.deepseek,true);
+ const effective=await cliProviderConfiguration(store,{});
+ assert.equal(effective.DEEPSEEK_TEXT_MODEL,'deepseek-pro');assert.equal(effective.DEEPSEEK_API_KEY,'fixture-deepseek');assert.equal(effective.GEMINI_API_KEY,'fixture-drawing');
+ assert.equal((await cliProviderConfiguration(store,{DEEPSEEK_API_KEY:''})).DEEPSEEK_API_KEY,'fixture-deepseek');
+ const restored=new SystemSettingsStore(backupFile,f.library);
+ try{assert.equal(restored.settings().provider,'gemini');assert.equal(restored.key('deepseek'),'');}finally{restored.close();}
+ store.resetProviders();assert.equal(store.key('deepseek'),'');assert.equal(store.settings().deepSeekTextModel,undefined);
 });
 test('unknown/corrupt/future databases and symlinks are not silently replaced',async t=>{
  const f=await fixture(t);await mkdir(path.dirname(f.file),{recursive:true});

@@ -60,6 +60,7 @@ function desktopBridge(f,directory,port){
 
 test('desktop attaches to the same browser CLI service and detaches or stops it through stdin', {timeout:40000},async t=>{
  const f=await startupFixture(t),directory=path.join(f.root,'shared-browser'),port=await freeStartupPort();
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  const browser=startFixtureCli(f,['--port',String(port),'--host','127.0.0.1','--data-dir',directory],{SHIQU_AI_PROVIDER:'readonly'});
  const url='http://127.0.0.1:'+port;
  await until(()=>browser.output().includes('拾趣: '+url));
@@ -106,6 +107,7 @@ test('desktop attachment opens an existing IPv6 loopback reader', {timeout:16000
  const port=socket.address().port;
  await new Promise(resolve=>socket.close(resolve));
  const f=await startupFixture(t),directory=path.join(f.root,'ipv6');
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  const browser=startFixtureCli(f,['--port',String(port),'--host','::1','--data-dir',directory],{SHIQU_AI_PROVIDER:'readonly'});
  await browser.ready();
  const bridge=desktopBridge(f,directory,await freeStartupPort());
@@ -260,8 +262,37 @@ test('simultaneous cold callers reuse an auto-started lock owner and maintenance
  await until(()=>desktopOwner(directory)===undefined);
 });
 
+test('a managed CLI process with temporary model credentials has a private invocation ID', {timeout:18000},async t=>{
+ const f=await startupFixture(t),directory=path.join(f.root,'isolated workers');
+ const run=key=>callCliService(f.root,directory,['stories','list'],f.root,f.env,undefined,undefined,{SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:key});
+ await run('fixture-temporary-key-a');
+ const first=desktopOwner(directory);
+ assert.match(first?.service.affinity,/^[\da-f-]{36}$/);
+ assert.doesNotMatch(JSON.stringify(first),/fixture-temporary-key/);
+ await run('fixture-temporary-key-b');
+ const second=desktopOwner(directory);
+ assert.notEqual(second?.service.affinity,first.service.affinity);
+ assert.notEqual(second?.id,first.id);
+ await until(()=>desktopOwner(directory)===undefined);
+});
+
+test('Windows cold CLI resolves temporary and saved models through the managed production service', {timeout:30000,skip:process.platform!=='win32'},async t=>{
+ const f=await startupFixture(t),directory=path.join(f.root,'windows-estimate'),file=path.join(f.root,'sample.txt');
+ await writeFile(file,'第一章 开始\n人物遇到困难并采取行动，找到了解决办法，最后回到了自己的家。');
+ const imported=await ok(command(f,directory,['books','import',file,'--title','临时配置验收','--accept-rights','--encoding','utf-8']));
+ await ok(command(f,directory,['books','confirm',imported.id]));
+ const estimate=environment=>ok(command(f,directory,['books','cards',imported.id,'--estimate'],{environment}));
+ const temporary={SHIQU_AI_PROVIDER:'openai',OPENAI_API_KEY:'fixture-temporary-model-key',OPENAI_TEXT_MODEL:'temporary-model'};
+ const first=await estimate(temporary);assert.equal(first.provider,'openai');assert.equal(first.model,'temporary-model');
+ const second=await estimate({...temporary,OPENAI_API_KEY:'fixture-another-model-key',OPENAI_TEXT_MODEL:'another-model'});assert.equal(second.model,'another-model');
+ const store=f.store();assert.equal(store.key('openai'),'');assert.equal(store.settings().providerConfigured,false);
+ store.save({provider:'readonly',providerConfigured:true});store.close();
+ assert.equal((await estimate(temporary)).provider,'readonly');
+});
+
 test('the live browser app and CLI see the same story title and retain their authorization boundaries', {timeout:20000},async t=>{
  const f=await startupFixture(t),directory=path.join(f.root,'shelf');
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  const {session}=await ok(command(f,directory,['stories','create','--input','-'],{input:{bookId:'zhuangzi',theme:'原典故事'}}));
  const port=await freeStartupPort(),run=startFixtureCli(f,['--data-dir',directory,'--port',String(port),'--host','127.0.0.1'],{SHIQU_AI_PROVIDER:'readonly',SHIQU_SKILL_AUTO_INSTALL:'off'});
  await run.ready();
@@ -321,6 +352,7 @@ test('CLI preserves the library-directory symlink refusal before service discove
 
 test('caller directory, stdin and inherited environment follow each invocation', {timeout:21000},async t=>{
  const f=await startupFixture(t),directory=path.join(f.root,'shelf');
+ const config=f.store();config.save({provider:'readonly',providerConfigured:true});config.close();
  const first=path.join(f.root,'first'),second=path.join(f.root,'second');
  await Promise.all([mkdir(first),mkdir(second)]);
  const input={bookId:'zhuangzi',theme:'原典故事'};
@@ -332,6 +364,8 @@ test('caller directory, stdin and inherited environment follow each invocation',
  assert.match(imported.id,/^my-/);
  const previous=desktopOwner(directory);
  assert.ok(previous?.managed);
+ await callCliService(f.root,directory,['stories','list'],second,{...f.env,SHIQU_AI_PROVIDER:'gemini',GEMINI_API_KEY:'synthetic-ignored'});
+ assert.equal(desktopOwner(directory).id,previous.id,'旧生成环境值不应产生第二个服务');
  const replacement={...f.env,SHIQU_AI_PROVIDER:'readonly',SHIQU_TEST_CALLER_PROFILE:'replacement'};
  await assert.rejects(callCliService(f.root,directory,['run',session.id,'--until','candidates','--timeout','2'],second,replacement),{code:'PROVIDER_UNAVAILABLE'});
  assert.notEqual(desktopOwner(directory).id,previous.id);
@@ -549,7 +583,7 @@ test('the desktop control channel waits for active work, then stops itself or st
  const send=value=>child.stdin.write(JSON.stringify(value)+'\n');
  const frames=()=>output.trimEnd().split('\n').map(line=>{try{return JSON.parse(line);}catch{return {};}});
  const start=async()=>{
-  send({action:'start',settingsFile:f.locations.settings,overrides:{SHIQU_AI_PROVIDER:'readonly'},settings:{nodePath:process.execPath,dataDirectory:directory,port,internetEnabled:false,cloudflaredPath:'',provider:'readonly',textModel:'test-text',imageModel:'test-image',codexPath:'',codexModel:'',codexHome:''}});
+  send({action:'start',settingsFile:f.locations.settings,settings:{nodePath:process.execPath,dataDirectory:directory,port,internetEnabled:false,cloudflaredPath:'',provider:'readonly',textModel:'test-text',imageModel:'test-image',codexPath:'',codexModel:'',codexHome:''}});
   return until(()=>frames().find(frame=>frame.running===true));
  };
  const live=await start();
@@ -632,6 +666,7 @@ test('terminal stop is visible to an attached desktop and the next Ctrl-C after 
   if(process.env.npm_execpath)process.once('SIGINT',()=>setTimeout(()=>process.kill(process.pid,'SIGINT'),20));
   const {runCli}=await import(${JSON.stringify(cliSource)});await runCli(process.argv[1],process.argv.slice(2));`;
  const f=await startupFixture(t);
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  async function launch(npm=false){
   const port=await freeStartupPort(),directory=path.join(f.root,'browser library '+port);
   const child=spawn(process.execPath,['--input-type=module','-e',program,f.root,'--port',String(port),'--data-dir',directory],

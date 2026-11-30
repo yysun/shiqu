@@ -1,5 +1,5 @@
 // 控制台状态与只读配置摘要不依赖书库查询；未知状态禁止本机写入。
-import {effectiveImageProvider,isApiProvider} from '../lib/system-settings.ts';
+import {deepSeekDefaultModel,effectiveImageProvider,isApiProvider} from '../lib/system-settings.ts';
 import type {SystemSettings} from '../lib/system-settings.ts';
 import type {ProviderSettingsView} from '../lib/provider-settings';
 export type ServiceState='loading'|'unavailable'|'stopped'|'running'|'starting'|'upgrading'|'stopping'|'failed'|'preview';
@@ -13,6 +13,6 @@ export function restartStep(status:Pick<Status,'running'|'state'|'quitting'|'err
 }
 export function savedProvider(settings:SystemSettings,keys?:ProviderSettingsView['keyPresent']):ProviderSettingsView['runtime']{
  const provider=settings.provider,image=effectiveImageProvider(settings);
- const text=provider==='claude-api'?settings.claudeApiModel||'':provider==='local'?settings.localModel||'':provider==='readonly'?'':provider==='codex'?settings.codexModel||'Codex 默认模型':provider==='openai'?settings.openaiTextModel:settings.textModel;
- return {provider,configured:settings.providerConfigured&&!!text&&(!isApiProvider(provider)||!!keys?.[provider])&&(!isApiProvider(image)||!!keys?.[image]),models:{text,image:!image?'':image==='codex'?'Codex 图片生成':image==='openai'?settings.openaiImageModel:settings.imageModel},...(image&&image!==provider?{imageProvider:image}:{})};
+ const text=provider==='deepseek'?settings.deepSeekTextModel||deepSeekDefaultModel:provider==='claude-api'?settings.claudeApiModel||'':provider==='local'?settings.localModel||'':provider==='readonly'?'':provider==='codex'?settings.codexModel||'Codex 默认模型':provider==='openai'?settings.openaiTextModel:settings.textModel;
+ return {provider,configured:settings.providerConfigured&&!!text&&(provider==='local'||!isApiProvider(provider)||!!keys?.[provider])&&(!isApiProvider(image)||!!keys?.[image]),models:{text,image:!image?'':image==='codex'?'Codex 图片生成':image==='openai'?settings.openaiImageModel:settings.imageModel},...(image&&image!==provider?{imageProvider:image}:{})};
 }

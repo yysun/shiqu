@@ -25,7 +25,7 @@ pnpm dev
 
 ## 服务与数据目录
 
-发布的 CLI 默认使用 `npx @apprun/shiqu`，源码入口使用 `pnpm cli`，用户指定 pnpm 启动器时也可用 `pnpm dlx @apprun/shiqu`。CLI 与桌面共用系统配置数据库 `desktop.sqlite`（协议版本 2），包含非密钥设置 JSON、revision 和按提供方分开的凭据；故事数据库只保存书库数据。CLI 目录选择、`--configure` 和 `--reset-providers` 见[使用指南](user-guide.md#cli-启动)。环境和显式配置文件只覆盖本次调用。原 CLI 的目录 JSON 只作迁移输入。
+发布的 CLI 默认使用 `npx @apprun/shiqu`，源码入口使用 `pnpm cli`，用户指定 pnpm 启动器时也可用 `pnpm dlx @apprun/shiqu`。CLI 与桌面共用系统配置数据库 `desktop.sqlite`（协议版本 2 或 3），包含非密钥设置 JSON、revision 和按提供方分开的凭据；故事数据库只保存书库数据。CLI 目录选择、`--configure` 和 `--reset-providers` 见[使用指南](user-guide.md#cli-启动)。环境和显式配置文件只用于启动参数。原 CLI 的目录 JSON 只作迁移输入。
 
 CLI 与桌面使用每库独占锁及经实例验证的回环控制端点。私有 `/lifecycle` 提供同版本的接入、状态、停止和强停，`/command` 接收书库命令。桌面接入已打开的浏览器服务时沿用其地址；临时 CLI 进程先结束已接收的命令，再在原持锁进程中启用桌面阅读器，并沿用控制地址。无接入时临时服务命令完成后空闲退出。桌面 stdin 控制进程转发停止和强停；异常断连不终止已经接入的服务。
 
@@ -49,32 +49,23 @@ SHIQU_API_PORT=3005 pnpm dev local --port 3004
 
 `local` 强制使用当前 checkout 的 `.data/dev-local`（SQLite、媒体和缓存），忽略环境变量里的 `SHIQU_DATA_DIR` 和桌面书库路径；生成配置仍复用共享设置。普通 `pnpm dev` 跟随已保存的书库目录，可用 shell 中的 `SHIQU_DATA_DIR` 显式覆盖。私有书库及备份不得放入 Vite 的 `public` 目录。
 
-开发后端与桌面、浏览器 CLI、技能调用的 CLI 共用 `desktop.sqlite` 中保存的提供方、对应密钥、模型和任务推理档位；显式 shell 环境变量仅覆盖本次运行，不写回数据库。开发后端不自动加载项目 `.env`，避免旧配置把已选择的 Google 切回 Codex。Vite 的前端环境文件规则仍独立适用，不要把密钥放入 `VITE_` 变量。独立 `pnpm start` 的环境配置方式不变。
+开发后端与桌面、浏览器 CLI、技能调用的 CLI 共用 `desktop.sqlite` 中保存的提供方、对应密钥、模型和任务推理档位。Windows CLI 自行启动服务且尚无已保存的生成配置时，可临时使用显式环境配置，详见[使用指南](user-guide.md#首次配置与修改服务)。Vite 的前端环境文件规则仍独立适用，请将密钥保存在服务端。独立 `pnpm start` 读取共享生成配置。
 
 `pnpm run setup` 检查运行时、安装锁定依赖和 hooks。首次使用在桌面设置中保存服务，或运行 `pnpm cli --configure`。CLI 使用目标书库持有者的配置。空闲时 CLI 启动短时本机服务，并继承本次调用的环境参数。开发服务已经使用该书库时，CLI 直接连接其命令端点。
 
-开发或 CLI 浏览器服务运行后，在本机回环地址打开「我的 → 生成服务与模型」，可编辑共享提供方、文本/图片模型、任务推理和 API 密钥。页面将已保存设置与实际运行配置分开显示；环境/配置文件覆盖只显示变量名，保存后仍需重启，覆盖仍优先。旧密钥不返回浏览器，新输入保存成功后清空；保留、替换和移除密钥均为明确动作。并发保存冲突时保留草稿，重新读取后再修改。
+开发或 CLI 浏览器服务运行后，在本机回环地址打开「我的 → 生成服务与模型」，可编辑共享提供方、文本/图片模型、任务推理和 API 密钥。保存后用于后续任务。旧密钥不返回浏览器，新输入保存成功后清空；保留、替换和移除密钥均为明确动作。并发保存冲突时保留草稿，重新读取后再修改。
 
-设置 API 仅对真实回环连接、允许的回环 Host 和同源写入开放。Vite 在代理前检查原始 socket，并为通过检查的请求附加每次启动独立的私有代理凭证；开发后端拒绝旧代理和无凭证的内部端口直连，不能把局域网请求代理成有权修改凭据的本机请求。更新入口代码后应重启整条 `pnpm dev`。读取书架的局域网权限不变。原生桌面服务及互联网阅读入口不提供此 API。测试必须使用隔离 home、设置库和故事目录，不通过此页面验证真实凭据写入。
+设置 API 仅对真实回环连接、允许的回环 Host 和同源写入开放。Vite 在代理前检查原始 socket，并为通过检查的请求附加每次启动独立的私有代理凭证；开发后端拒绝旧代理和无凭证的内部端口直连，不能把局域网请求代理成有权修改凭据的本机请求。更新入口代码后应重启整条 `pnpm dev`。读取书架的局域网权限不变。互联网阅读入口不提供此 API。测试必须使用隔离 home、设置库和故事目录，不通过此页面验证真实凭据写入。
 
 ## 生成服务配置
 
-开发、CLI 和桌面普通运行无需预设环境变量：首次问答/设置页面保存后复用。下面变量可在 shell 中显式设置，用于本次调用覆盖；CLI 也支持 `--config /absolute/private.env`，已有 shell 变量优先。开发后端不自动读取 `.env`；复制 [.env.example](../.env.example) 仅用于明确需要该文件的独立服务。
-
-OpenAI API 示例：
-
-```dotenv
-SHIQU_AI_PROVIDER=openai
-OPENAI_API_KEY=your-key
-OPENAI_TEXT_MODEL=gpt-6.1-sol
-OPENAI_IMAGE_MODEL=gpt-image-2.5-sunburst
-```
+开发、CLI 和桌面读取共享数据库中的生成设置。可以在浏览器、桌面或 `pnpm cli --configure` 保存配置。自动化通过 `config set --input -` 保存。环境及 `--config` 可指定监听地址、端口和书库目录，详见 [启动配置](../.env.example)。
 
 提供方使用固定官方域名：文本走 [Responses Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)，图片走 [Images generation/edits](https://developers.openai.com/api/docs/guides/image-generation)。文本设置 `store:false`、按任务发送推理档位；图片后续幅使用本地已保存首幅作参考，只接收校验后的 base64 图片。错误不回显提供方正文或密钥，无自动降级计费。`readonly` 阻断阅读队列及历史 admin 生成。
 
 系统配置迁移与校验由 `server/system-settings.ts` 和 `src-tauri/src/config.rs` 共同遵循，TypeScript/Rust 测试实际互读同一数据库。版本 1 迁移保留旧设置与 Gemini 密钥；桌面保存以 revision 拒绝过期快照，CLI 事务 patch 保留其他入口的新值。真实密钥不进入 tests、打包输入或浏览器。
 
-文本与图片可分属不同提供方：`SHIQU_IMAGE_PROVIDER`（`gemini`/`openai`/`codex`，留空时 CLI/桌面保留已保存的图片服务，否则跟随 `SHIQU_AI_PROVIDER`）只替换 `generator().image`，其余调用、队列、审核与提示词记录不变（`server/generation.ts` 的 `withImageProvider`）。图片错误按图片提供方的安全文案报告；状态中 `provider`/`models.text` 仍来自文本提供方，选题缓存身份不变。设置中的 `imageProvider` 可选，未设置时不写入 JSON；与文本相同的选择保存为未设置。
+文本与图片可分属不同提供方。选用独立图片服务只替换 `generator().image`，其余调用、队列、审核与提示词记录不变（`server/generation.ts` 的 `withImageProvider`）。图片错误按图片提供方的安全文案报告；状态中 `provider`/`models.text` 仍来自文本提供方，选题缓存身份不变。设置中的 `imageProvider` 可选，未设置时不写入 JSON；与文本相同的选择保存为未设置。
 
 Codex 配置示例（先安装并登录 CLI）：
 
@@ -84,23 +75,15 @@ pnpm run codex:login
 pnpm run codex:status
 ```
 
-```dotenv
-SHIQU_AI_PROVIDER=codex
-CODEX_MODEL=gpt-6.1-sol
-CODEX_REASONING_EFFORT=low
-```
+登录命令和制作流程使用共享设置里的 Codex 路径与登录目录。未指定时使用 Codex 默认目录。
+
+Claude API、DeepSeek 与本地模型共用正式生产文字入口。Claude API 仅请求 Anthropic 官方 Messages API。DeepSeek 请求其官方 API，默认使用 `deepseek-flash`。OpenAI 兼容 Chat Completions 支持本机 Ollama HTTP 和自定义 HTTPS Base URL，两者均须支持 JSON Schema。远程密钥绑定完整规范化地址，地址和密钥在同一 SQLite 快照读取，换址与旧密钥清除同事务。HTTP 适配器拒绝重定向，正式流程继续校验返回结果。文字版本未选绘图服务时保存待配置快照。补图时先应用图片设置，再授权继续绘图。
+
+共享设置首次从 v2 升到 v3，或已有开发版 v3 缺 DeepSeek 或兼容服务的密钥槽时，由 Node 写入端校验私有备份后事务更新。原生端读取兼容版本并用修订号避免丢失另一入口的更新。故事库格式独立。
 
 ### 文本任务推理预算
 
-Claude Code 文本提供方仅通过本次环境变量启用，不修改桌面保存的服务：先运行 `claude auth login` 登录订阅账号，再使用 `SHIQU_AI_PROVIDER=claude CLAUDE_MODEL=opus pnpm cli run STORY_ID --data-dir /absolute/private/library --until reviewed --timeout 3600`。`CLAUDE_BIN` 可指定可执行文件，`CLAUDE_CONFIG_DIR` 可指定已有登录目录。正式服务同样接受此提供方；图片请求明确失败，不自动切换其他提供方。为可重复比较，可将 `CLAUDE_MODEL` 固定为首个调用回执中的完整模型 ID。
-
-`claude-api` 和 `local` 经过同一正式生产文字入口。前者只发往 Anthropic 官方 Messages API，密钥来自 `ANTHROPIC_API_KEY` 或共享设置。后者使用本机 OpenAI 兼容 Chat Completions，要求 JSON Schema 支持，配置与嵌入模型独立。HTTP 适配器拒绝重定向，返回结果经过现有生产校验。文字版本未选绘图服务时保存明确的待配置快照，后续先应用图片设置，再授权继续绘图。
-
-共享设置的首次 v2 → v3 升级由 Node 写入端执行，先校验私有 v2 备份，再事务升级。原生端读取两版，用当前修订防止覆盖另一端的写入。升级范围是共享配置，故事库格式独立。
-
-适配器使用 Claude Code 2.1.318 的 safe mode、空工具集、strict 空 MCP、禁用 hooks 和会话持久化，并替换系统提示词为共享生产提示词；使用临时目录隔离项目上下文。只接受订阅登录，不继承 API 密钥、API 地址或第三方提供方环境变量。`--bare` 会忽略订阅登录，因此不使用。CLI flag 语义见 [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)。各任务档位通过 `--effort` 请求，保存的 `reasoningEffort` 是请求值；真实模型来自 assistant/用量回执，不把档位冒充模型确认值。超时及 CLI/server/desktop 退出会结束子进程组，原始 stdout/stderr 错误不进入日志。
-
-文本任务独立分配推理预算：`SHIQU_REASONING_SUGGEST=medium`（选题）、`SHIQU_REASONING_ART=low`（画风）、`SHIQU_REASONING_FRAMES=medium`（画幅数）、`SHIQU_REASONING_OUTLINE=high`（提纲）、`SHIQU_REASONING_PLAN=high`（分镜）、`SHIQU_REASONING_REVIEW=high`（初审/复核）、`SHIQU_REASONING_REPAIR=high`（修订）。结语撰写沿用分镜档位，结语修订沿用修订档位。这些也是缺省值，可逐项覆盖；不自动升档。Codex 支持 low/medium/high/xhigh/max，具体取决于模型和 CLI；Gemini 支持 low/medium/high，不支持值报错，不静默降档。旧 `CODEX_REASONING_EFFORT` 仍用于未分类及图片工具调用，不再覆盖已分类文本任务，也不代表图片质量。已生成步骤不因改档重做；新选题和画风缓存按对应档位隔离。生成检查点用量记录中的 `reasoningEffort` 对 Codex 是线程确认值，对 Gemini / OpenAI API 是请求值。
+在生成设置中分配各任务档位。默认选题 medium、画风 low、画幅数 medium，提纲、分镜、审核和修订 high。Codex 档位取决于模型和 CLI。Gemini 支持 low、medium 和 high。结语撰写沿用分镜档位，结语修订沿用修订档位。Codex 的「其他请求」用于未分类任务及图片工具调用。已生成步骤继续复用原结果。新选题和画风缓存按档位隔离。用量记录中的 `reasoningEffort` 对 Codex 是线程确认值，对 Gemini 与 OpenAI API 是请求值。
 
 ### 真实审核对比
 

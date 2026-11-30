@@ -126,6 +126,7 @@ test('headless help/catalog and preference queries do not implicitly install ski
 });
 for(const broken of [false,true])test(`real CLI startup installs safely without blocking the reader (invalid host config=${broken})`,async t=>{
  const f=await startupFixture(t),port=await freeStartupPort();await mkdir(path.join(f.root,'skills/shiqu'),{recursive:true});await writeFile(path.join(f.root,'package.json'),'{"version":"0.9.0"}');await writeFile(path.join(f.root,'skills/shiqu/SKILL.md'),await readFile(path.join(source,'skills/shiqu/SKILL.md')));
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  if(broken)await config(f.home,'secret="DO_NOT_LOG"\ninvalid=[');
  const run=startFixtureCli(f,['--port',String(port),'--host','127.0.0.1','--data-dir',path.join(f.root,'library')],{SHIQU_AI_PROVIDER:'readonly'});await run.ready();await until(()=>run.output().includes('拾趣技能：'));
  assert.equal((await fetch('http://127.0.0.1:'+port)).status,200);const skill=path.join(f.home,'.agents/skills/shiqu/SKILL.md');assert.equal(await exists(skill),!broken);assert.ok(!run.output().includes('DO_NOT_LOG'));await run.stop();
@@ -133,6 +134,7 @@ for(const broken of [false,true])test(`real CLI startup installs safely without 
 
 test('CLI startup reuses saved update consent and respects the launch-only opt-out',async t=>{
  const f=await startupFixture(t),port=await freeStartupPort();
+ const settings=f.store();settings.save({provider:'readonly',providerConfigured:true});settings.close();
  await mkdir(path.join(f.root,'skills/shiqu'),{recursive:true});await writeFile(path.join(f.root,'package.json'),'{"version":"0.9.0"}');await writeFile(path.join(f.root,'skills/shiqu/SKILL.md'),'old bundled skill');
  const args=['--port',String(port),'--host','127.0.0.1','--data-dir',path.join(f.root,'library')],context={home:f.home,variables:f.env};
  let run=startFixtureCli(f,args,{SHIQU_AI_PROVIDER:'readonly'});await run.ready();await until(()=>run.output().includes('拾趣技能：'));await run.stop();
@@ -150,7 +152,8 @@ test('failed CLI startup and non-start commands do not install a user skill',asy
  for(const args of [['--help'],['--version'],['help','--json'],['catalog'],['--configure']]){
   const run=startFixtureCli(f,args);await run.ended();assert.equal(await exists(path.join(f.home,'.agents/skills/shiqu/SKILL.md')),false);
  }
- const failed=startFixtureCli(f,['--port',String(await freeStartupPort()),'--data-dir',path.join(f.root,'library')],{SHIQU_AI_PROVIDER:'invalid'});assert.equal(await failed.ended(),1);assert.equal(await exists(path.join(f.home,'.agents/skills/shiqu/SKILL.md')),false);
+ const settings=f.store();settings.save({provider:'gemini',providerConfigured:true});settings.close();
+ const failed=startFixtureCli(f,['--port',String(await freeStartupPort()),'--data-dir',path.join(f.root,'library')],{GEMINI_API_KEY:'legacy-does-not-enable-service'});assert.equal(await failed.ended(),1);assert.equal(await exists(path.join(f.home,'.agents/skills/shiqu/SKILL.md')),false);
 });
 
 test('relocated desktop starts and invokes its bundled CLI without system npm', {timeout:60000},async t=>{

@@ -55,21 +55,8 @@
 .yu-provider-settings :disabled { cursor:not-allowed; }
 .yu-provider-settings :is(button,summary):focus-visible { outline:2px solid #506b42; outline-offset:2px; }
 
-/* 已保存的生效配置与连接结果共用一处版面。 */
-.yu-provider-status {
- display:grid;
- grid-template-columns:minmax(0,1fr) auto;
- align-items:start;
- gap:8px 16px;
- padding:12px 14px;
- border-radius:12px;
- background:#edf1e7;
-}
-.yu-provider-status-main { display:grid; gap:6px; min-width:0; }
-.yu-provider-status-main>header { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.yu-provider-status h3 { margin:0; font-size:14px; font-weight:650; }
 .yu-provider-tools,.yu-provider-commit { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
-.yu-provider-status .yu-provider-mode-note { grid-column:1/-1; }
+.yu-provider-utilities { display:grid; gap:4px; }
 .yu-provider-pill {
  display:inline-flex;
  flex:none;
@@ -93,18 +80,18 @@
 }
 .yu-provider-runtime dt { display:flex; align-items:center; gap:6px; color:var(--pv-meta,#56664f); }
 .yu-provider-runtime dd { display:flex; align-items:center; flex-wrap:wrap; gap:3px 8px; margin:0; min-width:0; }
-.yu-provider-runtime code {
+.yu-provider-runtime code,.yu-provider-static-model code {
  min-width:0;
  overflow-wrap:anywhere;
  color:var(--pv-ink,#2e4e36);
  font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
 }
-.yu-provider-overrides { grid-column:1/-1; color:#76501b; font-size:13px; }
-.yu-provider-overrides summary { display:inline-flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; }
-.yu-provider-overrides summary::after { content:'›'; margin-inline-start:2px; }
-.yu-provider-overrides[open] summary::after { transform:rotate(90deg); }
-.yu-provider-overrides ul { margin:0 0 6px; padding-inline-start:20px; }
-.yu-provider-overrides code { overflow-wrap:anywhere; }
+.yu-provider-restart { color:#76501b; font-size:13px; }
+.yu-provider-restart summary { display:inline-flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; }
+.yu-provider-restart summary::after { content:'›'; margin-inline-start:2px; }
+.yu-provider-restart[open] summary::after { transform:rotate(90deg); }
+.yu-provider-restart-details { display:grid; gap:4px; padding:0 0 8px 20px; }
+.yu-provider-static-model,.yu-provider-destination { overflow-wrap:anywhere; }
 .yu-provider-settings .yu-provider-feedback {
  grid-column:1/-1;
  margin:0;
@@ -153,6 +140,9 @@
 /* 原生单选沿用键盘方向键，选中时同时显示填实的圆点。 */
 .yu-provider-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .yu-provider-cards:has(>label:nth-child(3)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.yu-provider-cards:has(>label:nth-child(4)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.yu-provider-choice-group:has(.yu-provider-cards>label:nth-child(4)) { align-items:start; }
+.yu-provider-choice-group:has(.yu-provider-cards>label:nth-child(4))>.yu-provider-choice-label { padding-block-start:12px; }
 .yu-provider-cards>label,.yu-provider-segments>label { position:relative; margin:0; cursor:pointer; }
 .yu-provider-cards input,.yu-provider-segments input { position:absolute; opacity:0; pointer-events:none; width:1px; height:1px; }
 .yu-provider-cards>label {
@@ -201,6 +191,8 @@
 }
 .yu-provider-field input::placeholder { color:#606c58; }
 .yu-provider-field input:focus-visible { outline:2px solid #506b42; outline-offset:1px; }
+.yu-provider-settings .yu-provider-field-hint { margin-top:4px; }
+.yu-provider-field-hint a { color:#315d42; text-decoration:underline; }
 .yu-provider-key {
  display:grid;
  align-content:start;
@@ -266,6 +258,7 @@
  background:#faf9f1;
 }
 .yu-provider-commit-status { color:var(--pv-meta); font-size:12px; }
+.yu-provider-actions .yu-provider-image-change { grid-column:1/-1; color:#65557f; font-weight:600; }
 .yu-provider-commit-status .dirty { color:#65557f; font-weight:600; }
 .yu-provider-ghost {
  display:inline-flex;
@@ -300,8 +293,6 @@
  .yu-sheet:has(>.yu-provider-settings)>header { padding-block:5px; }
  .yu-sheet:has(>.yu-provider-settings)>header h2 { font-size:22px; }
  .yu-provider-settings fieldset { grid-template-columns:minmax(0,1fr); }
- .yu-provider-status { grid-template-columns:minmax(0,1fr); gap:4px; }
- .yu-provider-tools { justify-content:flex-start; }
  .yu-provider-choice-group:has(>.yu-provider-choice-label) { grid-template-columns:48px minmax(0,1fr); column-gap:6px; }
  .yu-provider-cards>label { column-gap:4px; padding-inline:6px; }
  .yu-provider-cards:has(>label:nth-child(3))>label { grid-template-columns:10px minmax(0,1fr); padding-inline:4px; }

@@ -54,10 +54,10 @@ async function freePort() {
 const runtimeEnv = {
   PATH:[path.dirname(process.execPath), ...(process.platform === 'win32' ? [path.join(process.env.SYSTEMROOT || 'C:\\Windows', 'System32')] : ['/usr/bin','/bin'])].join(path.delimiter),
   HOME:home, USERPROFILE:home, LOCALAPPDATA:path.join(home, 'local'), APPDATA:path.join(home, 'roaming'),
-  XDG_DATA_HOME:path.join(home, 'xdg'), SYSTEMROOT:process.env.SYSTEMROOT || '', SHIQU_AI_PROVIDER:'readonly',
+  XDG_DATA_HOME:path.join(home, 'xdg'), SYSTEMROOT:process.env.SYSTEMROOT || '',
 };
-function command(bin, parameters) {
-  return spawnSync(process.execPath, [bin, ...parameters], {cwd, env:runtimeEnv, encoding:'utf8', timeout:10000});
+function command(bin, parameters, {input} = {}) {
+  return spawnSync(process.execPath, [bin, ...parameters], {cwd, env:runtimeEnv, encoding:'utf8', timeout:10000, input});
 }
 async function start(bin, parameters, env = {}) {
   logs = '';
@@ -133,7 +133,7 @@ try {
   assert.deepEqual(await readdir(home), []);
   assert.deepEqual(await readdir(cwd), []);
   // Exercise the installed bundle, not source wrappers, with a completed story from the production dispatcher.
-  function receipt(parameters){const result=command(bin,parameters);assert.equal(result.status,0,result.stderr+'\n'+result.stdout);const saved=JSON.parse(result.stdout);assert.equal(saved.ok,true);return saved.data;}
+  function receipt(parameters,options){const result=command(bin,parameters,options);assert.equal(result.status,0,result.stderr+'\n'+result.stdout);const saved=JSON.parse(result.stdout);assert.equal(saved.ok,true);return saved.data;}
   assert.ok(receipt(['help','--json']).commands.length>10);
   const searchDirectory=path.join(temporary,'unused search library');
   const found=receipt(['books','search','种梨','聊斋志异','--limit','1','--data-dir',searchDirectory]);
@@ -163,6 +163,7 @@ try {
   await writeFile(path.join(cwd,'selected.env'), 'PORT=1\nSHIQU_DATA_DIR=env library\nSHIQU_BIND_IP=invalid-host\n');
   const port = await freePort(), origin = 'http://127.0.0.1:' + port;
   const parameters = ['--config','selected.env','--port',String(port),'--host','127.0.0.1','--data-dir','../saved library'];
+  receipt(['config','set','--input','-'],{input:JSON.stringify({settings:{provider:'readonly'}})});
   await start(bin, parameters);
   assert.ok(logs.includes(path.join(temporary,'saved library')));
   const response = await request(origin), html = await response.text(); assert.equal(response.status, 200); assert.match(html, /<html/);

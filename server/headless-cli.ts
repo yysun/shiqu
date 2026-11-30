@@ -14,7 +14,8 @@ import {copySavedStory} from './reader-copy.ts';
 import {ownDesktopData} from './desktop-owner.ts';
 import {desktopLibraryPaths,savedDesktopLibraryDirectory} from './library-directory.ts';
 import {SystemSettingsStore} from './system-settings.ts';
-import {effectiveProviderVariables} from './cli-setup.ts';
+import {canUseWindowsCliFallback,effectiveProviderVariables,windowsCliProviderFallback} from './cli-setup.ts';
+import {defaultSystemSettings,settingsVariables,withoutProviderVariables} from '../lib/system-settings.ts';
 import {snapshotCredentials,type ModelSnapshot} from './provider-snapshot.ts';
 import {installDiagnostics} from './diagnostics.ts';
 import {diagnosticReport} from './diagnostics.ts';
@@ -107,10 +108,10 @@ const inputs={
  firstImage:{command:'stories edit ID --input first-image.json --cover first.png --request-id UUID',input:{token:'from stories revisions ID',changes:{redrawPages:[1]}},note:'Replace only the first frame on a complete, approved story. List all 1-based frames to use the replacement as the drawing reference for the rest. Continue the revision if it has pending work.'},
  styleCover:{command:'stories edit ID --input style.json --cover cover.png --request-id UUID',input:{token:'from stories revisions ID',changes:{artStyle:'watercolor'}},note:'A completed, approved story retains its scene content and review. The text model converts the scene prompts to the new style before drawing. The supplied first frame is stored as-is and serves as the reference for the remaining pages, even when the book has a starred reference.'},
  publication:{get:'api GET reader/publication-defaults',set:'api POST reader/publication-defaults --input publication.json',input:{publication:{...emptyPublication,author:'你的署名',watermarkFontSize:24},expected:'Use the exact publication object (or null) returned by GET.'}},
- config:{command:'config set --input settings.json',input:{settings:{provider:'local',providerConfigured:true,localModel:'your-local-model',localModelBaseUrl:'http://127.0.0.1:11434/v1',imageProvider:null},expectedRevision:'from config get'},imageProvider:'Optional drawing provider (gemini|openai|codex). null follows a drawing-capable text provider and leaves Claude API or Local without drawing.',claudeApi:'Use provider:"claude-api" and claudeApiModel with a Claude Console key.',key:'For API providers only: key:{provider:"openai"|"gemini"|"claude-api",value:"secret"|null}, or a list for separate text/image providers; never pass a key in argv.'},
+ config:{command:'config set --input settings.json',input:{settings:{provider:'local',providerConfigured:true,localModel:'your-accepted-model-id',localModelBaseUrl:'http://127.0.0.1:11434/v1',imageProvider:null},expectedRevision:'from config get'},imageProvider:'Optional drawing provider (gemini|openai|codex). null follows a drawing-capable text provider and leaves text-only providers without drawing.',claudeApi:'Use provider:"claude-api" and claudeApiModel with a Claude Console key.',deepSeek:'Use provider:"deepseek" with a DeepSeek API key and optional deepSeekTextModel (default: deepseek-flash).',compatible:'Use provider:"local" for OpenAI-compatible text with a loopback Ollama address or a custom HTTPS Base URL. A compatible API key is optional and scoped to the saved URL.',key:'For API providers only: key:{provider:"openai"|"gemini"|"claude-api"|"deepseek"|"local",value:"secret"|null}, or a list for separate text/image providers; never pass a key in argv.'},
 };
 type Application=ReturnType<typeof createApplication>;
-type Context={host?:{directory:string;application?:Application;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
+type Context={host?:{directory:string;application?:Application;prepareCliGeneration?:()=>boolean;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
 function parse(args:string[]){return parseArgs({args,allowPositionals:true,strict:true,options:Object.fromEntries([
  ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
  ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes','paused'].map(k=>[k,{type:'boolean'}]),
@@ -175,6 +176,9 @@ export function canDispatchCliCommand(args:string[],input:unknown){
   ['init','status','catalog','stories','run','api','backup'].includes(command)
   ||command==='books'&&!['search','index-install'].includes(action));
 }
+function usesCliGeneration(command:string|undefined,action:string|undefined){
+ return command==='run'||command==='stories'&&action==='run'||command==='books'&&action==='cards';
+}
 export async function executeHeadless(root:string,args:string[],context:Context={}){
  const {values:v,positionals:p}=parse(args);const command=p[0]||'help',action=p[1],id=p[2],value=(name:string)=>typeof v[name]==='string'?v[name] as string:undefined;
  need(commandNames.has(command),'UNKNOWN_COMMAND','Use help --json for available commands.');
@@ -206,7 +210,10 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  if(command==='config'){
   const store=new SystemSettingsStore(locations.settings,locations.library);
   try{
-   if(action==='set')store.save((input as any).settings||{},(input as any).key,(input as any).expectedRevision);
+   if(action==='set'){
+    const patch=(input as any).settings||{};
+    store.save({...patch,...(patch.provider&&patch.providerConfigured===undefined?{providerConfigured:true}:{})},(input as any).key,(input as any).expectedRevision);
+   }
    else if(action==='reset')store.resetProviders();else need(action==='get','UNKNOWN_COMMAND','Use config get|set|reset.');
    return store.snapshot();
   }finally{store.close();}
@@ -282,13 +289,22 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  if(command==='backup')need(existsSync(path.join(directory,'shiqu.sqlite')),'LIBRARY_NOT_FOUND','Cannot back up a library without an existing database.');
  if(context.serviceClient){
   const {callCliService}=await import('./cli-service.ts');
-  const result=await callCliService(root,directory,args,cwd,variables,value('input')!==undefined?input:undefined);
+  let environmentFallback=usesCliGeneration(command,action)?windowsCliProviderFallback(variables,locations.library):undefined;
+  if(environmentFallback&&existsSync(locations.settings)){
+   let store:SystemSettingsStore|undefined;
+   try{
+    store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});
+    if(!canUseWindowsCliFallback(store.providerConfiguration()))environmentFallback=undefined;
+   }catch{environmentFallback=undefined;}
+   finally{store?.close();}
+  }
+  const result=await callCliService(root,directory,args,cwd,variables,value('input')!==undefined?input:undefined,undefined,environmentFallback);
   return command==='init'?{...(result as object),path:directory}:result;
  }
  const release=context.host?()=>{}:await ownDesktopData(directory);
  let removeDiagnostics=()=>{},app:Application|undefined;
  try{if(!context.host?.application)removeDiagnostics=installDiagnostics(directory);}catch(error){release();throw error;}
- const running=command==='run'||command==='stories'&&action==='run',cardTask=command==='books'&&action==='cards'&&!v.estimate,cardEstimate=command==='books'&&action==='cards'&&!!v.estimate,indexTask=command==='books'&&action==='index',taskSignal=cardTask||indexTask,target=command==='run'?action:id;
+ const running=command==='run'||command==='stories'&&action==='run',cardTask=command==='books'&&action==='cards'&&!v.estimate,indexTask=command==='books'&&action==='index',taskSignal=cardTask||indexTask,target=command==='run'?action:id;
  const until=value('until')||'completed',timeout=Number(value('timeout')||900);let timer:ReturnType<typeof setTimeout>|undefined;
  const abort=new AbortController(),shared=context.host?.application;
  let timedOut=false,runScope:CliStoryScope|undefined;
@@ -320,17 +336,22 @@ export async function executeHeadless(root:string,args:string[],context:Context=
     return {path:target,files:manifest.files.length,verified:true};
    }finally{resume?.();}
   }
-  let effective:Record<string,string|undefined>={...variables,SHIQU_AI_PROVIDER:'readonly'};
-  const hasSavedSettings=!shared&&(running||cardTask||cardEstimate)&&!context.generation&&existsSync(locations.settings);
-  if(!shared&&(running||cardTask||cardEstimate)&&!context.generation){
-   if(hasSavedSettings){const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});try{effective=effectiveProviderVariables(store,variables);}finally{store.close();}}
-   else effective={...variables,SHIQU_AI_PROVIDER:variables.SHIQU_AI_PROVIDER||'readonly'};
+  let effective:Record<string,string|undefined>={...withoutProviderVariables(variables),SHIQU_AI_PROVIDER:'readonly'};
+  const resolveGeneration=!shared&&usesCliGeneration(command,action)&&!context.generation;
+  const hasSavedSettings=resolveGeneration&&existsSync(locations.settings);
+  if(resolveGeneration){
+   const environmentFallback=windowsCliProviderFallback(variables,locations.library);
+   if(hasSavedSettings){
+    const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});
+    try{effective=effectiveProviderVariables(store,variables,{cliDefault:true,environmentFallback});}finally{store.close();}
+   }else if(environmentFallback)effective={...effective,...environmentFallback};
+   else if(process.platform!=='win32')effective={...effective,...settingsVariables({...defaultSystemSettings(locations.library),provider:'codex'},'')};
   }
   if(running){need(target&&uuid(target),'STORY_ID_REQUIRED','run requires a story UUID.');need(['candidates','prepared','reviewed','completed'].includes(until),'INVALID_UNTIL','Use candidates|prepared|reviewed|completed.');need(Number.isFinite(timeout)&&timeout>0&&timeout<=86400,'INVALID_TIMEOUT','Timeout must be between 0 and 86400 seconds.');}
   const transport:typeof fetch=(url,options)=>fetch(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,abort.signal]):abort.signal});
   const savedSnapshotVariables=hasSavedSettings?(snapshot:ModelSnapshot)=>{
    const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});
-   try{return snapshotCredentials(snapshot,effective,store,variables);}finally{store.close();}
+   try{return snapshotCredentials(snapshot,effective,store);}finally{store.close();}
   }:undefined;
   const application=shared||createApplication({root,dataDirectory:directory,variables:effective,snapshotVariables:savedSnapshotVariables,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
   app=context.host?{...application,handle:request=>application.handle(request,true)}:application;
@@ -369,6 +390,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    need(id&&/^my-[a-f0-9]{16}$/.test(id),'BOOK_ID_REQUIRED','Specify an imported book ID.');
    if(v.estimate){need(!v['retry-failed'],'INVALID_INPUT','--retry-failed applies only when running cards.');return await api(app,'GET',`books/imported/${encodeURIComponent(id)}/cards/estimate`);}
    need(value('encoding')===undefined,'INVALID_INPUT','--encoding applies only to books import.');
+   context.host?.prepareCliGeneration?.();
    try{const result=await streamApi(app,`books/imported/${encodeURIComponent(id)}/cards`,{retryFailed:!!v['retry-failed']},abort.signal,event=>{if(event.type==='progress')progress(`\r故事卡 ${event.progress?.status||''} · ${event.progress?.chapters?.filter((chapter:any)=>chapter.status==='done').length||0}/${event.progress?.chapters?.length||0} 章`);});progress('\n');return result;}
    catch(error){checkTaskCancellation(error);await api(app,'POST',`books/imported/${encodeURIComponent(id)}/cards/cancel`,{});const current=await api(app,'GET',`books/imported/${encodeURIComponent(id)}/cards`);progress('\n');return {cancelled:true,progress:current.progress};}
   }
@@ -405,7 +427,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
     catch(error){if(error instanceof ReaderError)throw new CliCommandError('CONFLICT',error.message);throw error;}
     if(abort.signal.aborted){interrupt();throw new CliCommandError('INTERRUPTED',resumesAfterRestart?'Run interrupted because the library service stopped; production resumes when it restarts.':'Run interrupted before dispatch.',130,{resumesAfterRestart});}
    }
-   const current=await api(app,'GET',`sessions/${target}/current`);const initial=await api(app,'GET',`sessions/${target}`);need(current.id===target&&!initial.superseded,'SUPERSEDED_VERSION','Use the current family version.');
+   const current=await api(app,'GET',`sessions/${target}/current`);let initial=await api(app,'GET',`sessions/${target}`);need(current.id===target&&!initial.superseded,'SUPERSEDED_VERSION','Use the current family version.');
     // 校验读取期间被中断：按中断返回并保留原等待，不再继续后续判定。
     if(abort.signal.aborted)throw new CliCommandError('INTERRUPTED','Run interrupted before dispatch.',130,{resumesAfterRestart:false});
    // 已保存的修订等待明确的「继续制作」：run 不会隐式继续。
@@ -425,6 +447,9 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    if(reached==='reviewed'||reached==='completed'&&initial.state!=='failed'){
     runOutcome=reached==='reviewed'?'hold':'release';
     return {reason:reached,session:initial};
+   }
+   if(initial.lifecycle?.service==='unconfigured'&&context.host?.prepareCliGeneration?.()){
+    initial=await api(app,'GET',`sessions/${target}`);
    }
    if(!initial.lifecycle||initial.lifecycle.service==='unconfigured'){
     const status=await app.services.generation.status();
