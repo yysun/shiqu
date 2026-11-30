@@ -1,6 +1,7 @@
 {
   "name": "shiqu-docker",
   "version": "0.19.0",
+  "classicsVersion": "0.19.0",
   "private": true,
   "publishConfig": {
     "name": "@apprun/shiqu"

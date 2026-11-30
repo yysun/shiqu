@@ -14,9 +14,7 @@ import {classicsInstallDirectory} from '../server/classics-paths.ts';
 assert.equal(process.versions.node.split('.')[0],'24','Run smoke checks using Node 24');
 const args=process.argv.slice(2).filter(value=>value!=='--');
 const source=path.resolve(args.find(value=>!value.startsWith('--'))||'desktop/resources/runtime');
-const archive=args.find(value=>value.startsWith('--classics='))?.slice('--classics='.length);
 const vectors=args.find(value=>value.startsWith('--vectors='))?.slice('--vectors='.length);
-assert.ok(!vectors||archive,'--vectors requires --classics and a local Ollama/Qwen installation.');
 const temporary=await mkdtemp(path.join(os.tmpdir(),'shiqu relocated desktop ')),root=path.join(temporary,'runtime');
 const home=path.join(temporary,'用户 目录');
 const env={PATH:'/shiqu-no-system-node',HOME:home,USERPROFILE:home,APPDATA:path.join(home,'roaming'),LOCALAPPDATA:path.join(home,'local'),SYSTEMROOT:process.env.SYSTEMROOT||''};
@@ -24,7 +22,7 @@ const entry=path.join(root,'dist/server/desktop.js');
 let child,binary=process.execPath;
 const request=(url,options={})=>fetch(url,{signal:AbortSignal.timeout(5000),...options});
 async function port(){const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const value=server.address().port;await new Promise(resolve=>server.close(resolve));return value;}
-async function inspect(directory){for(const name of await readdir(directory)){const file=path.join(directory,name),info=await lstat(file);assert.ok(!info.isSymbolicLink(),'Payload must not depend on checkout symlinks');assert.ok(!['.env','.data','shiqu.sqlite','settings.json','desktop.sqlite','desktop.sqlite-journal','desktop.sqlite-wal','desktop.sqlite-shm'].includes(name),'Unexpected private file: '+name);if(info.isDirectory())await inspect(file);else assert.ok(!['node','node.exe','pnpm','pnpm.exe'].includes(name),'Unexpected bundled runtime: '+name);}}
+async function inspect(directory){for(const name of await readdir(directory)){const file=path.join(directory,name),info=await lstat(file);assert.ok(!info.isSymbolicLink(),'Payload must not depend on checkout symlinks');assert.ok(!['.env','.data','shiqu.sqlite','settings.json','desktop.sqlite','desktop.sqlite-journal','desktop.sqlite-wal','desktop.sqlite-shm','story-card-vectors.sqlite'].includes(name),'Unexpected private file: '+name);if(info.isDirectory())await inspect(file);else assert.ok(!['node','node.exe','pnpm','pnpm.exe'].includes(name),'Unexpected bundled runtime: '+name);}}
 async function start(settings){
  child=spawn(binary,['--no-warnings',entry],{cwd:root,env,stdio:['pipe','pipe','pipe']});
  child.stderr.resume();const lines=createInterface({input:child.stdout});
@@ -67,7 +65,7 @@ try{
   assert.equal(createHash('sha256').update(await readFile(binary)).digest('hex'),manifest.sha256);
   assert.equal(createHash('sha256').update(await readFile(path.join(temporary,'node/LICENSE'))).digest('hex'),manifest.licenseSha256);
  }
- await assert.rejects(lstat(path.join(root,'data/library')),{code:'ENOENT'});
+ assert.deepEqual((await readdir(path.join(root,'data/library'))).sort(),['catalog.json','licenses','originals','source-notices.md','story-cards']);
  const settings={nodePath:'/shiqu-system-node-must-not-be-used',dataDirectory:path.join(temporary,'library'),port:await port(),internetEnabled:false,cloudflaredPath:'',provider:'gemini',textModel:'gemini-3.8-flash',imageModel:'gemini-nano-banana-2.1',codexPath:'',codexModel:'',codexHome:''};
  const first=await start(settings),origin=new URL(first.url).origin;
  assert.equal(first.url,origin);assert.equal(first.publicUrl,'');
@@ -76,7 +74,7 @@ try{
  assert.equal((await request(origin+'/api/reader/sessions')).status,200);
  const catalog=await request(origin+'/api/reader/books/catalog');
  assert.equal(catalog.status,200);
- assert.deepEqual((await catalog.json()).books,[]);
+ assert.equal((await catalog.json()).books.length,26);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions',{headers})).json(),[],'Fresh libraries must contain no stories');
  assert.equal((await request(origin+'/desktop/settings',{headers})).status,404);
  const provider=await (await request(origin+'/api/reader/status',{headers})).json();assert.equal(provider.configured,false);
@@ -86,34 +84,23 @@ try{
  }
  if(first.phoneUrls.length)assert.ok(lanAccessible,'At least one advertised LAN address must be accessible from the host');
  await stop();await assert.rejects(request(origin+'/api/reader/sessions'));
- let installedBooks=0;
- if(archive){
+ if(vectors){
   const status=classics('status');
   assert.equal(status.directory,null);
   env.SHIQU_SMOKE_CLASSICS_VERSION=status.version;
-  env.SHIQU_SMOKE_CLASSICS_ARCHIVE=path.resolve(archive);
-  assert.equal(classics('info').bytes,(await lstat(archive)).size);
+  env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
+  assert.equal(classics('info').bytes,(await lstat(vectors)).size);
   const result=classics('install',{worksDirectory:settings.dataDirectory});
-  installedBooks=result.books;
-  assert.equal(installedBooks,26);
-  const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version);
+  const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version,'vectors');
   assert.equal(result.directory,await realpath(expected));
   assert.equal(classics('status').directory,result.directory);
-  if(vectors){
-   env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
-   assert.equal(classics('status',{resource:'vectors'}).directory,null);
-   assert.equal(classics('info',{resource:'vectors'}).bytes,(await lstat(vectors)).size);
-   const result=classics('install',{resource:'vectors',worksDirectory:settings.dataDirectory});
-   const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version,'vectors');
-   assert.equal(result.directory,await realpath(expected));
-   assert.equal(classics('status',{resource:'vectors'}).directory,result.directory);
-  }
+  assert.equal(classics('status').available,true);
  }
  const second=await start(settings);assert.equal(second.url,origin);assert.equal((await request(origin+'/api/reader/sessions')).status,200);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions')).json(),[]);
  const books=await (await request(origin+'/api/reader/books/catalog')).json();
- assert.equal(books.books.length,installedBooks);
- if(archive){
+ assert.equal(books.books.length,26);
+ {
   const response=await request(origin+'/api/reader/books/zhuangzi/search?mode=story&q='+encodeURIComponent('庖丁为文惠君解牛'));
   assert.equal(response.status,200);
   const {results}=await response.json();
@@ -124,5 +111,5 @@ try{
   assert.match((await original.json()).text,/庖丁/);
  }
  await stop();
- console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,bundledBooks:0,installedBooks,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
+ console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,bundledBooks:books.books.length,installedVectors:!!vectors,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
 }finally{await stop();await rm(temporary,{recursive:true,force:true});}

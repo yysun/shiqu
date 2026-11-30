@@ -8,7 +8,7 @@
 
 ## 从故事卡中找故事
 
-可选的古典书库包含 26 部原典和故事卡。桌面控制台可打开「安装古典书库」一键下载，也可运行 `npx @apprun/shiqu books install`。安装后启动或重启服务，即可按书、章节或主题选材。语义检索需另外配置本机 Ollama 和匹配的 Qwen 模型，再下载预制向量（`npx @apprun/shiqu books install-vectors`）。作品和自备书继续使用原来的数据目录。 [安装与检索说明](.docs/user-guide.md#安装古典书库)
+桌面和 npm 默认附带 26 部古典原文和故事卡，可离线查找。语义检索使用本机 Ollama。桌面控制台可下载与 Qwen 匹配的预制向量，也可启动服务后按书自建。CLI 下载命令为 `npx @apprun/shiqu books install-vectors`。 [安装与检索说明](.docs/user-guide.md#预制向量和自建索引)
 
 
 ## 快速开始制作

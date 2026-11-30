@@ -20,7 +20,7 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 - 子命令 stdout 为一个 JSON 信封：成功 `{schemaVersion:1,ok:true,data:...}`，失败 `{schemaVersion:1,ok:false,error:{code,message,details?}}`；日志在 stderr。检查退出码、信封及业务结果。`skill show` 默认是 Markdown，带 `--json` 才是信封。不要把非零退出的 JSON 丢弃，也不要把退出码 0 或 `ok:true` 当作故事完成。
 - CLI 子命令无交互，所有询问、检查点和阶段选择由本技能在对话中处理；不要向 CLI 发送终端按键或等待它提问。
 - 同版本桌面可以接入 CLI 启动的服务。已开的浏览器服务沿用原设置和 URL；短时 CLI 服务先完成已接收的命令，再启用桌面阅读器。从原 CLI 终端正常停服后，桌面也显示已停止。收到 `SERVICE_BUSY` 时等服务就绪后重试。停服中断 `books cards` 或 `books index` 时返回 `INTERRUPTED`，已保存的内容保留。
-- 需要古典原典时，通过当前入口执行 `books install`，或在桌面控制台安装。从当前拾趣指定的书库 Release 下载，安装无需启动服务或配置模型；已运行的服务重启后读取新资源。用 `catalog` 或 `books` 核对已安装的书目。语义检索需另用 `books install-vectors` 安装预制向量，先确认本机 Ollama 已运行且配置 `qwen3-embedding:0.6b`。`--data-dir` 仍指向作品数据，书库版本由程序定位。应用升级时，已安装的同一书库版本直接复用。
+- 官方原文和故事卡随包安装。用 `catalog` 或 `books` 核对书目。需要预制向量时，确认本机 Ollama 与 `qwen3-embedding:0.6b` 后执行 `books install-vectors`；重启已有服务后在嵌入设置启用向量检索。拾趣确定资源版本和用户数据目录，`--data-dir` 仍指向作品数据。用户也可在拾趣的嵌入设置按书自建本地索引。
 - 浏览器服务可在「设置 → 生成服务与模型」通过本机或可信局域网地址修改共享提供方、模型、推理和密钥，保存后用于新任务，无需重启；LAN 设备共享配置权限，互联网隧道和跨站页面不开放此入口，已存密钥不返回。CLI 和设置页优先使用同一份保存配置。三平台脚本用 `config set --input -` 从私有标准输入保存。有人值守时可用 `--configure`，Windows 第一次直接从终端启动也会询问生成服务。未保存配置的 Windows 无人值守启动仍支持 `SHIQU_AI_PROVIDER` 及配套凭据，浏览器服务也可显式读取私有 `--config` 文件。远程 OpenAI 兼容地址和密钥通过设置页或 `config set` 保存。新生产步骤固定同一提供方实例，修改配置不重启、取消或重跑在途步骤。
 - 继续使用已保存的提供方与模型；缺配置时查当前 `config` 帮助。密钥仅经已有环境、私有 JSON 文件或 stdin 传入，不进入 argv、对话、报告或日志；不自行切换提供方或计费方式。
 

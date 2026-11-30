@@ -1,6 +1,6 @@
 # npm release
 
-The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The pinned classics GitHub Release distributes classical sources and cards in `shiqu-classics.zip` and precomputed vectors in `shiqu-classics-vectors.zip`.
+The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball includes the browser runtime and the source checkout’s tracked classical originals, story cards and licenses. A separate optional resource release distributes `shiqu-classics-vectors.zip`.
 
 ## Build and verify
 
@@ -14,7 +14,7 @@ pnpm build:npm
 pnpm npm:smoke
 ```
 
-`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The default tarball excludes classical books, vectors, `.env`, local databases/media, source maps, desktop resources, and checkout metadata.
+`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The default tarball excludes precomputed vectors, `.env`, local databases/media, source maps, desktop resources, and checkout metadata.
 
 `npm:smoke` installs the actual tarball into a temporary directory using pnpm, then invokes the installed executable directly from an unrelated directory. It needs access to the npm registry or a populated pnpm store. It checks the packaged assets/book sources, HTTP/API, configuration, persistence after restart, desktop-compatible library discovery, first-run non-interactive errors, access boundaries, and clean shutdown without invoking a generation provider. Pass a tarball path to check a specific artifact:
 
@@ -24,9 +24,11 @@ pnpm npm:smoke /absolute/path/to/apprun-shiqu-0.9.0.tgz
 
 Use `pnpm npm:smoke --offline` when the dependencies are already in the pnpm store.
 
-## Stage the classics version
+## Prepare and verify the optional vector release
 
-Keep the checked-in receipt when an application release keeps the existing corpus and model. Only prepare new ZIPs when the classics version changes. To prepare a new classics version, first commit the intended application version and corpus. The new classics version takes the first application release tag that publishes it. Run the pinned local Ollama with `qwen3-embedding:0.6b`, then use a temporary output directory:
+Keep `classicsVersion` in the root manifest when an application update keeps the corpus and embedding model. Change it for a new vector release and commit the version and corpus before preparation. An application package can build and publish while its optional vectors are unavailable.
+
+Use the pinned local Ollama with `qwen3-embedding:0.6b`. A complete, previously prepared SQLite for the same corpus and model can be reused. The script checks coverage against the committed originals and story cards.
 
 ```bash
 nvm use
@@ -38,19 +40,25 @@ pnpm exec node scripts/build-classics-package.mjs verify "$work/assets" "$work/a
 cp "$work/assets/classics-release.json" .github/classics-release.json
 ```
 
-You can supply a complete SQLite previously produced by the vectors command for the same corpus and model. Preparation checks its card coverage and never reads the selected works library. Commit `.github/classics-release.json` with the candidate. It records the source commit used for preparation, classics version, model identity, corpus and both package hashes. Keep those exact ZIPs available through signoff.
-
-Once Main CI has passed on the committed candidate, create the current application draft. Attach the two ZIPs when publishing a new classics version. For an application-only update, omit the asset arguments and keep the receipt pointing to the already published classics Release. Use the candidate SHA that includes the receipt:
+Commit the receipt. It records the preparation commit, corpus, model and ZIP digest. From the candidate containing that receipt, stage the ZIP and checksum as the only assets in a separate draft:
 
 ```bash
-version="$(node -p 'require("./package.json").version')"
-tag="v$version"
+version="$(node -p 'require("./package.json").classicsVersion')"
+tag="classics-v$version"
 candidate="$(git rev-parse HEAD)"
-gh release create "$tag" --draft --target "$candidate" --title "Shiqu $version" --generate-notes \
-  "$work/assets/shiqu-classics.zip" "$work/assets/shiqu-classics-vectors.zip"
+gh release create "$tag" --draft --target "$candidate" --latest=false \
+  --title "Shiqu classics vectors $version" --notes "Optional story-card vectors for local Ollama." \
+  "$work/assets/shiqu-classics-vectors.zip" "$work/assets/SHA256SUMS.txt"
+gh release view "$tag" --json databaseId --jq .databaseId
 ```
 
-Run **Desktop release** manually on that candidate and use its artifacts for signoff. Actions reads the current draft and verifies the exact ZIPs against the tracked receipt, the checked-out originals and the vector records. For an application-only release, Actions checks that both ZIPs and their published checksums are available at the existing classics tag. The candidate run leaves the draft unpublished. If the candidate changes before signoff, update the draft target to its new SHA and rerun qualification. If the corpus or version changes, prepare and commit a new receipt and stage the matching files. Keep the signed-off draft intact through tag publication. The tagged workflow checks the applicable asset IDs and hashes before publishing. It adds the native installers and public checksums to the current application draft. Existing classics ZIPs stay attached to their original Release.
+Run **Verify classics vector release** on that candidate with the draft's numeric ID. The job verifies the draft and asset IDs, candidate commit, checksums, corpus, model and row coverage without Ollama. Before publishing, compare the current draft and asset IDs and digests against that run. Keep the vector release out of Latest so the updater and desktop download links continue to find application installers. Run the following command only after approving this resource release:
+
+```bash
+gh release edit "$tag" --draft=false --latest=false
+```
+
+`npm:smoke --vectors=/absolute/path/to/shiqu-classics-vectors.zip` checks optional installation through the installed package against a local matching Ollama model.
 
 ## Publish from GitHub Actions
 
@@ -58,11 +66,11 @@ Set the intended release version in the root `package.json` and update `CHANGELO
 
 Once [the workflow](../.github/workflows/publish-npm.yml) is on GitHub, a maintainer can configure **Trusted publishing** in the npm settings for `@apprun/shiqu`. Select GitHub Actions, enter owner `yysun`, repository `shiqu`, and workflow filename `publish-npm.yml`. Leave the environment field blank and enable direct publishing with `npm publish`. Complete the first successful publish within two days of creating the binding. See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
-Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the application Release and both pinned classics ZIPs and their checksums before publishing the tarball with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
+Run **Desktop release** manually for candidate installers. After the candidate passes signoff, prepare its application Release draft for the exact candidate SHA. The tagged workflow verifies that draft and its installer checksums before publication. Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the application Release and its checksums before publishing the tarball with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
 
 ## Publish locally
 
-Before publishing locally, verify that the application Release is public and the pinned classics Release serves both ZIPs and their checksums. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
+Before publishing locally, verify that the application Release is public. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
 
 ```bash
 pnpm run npm:publish

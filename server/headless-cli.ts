@@ -26,7 +26,7 @@ import {agentSkillPreference} from './agent-skill.ts';
 import {stopCodexProcesses} from './codex-runner.ts';
 import {stopClaudeProcesses} from './claude-runner.ts';
 import {classicsResourceVersion,classicsResources} from './classics-paths.ts';
-import {installClassics} from './classics-package.ts';
+import {installClassicsVectors} from './classics-package.ts';
 import {artStyleSettings,artStyles,artStyleGroups} from '../lib/reader-styles.ts';
 import {discoveryThemePresets as themes} from '../lib/reader-discovery-themes.ts';
 import {emptyPublication} from '../lib/story-publication.ts';
@@ -46,8 +46,7 @@ const commands=[
  ['init','Optional: create the library directory and database at --data-dir (shiqu.sqlite plus media). Does not change the saved default; library commands also initialize automatically.','init --data-dir /private/library'],
  ['status','Library integrity/counts and runtime metadata; no cloud readiness request.','status'],
  ['catalog','Books, themes and styles. books contents BOOK --query words reads local sources.','books contents zhuangzi'],
- ['books install','Install the matching official books and story cards from GitHub. Restart a running service to use it.','books install'],
- ['books install-vectors','Install matching precomputed vectors. Requires the official books, Ollama and qwen3-embedding:0.6b. Enable semantic search in settings.','books install-vectors'],
+ ['books install-vectors','Install matching precomputed vectors. Requires local Ollama and qwen3-embedding:0.6b. Restart a running service and enable semantic search in settings.','books install-vectors'],
  ['books imported','List user-imported books and their status.','books imported'],
  ['books import','Import local files or URLs into a draft. Rights acceptance is required; adjust structure, then confirm.','books import ./novel.txt --title "书名" --accept-rights'],
  ['books structure','Read or save a draft chapter structure using JSON {chapters:[...]}.','books structure DRAFT_ID --input structure.json'],
@@ -223,10 +222,10 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  }
  if(command==='verify-backup'){need(action,'BACKUP_PATH_REQUIRED','Specify a backup directory.');const verified=verifyBackupForMaintenance(path.resolve(action));return {verified:true,files:verified.files.length,createdAt:verified.createdAt};}
  const directory=context.host?.directory||resolve(value('data-dir')||variables.SHIQU_DATA_DIR||savedDesktopLibraryDirectory({variables,home:context.home})||locations.library);
- if(command==='books'&&(action==='install'||action==='install-vectors')){
-  need(p.length===2,'INVALID_INPUT','Use books install or books install-vectors.');
-  try{return await installClassics({root,version:classicsResourceVersion(root),settingsFile:locations.settings,worksDirectory:directory,resource:action==='install-vectors'?'vectors':'books'});}
-  catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装古典书库。',4);}
+ if(command==='books'&&action==='install-vectors'){
+  need(p.length===2,'INVALID_INPUT','Use books install-vectors.');
+  try{return await installClassicsVectors({root,version:classicsResourceVersion(root),settingsFile:locations.settings,worksDirectory:directory});}
+  catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装预制向量。',4);}
  }
  const classics=classicsResources(root,locations.settings);
  if(command==='catalog'&&!context.host&&!existsSync(path.join(directory,'shiqu.sqlite'))){

@@ -18,9 +18,6 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       node-version: ${{ steps.release.outputs.node-version }}
       tarball: ${{ steps.release.outputs.tarball }}
-      classics-tag: ${{ steps.release.outputs.classics-tag }}
-      books-sha: ${{ steps.release.outputs.books-sha }}
-      vectors-sha: ${{ steps.release.outputs.vectors-sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -37,21 +34,13 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { appendFileSync, readFileSync } from 'node:fs';
-          import { classicsArchive, classicsReleaseReceipt, classicsResourceVersion, classicsVectorsArchive, stableClassicsVersion } from './server/classics-paths.ts';
 
           const { version, publishConfig } = JSON.parse(readFileSync('package.json', 'utf8'));
           assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
           assert.equal(process.env.RELEASE_TAG, `v${version}`, 'Tag must match package.json version');
           assert.equal(publishConfig.name, '@apprun/shiqu');
-          const classics = classicsResourceVersion(process.cwd());
-          assert.ok(stableClassicsVersion(classics), 'A stable classics download version is required');
-          const receipt = JSON.parse(readFileSync(classicsReleaseReceipt, 'utf8'));
-          assert.equal(receipt.version, classics);
-          const books = receipt.files[classicsArchive], vectors = receipt.files[classicsVectorsArchive];
-          assert.match(books, /^[a-f0-9]{64}$/);
-          assert.match(vectors, /^[a-f0-9]{64}$/);
           appendFileSync(process.env.GITHUB_OUTPUT,
-            `node-version=${process.versions.node}\ntarball=apprun-shiqu-${version}.tgz\nclassics-tag=v${classics}\nbooks-sha=${books}\nvectors-sha=${vectors}\n`);
+            `node-version=${process.versions.node}\ntarball=apprun-shiqu-${version}.tgz\n`);
           JS
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
@@ -82,27 +71,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
-      - name: Wait for the application release and pinned public classics packages
+      - name: Wait for the application release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-          CLASSICS_TAG: ${{ needs.build.outputs.classics-tag }}
-          BOOKS_SHA: ${{ needs.build.outputs.books-sha }}
-          VECTORS_SHA: ${{ needs.build.outputs.vectors-sha }}
         run: |
           releases=https://github.com/yysun/shiqu/releases/download
-          classics="$releases/$CLASSICS_TAG"
           for attempt in $(seq 1 100); do
-            if curl -fsSL --max-time 15 "$releases/$RELEASE_TAG/SHA256SUMS.txt" >/dev/null &&
-              checksums="$(curl -fsSL --max-time 15 "$classics/SHA256SUMS.txt")" &&
-              [[ "$(awk '$2 == "shiqu-classics.zip" {print $1}' <<< "$checksums")" == "$BOOKS_SHA" ]] &&
-              [[ "$(awk '$2 == "shiqu-classics-vectors.zip" {print $1}' <<< "$checksums")" == "$VECTORS_SHA" ]] &&
-              curl -fsSLI --max-time 15 "$classics/shiqu-classics.zip" >/dev/null &&
-              curl -fsSLI --max-time 15 "$classics/shiqu-classics-vectors.zip" >/dev/null; then
+            if curl -fsSL --max-time 15 "$releases/$RELEASE_TAG/SHA256SUMS.txt" >/dev/null; then
               exit 0
             fi
             sleep 30
           done
-          echo 'The application release or pinned classics packages are unavailable. Retry publishing after Desktop release completes.' >&2
+          echo 'The application release is unavailable. Retry publishing after Desktop release completes.' >&2
           exit 1
       - name: Publish through npm Trusted Publishing
         env:

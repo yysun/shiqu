@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import {mkdtemp,mkdir,readFile,writeFile,rename,rm,readdir,realpath,symlink,cp} from 'node:fs/promises';
-import {spawn,spawnSync} from 'node:child_process';
+import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import fsPromises from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
@@ -160,6 +160,10 @@ test('relocated desktop starts and invokes its bundled CLI without system npm', 
  const f=await startupFixture(t),root=path.join(f.root,'relocated application'),assets=path.join(f.root,'assets');
  await mkdir(root);await writeFile(path.join(root,'package.json'),JSON.stringify({type:'module',version:'0.9.0'}));
  for(const [name]of desktopRuntimeAssets){const target=path.join(assets,name);await mkdir(path.dirname(target),{recursive:true});if(name==='dist/client'){await mkdir(target);await writeFile(path.join(target,'index.html'),'<html>relocated reader</html>');}else await cp(path.join(source,name),target,{recursive:true});}
+ await mkdir(path.join(assets,'data'),{recursive:true});
+ await cp(path.join(source,'data/library'),path.join(assets,'data/library'),{recursive:true});
+ execFileSync('git',['init','-q'],{cwd:assets});
+ execFileSync('git',['add','--','data/library'],{cwd:assets});
  await copyRuntimeAssets(assets,root);
  const dependencies=await buildDesktopEntries(source,root);for(const dependency of dependencies)await copyRuntimePackage(dependency,source,root);
  const binary=path.join(f.root,'bundled node',path.basename(process.execPath));await mkdir(path.dirname(binary));await cp(await realpath(process.execPath),binary);

@@ -33,7 +33,7 @@ export type LocalBook={id:string;title:string;edition:string;url:string;provider
 const aliases:Record<string,string>=Object.fromEntries(readerBooks.flatMap(book=>[[book.id,book.id],[book.title,book.id]]));
 // Normalize legacy chapter labels only. Never convert source body glyphs.
 const simplifiedLabel=Converter({from:'t',to:'cn'});
-function unavailable(){return new ReaderError(503,'古典书库未安装或原文校验失败。请在桌面工作台安装对应书库，或运行 books install 后重启服务。');}
+function unavailable(){return new ReaderError(503,'古典书库不可用或原文校验失败。请重新安装拾趣并重启服务。');}
 function invalid(){return new ReaderError(400,'本地出处无法核对，请重新按主题选择故事。');}
 export function originalBody(raw:string,provider:string){
  let text=raw.replace(/^\uFEFF/,'');

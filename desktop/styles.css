@@ -21,6 +21,10 @@
 .backup-list li>span{display:inline-block;margin-left:.65rem}
 .backup-panel{margin-top:.85rem}
 .backup-panel h3{margin:0}
+.classics-resource-row{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem 1rem}
+.classics-resource-row>div:first-child{flex:1 1 13rem;min-width:0}
+.classics-resource-row .backup-location{overflow-wrap:anywhere}
+.classics-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.55rem;margin-left:auto}
 .backup-panel label{display:grid;gap:.35rem}
 
 .backup-delete-dialog{width:min(32rem,calc(100% - 2rem));color:inherit}

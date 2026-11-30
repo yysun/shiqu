@@ -32,8 +32,8 @@ import {browserProviderSettings,withBrowserProviderSettings} from './browser-pro
 import {checkProviderVariables,runtimeConfiguration} from './provider-runtime.ts';
 import {installDiagnostics,recordDiagnostic,safeErrorCode} from './diagnostics.ts';
 import {desktopBackupError,runDesktopBackupCommand} from './desktop-backups.ts';
-import {classicsReleaseInfo,installClassics} from './classics-package.ts';
-import {classicsResourceVersion,installedClassics} from './classics-paths.ts';
+import {classicsReleaseInfo,installClassicsVectors} from './classics-package.ts';
+import {classicsResourceVersion,classicsResources,installedClassics} from './classics-paths.ts';
 
 export const desktopSettings=systemSettingsSchema;
 export type DesktopSettings=z.infer<typeof desktopSettings>;
@@ -262,19 +262,22 @@ async function classicsMain(){
  const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
  const send=(value:unknown)=>process.stdout.write(JSON.stringify(value)+'\n');
  const absolute=z.string().max(8192).refine(value=>path.isAbsolute(value)&&!/[\0\r\n]/.test(value));
- const schema=z.object({operation:z.enum(['status','info','install']),settingsFile:absolute,worksDirectory:absolute.optional(),resource:z.enum(['books','vectors']).default('books')}).strict();
+ const schema=z.object({operation:z.enum(['status','info','install']),settingsFile:absolute,worksDirectory:absolute.optional()}).strict();
  for await(const line of lines){
   try{
    if(line.length>40000)throw Error('古典书库请求太长。');
-   const {operation,settingsFile,worksDirectory,resource}=schema.parse(JSON.parse(line));
+   const {operation,settingsFile,worksDirectory}=schema.parse(JSON.parse(line));
    const root=process.cwd(),version=classicsResourceVersion(root);
-   if(operation==='status')send({result:{version,directory:installedClassics(settingsFile,version,resource)??null}});
-   else if(operation==='info')send({result:await classicsReleaseInfo(version,settingsFile,fetch,resource)});
+   if(operation==='status'){
+    const directory=installedClassics(settingsFile,version,'vectors')??null;
+    send({result:{version,directory,available:!!classicsResources(root,settingsFile).vectors}});
+   }
+   else if(operation==='info')send({result:await classicsReleaseInfo(version,settingsFile)});
    else{
     if(!worksDirectory)throw Error('无法读取作品数据目录。');
-    send({result:await installClassics({root,version,settingsFile,worksDirectory,resource,progress:progress=>{send({progress});}})});
+    send({result:await installClassicsVectors({root,version,settingsFile,worksDirectory,progress:progress=>{send({progress});}})});
    }
-  }catch(error){send({error:error instanceof Error?error.message:'无法安装古典书库。'});}
+  }catch(error){send({error:error instanceof Error?error.message:'无法安装预制向量。'});}
   finally{lines.close();}
   return;
  }

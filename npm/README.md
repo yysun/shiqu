@@ -63,8 +63,7 @@ CLI 会发现或自动启动本机服务。桌面或浏览器服务在线时，C
 | `init`, `status` | 显式初始化书库，或检查书库完整性与数量统计 |
 | `catalog`, `books`, `themes`, `styles` | 列出书籍、主题和画风 |
 | `books contents BOOK_ID --query TEXT` | 浏览或搜索书籍的章节和可用的故事段落，查询条件可省略 |
-| `books install-vectors` | 安装同版预制向量。先安装原典并配置本机 Ollama 和 `qwen3-embedding:0.6b` |
-| `books install` | 从 GitHub 在线安装当前应用指定版本的可选古典书库。应用升级时可复用同一书库。作品数据继续使用 `--data-dir`，运行中的服务重启后读取新位置 |
+| `books install-vectors` | 安装同版预制向量。原文和故事卡随包安装。向量需配置本机 Ollama 和 `qwen3-embedding:0.6b` |
 | `books search TEXT [BOOK_ID] --limit 5` | 按标题、梗概和原文检索已安装书库的故事卡。检索时指定书名；仅有一本手动导入索引时可省略书名。返回原文预览与出处，无需启动服务或调用模型。加 `--brief` 只显示书名、索引中的故事标题、章节和段落 |
 | `stories list`, `stories get ID`, `stories current ID` | 查看故事列表、故事详情与当前版本 |
 | `stories create --input FILE` | 保存新故事的选题条件 |

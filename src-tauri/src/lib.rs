@@ -491,8 +491,8 @@ fn control_status(control: &mut Control) -> Result<Value, String> {
     Ok(stopped_status(control))
 }
 
-// 只允许服务根页及一个固定生成设置深链，不接收任意路径、查询或片段。
-fn reader_url(url: &str, generation_settings: bool, attached: bool) -> Result<tauri::Url, String> {
+// 只打开服务根页或固定的设置深链。
+fn reader_url(url: &str, settings: Option<&str>, attached: bool) -> Result<tauri::Url, String> {
     let mut parsed = tauri::Url::parse(url).map_err(|_| "服务地址无效。")?;
     let ip = parsed.host_str().and_then(|host| {
         host.trim_matches(&['[', ']'][..])
@@ -507,9 +507,7 @@ fn reader_url(url: &str, generation_settings: bool, attached: bool) -> Result<ta
     {
         return Err("服务地址无效。".into());
     }
-    if generation_settings {
-        parsed.set_fragment(Some("provider-settings"));
-    }
+    parsed.set_fragment(settings);
     Ok(parsed)
 }
 #[tauri::command]
@@ -517,6 +515,7 @@ fn open_reader(
     app: tauri::AppHandle,
     state: tauri::State<'_, DesktopState>,
     generation_settings: Option<bool>,
+    embedding_settings: Option<bool>,
 ) -> Result<(), String> {
     let mut control = state.0.lock().map_err(|_| "服务控制器不可用。")?;
     let status = control.runtime.as_mut().ok_or("请先启动服务。")?.snapshot();
@@ -525,7 +524,11 @@ fn open_reader(
     }
     let parsed = reader_url(
         status["url"].as_str().ok_or("服务地址无效。")?,
-        generation_settings.unwrap_or(false),
+        match (generation_settings, embedding_settings) {
+            (Some(true), _) => Some("provider-settings"),
+            (_, Some(true)) => Some("embedding-settings"),
+            _ => None,
+        },
         status["attached"] == true,
     )?;
     app.opener()
@@ -746,23 +749,29 @@ mod tests {
     #[test]
     fn browser_opener_accepts_only_root_and_fixed_settings_fragment() {
         assert_eq!(
-            reader_url("http://[::1]:3000", false, true)
+            reader_url("http://[::1]:3000", None, true)
                 .unwrap()
                 .as_str(),
             "http://[::1]:3000/"
         );
-        assert!(reader_url("http://example.org:3000", false, true).is_err());
+        assert!(reader_url("http://example.org:3000", None, true).is_err());
         assert_eq!(
-            reader_url("http://127.0.0.1:3000", false, false)
+            reader_url("http://127.0.0.1:3000", None, false)
                 .unwrap()
                 .as_str(),
             "http://127.0.0.1:3000/"
         );
         assert_eq!(
-            reader_url("http://127.0.0.1:3000/", true, false)
+            reader_url("http://127.0.0.1:3000/", Some("provider-settings"), false)
                 .unwrap()
                 .as_str(),
             "http://127.0.0.1:3000/#provider-settings"
+        );
+        assert_eq!(
+            reader_url("http://127.0.0.1:3000/", Some("embedding-settings"), false)
+                .unwrap()
+                .as_str(),
+            "http://127.0.0.1:3000/#embedding-settings"
         );
         for url in [
             "https://127.0.0.1:3000/",
@@ -776,7 +785,11 @@ mod tests {
             "http://127.0.0.1:3000/%2e",
             "http://127.1:3000/",
         ] {
-            assert!(reader_url(url, true, false).is_err(), "{}", url);
+            assert!(
+                reader_url(url, Some("provider-settings"), false).is_err(),
+                "{}",
+                url
+            );
         }
     }
     #[test]

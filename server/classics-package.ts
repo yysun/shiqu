@@ -6,23 +6,16 @@ import path from 'node:path';
 import {unzipSync,zipSync} from 'fflate';
 import {z} from 'zod';
 import {readerBooks} from '../lib/reader-books.ts';
-import {classicsAsset,classicsEmbedding,classicsInstallDirectory,classicsManifest,classicsVectors,installedClassics,stableClassicsVersion,type ClassicsResource} from './classics-paths.ts';
+import {classicsEmbedding,classicsInstallDirectory,classicsManifest,classicsSources,classicsVectors,classicsVectorsArchive,installedClassics,readClassicsCorpus,stableClassicsVersion} from './classics-paths.ts';
 import {StoryCardEmbeddingStore} from './story-card-embeddings.ts';
 
 const maxBytes=512*1024*1024,maxFiles=4096;
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
-const allowedRoots=new Set(['originals','licenses','story-cards']);
-const rootFiles=new Set(['catalog.json','source-notices.md',classicsVectors,classicsManifest]);
-const partPattern=/^[^\\/:*?"<>|]+$/;
-function validPath(name:string){
- const parts=name.split('/');
- return name.length<=512&&(parts.length===1?rootFiles.has(name):allowedRoots.has(parts[0]))
-  &&parts.every(part=>partPattern.test(part)&&Array.from(part).every(char=>char.charCodeAt(0)>=32)&&!/[ .]$/.test(part)&&!/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part));
-}
+const validPath=(name:string)=>name===classicsVectors||name===classicsManifest;
 const sha=z.string().regex(/^[a-f0-9]{64}$/);
 const packageSchema=z.object({
- format:z.literal(1),resource:z.enum(['books','vectors']),corpus:sha,version:z.string().regex(/^\d+\.\d+\.\d+$/),
- model:z.object({name:z.string().min(1),digest:sha,dimensions:z.number().int().positive(),encoding:z.string().min(1)}).strict().optional(),
+ format:z.literal(1),resource:z.literal('vectors'),corpus:sha,version:z.string().regex(/^\d+\.\d+\.\d+$/),
+ model:z.object({name:z.string().min(1),digest:sha,dimensions:z.number().int().positive(),encoding:z.string().min(1)}).strict(),
  books:z.array(z.object({id:z.string(),edition:sha,cards:z.number().int().positive()}).strict()),
  files:z.array(z.object({path:z.string().refine(validPath),size:z.number().int().nonnegative().max(maxBytes),sha256:sha}).strict()).min(1).max(maxFiles),
 }).strict();
@@ -58,47 +51,27 @@ function readTree(root:string,required:string[]){
  unique(entries.keys());return entries;
 }
 
-function checkedManifest(files:FileSet,version:string,resource:ClassicsResource){
+function checkedManifest(files:FileSet,version:string){
  const raw=files.get(classicsManifest);
- if(!raw)throw Error('找不到古典书库清单。');
+ if(!raw)throw Error('找不到预制向量清单。');
  const manifest=packageSchema.parse(JSON.parse(Buffer.from(raw).toString('utf8')));
- if(manifest.resource!==resource)throw Error('古典书库资源类型不匹配。');
- if(manifest.version!==version)throw Error(`书库包版本 ${manifest.version} 与所需书库版本 ${version} 不匹配。`);
- unique(manifest.files.map(file=>file.path));
- if(manifest.files.length!==files.size-1||manifest.files.some(file=>file.path===classicsManifest||!files.has(file.path)))throw Error('古典书库文件与清单不一致。');
- for(const {path:name,size,sha256} of manifest.files){
-  const bytes=files.get(name)!;
-  if(size!==bytes.length||hash(bytes)!==sha256)throw Error('古典书库文件 SHA-256 校验失败。');
- }
+ if(manifest.version!==version)throw Error(`向量包版本 ${manifest.version} 与所需书库版本 ${version} 不匹配。`);
+ const vector=files.get(classicsVectors);
+ const metadata=manifest.files[0];
+ if(files.size!==2||!vector||manifest.files.length!==1||metadata.path!==classicsVectors||
+   metadata.size!==vector.length||metadata.sha256!==hash(vector))throw Error('预制向量文件与清单不一致。');
  const ids=new Set(manifest.books.map(book=>book.id));
- if(ids.size!==readerBooks.length||manifest.books.length!==ids.size||!readerBooks.every(book=>ids.has(book.id)))throw Error('古典书库书目缺失。');
- if(resource==='vectors'){
-  if(files.size!==2||!files.has(classicsVectors)||!manifest.model||!matchesEmbedding(manifest.model))throw Error('预制向量或模型信息无效。');
-  return manifest;
- }
- if(manifest.corpus!==corpus(files))throw Error('古典原典与故事卡的摘要不匹配。');
- const catalog=z.object({books:z.array(z.object({id:z.string(),originalFile:z.string()}))}).parse(JSON.parse(Buffer.from(files.get('catalog.json')??[]).toString('utf8')));
- if(manifest.model||files.has(classicsVectors)||!files.has('source-notices.md')||catalog.books.length!==ids.size||new Set(catalog.books.map(book=>book.id)).size!==ids.size||catalog.books.some(book=>!ids.has(book.id)||!book.originalFile.startsWith('originals/')||!validPath(book.originalFile)||!files.has(book.originalFile)&&![...files.keys()].some(name=>name.startsWith(book.originalFile+'/'))))throw Error('古典书库缺少原文或清单无效。');
- for(const book of manifest.books){
-  const cards=files.get('story-cards/'+encodeURIComponent(book.id)+'.json');
-  if(!cards||JSON.parse(Buffer.from(cards).toString('utf8')).edition!==book.edition)throw Error('故事卡版本与资源包不一致。');
- }
+ if(ids.size!==readerBooks.length||manifest.books.length!==ids.size||!readerBooks.every(book=>ids.has(book.id)))throw Error('预制向量书目缺失。');
+ if(!matchesEmbedding(manifest.model))throw Error('预制向量模型信息无效。');
  return manifest;
 }
 
-function corpus(files:FileSet){
- const catalog=files.get('catalog.json'),cards=[...files].filter(([name])=>name.startsWith('story-cards/'));
- if(!catalog||!cards.length)throw Error('无法核对古典书库的书目和故事卡。');
- const sorted=cards.map(([name,bytes])=>[name,hash(bytes)]).sort(([a],[b])=>a<b?-1:a>b?1:0);
- return hash(Buffer.from(JSON.stringify([hash(catalog),sorted])));
-}
-
-function verifyCorpus(books:Manifest,vectors:Manifest){
- const byId=new Map(books.books.map(book=>[book.id,book]));
- if(books.corpus!==vectors.corpus||vectors.books.some(row=>{
-  const book=byId.get(row.id);
-  return !book||row.edition!==book.edition||row.cards>book.cards;
- }))throw Error('预制向量与已安装的原典或故事卡不匹配。请安装同一发布批次的资源。');
+function verifyCorpus(manifest:Pick<Manifest,'corpus'|'books'>,library:ReturnType<typeof readClassicsCorpus>){
+ if(manifest.corpus!==library.corpus||manifest.books.some(book=>{
+  const cards=library.cards.get(encodeURIComponent(book.id)+'.json');
+  const data=cards&&JSON.parse(cards.toString('utf8'));
+  return !data||data.edition!==book.edition||book.cards>data.cards.length;
+ }))throw Error('预制向量与当前原典或故事卡不匹配。');
 }
 
 function matchesEmbedding(model:{digest:string;dimensions:number;encoding:string}){
@@ -136,19 +109,8 @@ function packageZip(files:FileSet,metadata:Omit<Manifest,'format'|'files'>){
  if([...files.values()].reduce((sum,bytes)=>sum+bytes.length,0)>maxBytes)throw Error('古典书库超过发布大小限制。');
  const manifest={...metadata,format:1,files:[...files].map(([name,bytes])=>({path:name,size:bytes.length,sha256:hash(bytes)}))};
  files.set(classicsManifest,Buffer.from(JSON.stringify(manifest)+'\n'));
- checkedManifest(files,metadata.version,metadata.resource);
+ checkedManifest(files,metadata.version);
  return zipSync(Object.fromEntries(files),{level:4,mtime:new Date('2020-01-01T00:00:00Z')});
-}
-
-export function buildClassicsPackage(source:string,version:string){
- const files=readTree(source,['catalog.json','source-notices.md','licenses','originals','story-cards']);
- const books=readerBooks.map(({id})=>{
-  const cards=files.get('story-cards/'+encodeURIComponent(id)+'.json');
-  if(!cards)throw Error('原典包缺少故事卡：'+id);
-  const data=JSON.parse(Buffer.from(cards).toString('utf8'));
-  return {id,edition:data.edition,cards:data.cards?.length??0};
- });
- return packageZip(files,{resource:'books',version,books,corpus:corpus(files)});
 }
 
 export function inspectClassicsVectors(vectors:string){
@@ -182,42 +144,33 @@ export function inspectClassicsVectors(vectors:string){
 
 export function buildClassicsVectorsPackage(vectors:string,source:string,version:string){
  const {books,model}=inspectClassicsVectors(vectors);
- const library=readTree(source,['catalog.json','story-cards']);
- const metadata={resource:'vectors' as const,version,books,model,corpus:corpus(library)};
- for(const book of books){
-  const cards=library.get('story-cards/'+encodeURIComponent(book.id)+'.json');
-  const data=cards&&JSON.parse(Buffer.from(cards).toString('utf8'));
-  if(!data||data.edition!==book.edition||book.cards>data.cards.length)throw Error('向量文件与发行故事卡不匹配：'+book.id);
- }
+ const library=readClassicsCorpus(source);
+ const metadata={resource:'vectors' as const,version,books,model,corpus:library.corpus};
+ verifyCorpus(metadata,library);
  return packageZip(new Map([[classicsVectors,readFileSync(vectors)]]),metadata);
 }
 
-// 发布端复用安装校验，并核对原典与候选签入的全部源文件。
-export function verifyClassicsReleaseArchives(booksZip:Uint8Array,vectorsZip:Uint8Array,source:string,version:string){
- const books=checkedManifest(readArchive(booksZip),version,'books');
- const vectorFiles=readArchive(vectorsZip),vectors=checkedManifest(vectorFiles,version,'vectors');
- verifyCorpus(books,vectors);
- const committed=readTree(source,['catalog.json','source-notices.md','licenses','originals','story-cards']);
- if(committed.size!==books.files.length||books.files.some(file=>{
-  const bytes=committed.get(file.path);
-  return !bytes||hash(bytes)!==file.sha256;
- }))throw Error('原典 ZIP 与候选源码的文件不一致。');
- return {vectors,vectorBytes:vectorFiles.get(classicsVectors)!};
+// 发行与安装复用相同的 ZIP 及语料校验。
+export function verifyClassicsVectorsArchive(bytes:Uint8Array,source:string,version:string){
+ const files=readArchive(bytes),vectors=checkedManifest(files,version);
+ verifyCorpus(vectors,readClassicsCorpus(source));
+ return {vectors,vectorBytes:files.get(classicsVectors)!};
 }
 
-const releaseUrl=(version:string,name:string)=>`https://github.com/yysun/shiqu/releases/download/v${version}/${name}`;
+const releaseUrl=(version:string,name:string)=>`https://github.com/yysun/shiqu/releases/download/classics-v${version}/${name}`;
 async function releaseFile(url:string,fetcher:typeof fetch,method='GET'){
  const response=await fetcher(url,{method,signal:AbortSignal.timeout(method==='HEAD'?15000:10*60*1000)});
- if(!response.ok)throw Error(`同版古典书库下载暂不可用（HTTP ${response.status}）。请稍后重试。`);
+ if(response.status===404)throw Error('此版本的预制向量暂未开放下载。请在资源发布后重试。');
+ if(!response.ok)throw Error(`同版预制向量下载暂不可用（HTTP ${response.status}）。请稍后重试。`);
  return response;
 }
-export async function classicsReleaseInfo(version:string,settingsFile:string,fetcher:typeof fetch=fetch,resource:ClassicsResource='books'){
+export async function classicsReleaseInfo(version:string,settingsFile:string,fetcher:typeof fetch=fetch){
  if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
- const response=await releaseFile(releaseUrl(version,classicsAsset(resource)),fetcher,'HEAD');
- return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile,version,resource)??null};
+ const response=await releaseFile(releaseUrl(version,classicsVectorsArchive),fetcher,'HEAD');
+ return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile,version,'vectors')??null};
 }
-async function downloadArchive(version:string,resource:ClassicsResource,fetcher:typeof fetch,progress:(value:ClassicsProgress)=>void){
- const name=classicsAsset(resource);
+async function downloadArchive(version:string,fetcher:typeof fetch,progress:(value:ClassicsProgress)=>void){
+ const name=classicsVectorsArchive;
  const checks=await releaseFile(releaseUrl(version,'SHA256SUMS.txt'),fetcher);
  const expected=(await checks.text()).split('\n').map(line=>line.trim().split(/\s+/)).find(([,file])=>file===name)?.[0];
  if(!expected||!sha.safeParse(expected).success)throw Error('同版 Release 缺少古典书库 SHA-256。');
@@ -235,10 +188,10 @@ async function downloadArchive(version:string,resource:ClassicsResource,fetcher:
  return zip;
 }
 
-export async function installClassics(options:{version:string;settingsFile:string;worksDirectory:string;root:string;resource?:ClassicsResource;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
- const {version,settingsFile,root,worksDirectory,resource='books',fetcher=fetch,progress=()=>{}}=options;
+export async function installClassicsVectors(options:{version:string;settingsFile:string;worksDirectory:string;root:string;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
+ const {version,settingsFile,root,worksDirectory,fetcher=fetch,progress=()=>{}}=options;
  if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
- const target=classicsInstallDirectory(settingsFile,version,resource),state=path.dirname(target),directory=fileInfo(state);
+ const target=classicsInstallDirectory(settingsFile,version,'vectors'),state=path.dirname(target),directory=fileInfo(state);
  if(directory&&!directory.isDirectory())throw Error('古典书库资源目录无法使用。');
  const relative=(parent:string,child:string)=>{const rel=path.relative(parent,child);return !rel||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
  const overlaps=(a:string,b:string)=>relative(a,b)||relative(b,a);
@@ -251,30 +204,29 @@ export async function installClassics(options:{version:string;settingsFile:strin
   const existing=fileInfo(destination);
   if(!existing)return;
   if(!existing.isDirectory())throw Error('古典书库版本目录已被占用。');
-  return checkedManifest(readTree(destination,['']),version,resource);
+  return checkedManifest(readTree(destination,['']),version);
  };
  progress({phase:'verifying'});
+ const books=classicsSources(root,settingsFile,version);
+ let library:ReturnType<typeof readClassicsCorpus>;
+ try{library=readClassicsCorpus(books);}catch{throw Error('无法读取原典或故事卡。请重新安装拾趣并重启。');}
  const installed=readInstalled();
- if(installed)return result(installed);
- let bookManifest:Manifest|undefined;
- if(resource==='vectors'){
-  const bookDirectory=installedClassics(settingsFile,version);
-  if(!bookDirectory)throw Error('请先安装同版古典书库。');
-  bookManifest=checkedManifest(readTree(bookDirectory,['']),version,'books');
-  const store=new StoryCardEmbeddingStore(worksDirectory,fetcher);
-  const {identity}=await store.models(undefined,AbortSignal.timeout(15000)).catch(()=>({identity:undefined}));
-  if(!identity||!matchesEmbedding(identity))throw Error('请启动本机 Ollama，在嵌入模型设置中配置 qwen3-embedding:0.6b，再下载预制向量。');
- }
- const archive=await downloadArchive(version,resource,fetcher,progress);
+ if(installed){verifyCorpus(installed,library);return result(installed);}
+ const store=new StoryCardEmbeddingStore(worksDirectory,fetcher);
+ const {identity}=await store.models(undefined,AbortSignal.timeout(15000)).catch(()=>({identity:undefined}));
+ if(!identity||!matchesEmbedding(identity))throw Error('请启动本机 Ollama，在嵌入模型设置中配置 qwen3-embedding:0.6b，再下载预制向量。');
+ const archive=await downloadArchive(version,fetcher,progress);
  progress({phase:'verifying'});
- const files=readArchive(archive),manifest=checkedManifest(files,version,resource);
- if(bookManifest)verifyCorpus(bookManifest,manifest);
+ const files=readArchive(archive),manifest=checkedManifest(files,version);
+ verifyCorpus(manifest,library);
  mkdirSync(state,{recursive:true,mode:0o700});
  if(!lstatSync(state).isDirectory()||realpathSync.native(state)!==path.dirname(destination))throw Error('古典书库资源目录已变化，请重试。');
  const gate=new DatabaseSync(path.join(state,'install.sqlite'));
  try{
   gate.exec('PRAGMA busy_timeout=5000; BEGIN EXCLUSIVE');
+  const currentLibrary=readClassicsCorpus(classicsSources(root,settingsFile,version));
   const concurrent=readInstalled();
+  verifyCorpus(concurrent??manifest,currentLibrary);
   if(concurrent)return result(concurrent);
   progress({phase:'installing'});
   const temporary=mkdtempSync(path.join(state,'.install-'));

@@ -24,9 +24,7 @@ const source = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'
 const packageName = source.publishConfig.name;
 const args = process.argv.slice(2).filter(value=>value !== '--');
 const requested = args.find(value=>!value.startsWith('--'));
-const classics = args.find(value=>value.startsWith('--classics='))?.split('=').slice(1).join('=');
 const vectors = args.find(value=>value.startsWith('--vectors='))?.split('=').slice(1).join('=');
-assert.ok(!vectors||classics,'--vectors requires --classics and a local Ollama/Qwen installation.');
 const archive = requested ? path.resolve(requested) : path.join(root, 'outputs/npm', packageName.replace(/^@/, '').replace('/', '-') + '-' + source.version + '.tgz');
 await lstat(archive);
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'shiqu installed npm '));
@@ -108,11 +106,12 @@ try {
   assert.deepEqual(manifest.engines, source.engines); assert.equal(manifest.bin.shiqu, 'bin/shiqu.mjs');
   assert.equal(manifest.scripts, undefined); assert.equal(manifest.devDependencies, undefined);
   for (const [file] of payload) {
-    assert.ok(['package.json','README.md','LICENSE','NOTICE','.env.example','bin/shiqu.mjs','dist/server/cli.js','docker/seed.sql'].includes(file) || /^(dist\/client|data\/export-fonts|skills\/shiqu)\//.test(file) || /^drizzle\/[^/]+\.sql$/.test(file), 'File outside publication allowlist: ' + file);
+    assert.ok(['package.json','README.md','LICENSE','NOTICE','.env.example','bin/shiqu.mjs','dist/server/cli.js','docker/seed.sql'].includes(file) || /^(dist\/client|data\/export-fonts|data\/library|skills\/shiqu)\//.test(file) || /^drizzle\/[^/]+\.sql$/.test(file), 'File outside publication allowlist: ' + file);
     assert.ok(file === '.env.example' || !file.split('/').some(part=>part.startsWith('.')), 'Unexpected hidden file: ' + file);
     assert.ok(!/\.(sqlite(?:-wal|-shm)?|map|pem|tgz)$/.test(file), 'Unexpected private/build file: ' + file);
   }
-  await assert.rejects(lstat(path.join(installed,'data/library')),{code:'ENOENT'});
+  const library=path.join(installed,'data/library');
+  assert.deepEqual((await readdir(library)).sort(),['catalog.json','licenses','originals','source-notices.md','story-cards']);
   for (const file of ['LICENSE','NOTICE','docker/seed.sql']) assert.deepEqual(await readFile(path.join(installed,file)), await readFile(path.join(root,file)));
   for (const file of (await readdir(path.join(root,'drizzle'))).filter(name=>name.endsWith('.sql'))) assert.deepEqual(await readFile(path.join(installed,'drizzle',file)), await readFile(path.join(root,'drizzle',file)));
   const bin = path.join(installed, manifest.bin.shiqu);
@@ -138,32 +137,19 @@ try {
   function receipt(parameters,timeout,fixture){const result=command(bin,parameters,timeout,fixture);assert.equal(result.status,0,result.stderr+'\n'+result.stdout);const saved=JSON.parse(result.stdout);assert.equal(saved.ok,true);return saved.data;}
   assert.ok(receipt(['help','--json']).commands.length>10);
   const searchDirectory=path.join(temporary,'unused search library');
-  assert.deepEqual(receipt(['catalog','--data-dir',searchDirectory]).books,[]);
-  const absent=command(bin,['books','search','种梨','聊斋志异','--limit','1','--data-dir',searchDirectory]);
-  assert.notEqual(absent.status,0);
-  assert.equal(JSON.parse(absent.stdout).ok,false);
+  assert.equal(receipt(['catalog','--data-dir',searchDirectory]).books.length,26);
+  const found=receipt(['books','search','种梨','聊斋志异','--limit','1','--data-dir',searchDirectory]);
+  assert.match(found.results[0]?.excerpt||'',/梨/);
   await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
-  if(classics){
+  if(vectors){
     const classicsVersion=manifest.classicsVersion??manifest.version;
-    const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings,destination=classicsInstallDirectory(settingsFile,classicsVersion);
-    const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:classicsVersion,SHIQU_SMOKE_CLASSICS_ARCHIVE:path.resolve(classics)}};
-    const installedClassics=receipt(['books','install','--data-dir',searchDirectory],90000,fixture);
-    assert.equal(installedClassics.version,classicsVersion);
-    assert.equal(installedClassics.directory,await realpath(destination));
-    await assert.rejects(lstat(path.join(destination,'story-card-vectors.sqlite')),{code:'ENOENT'});
-    assert.equal(receipt(['catalog','--data-dir',searchDirectory]).books.length,26);
-    const found=receipt(['books','search','种梨','聊斋志异','--limit','1','--data-dir',searchDirectory]);
-    assert.match(found.results[0]?.excerpt||'',/梨/);
+    const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings;
+    const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:classicsVersion,SHIQU_SMOKE_CLASSICS_VECTORS:path.resolve(vectors)}};
+    const result=receipt(['books','install-vectors','--data-dir',searchDirectory],90000,fixture);
+    assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,classicsVersion,'vectors')));
+    await lstat(path.join(result.directory,'story-card-vectors.sqlite'));
     await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
-    console.log('Installed the optional classics package and queried the verified original without opening a works database.');
-    if(vectors){
-      fixture.env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
-      const result=receipt(['books','install-vectors','--data-dir',searchDirectory],90000,fixture);
-      assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,classicsVersion,'vectors')));
-      await lstat(path.join(result.directory,'story-card-vectors.sqlite'));
-      await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
-      console.log('Installed the separate vectors with the matching local Ollama model.');
-    }
+    console.log('Installed the separate vectors with the matching local Ollama model.');
   }
   const skill=command(bin,['skill','show']);assert.equal(skill.status,0,skill.stderr);assert.equal(skill.stdout,await readFile(path.join(installed,'skills/shiqu/SKILL.md'),'utf8'));
   const skillInstall=receipt(['skill','install','--scope','project']);assert.equal(await readFile(skillInstall.path,'utf8'),skill.stdout);await rm(path.join(cwd,'.agents'),{recursive:true});const globalSkill=receipt(['skill','install','--scope','global']);assert.equal(globalSkill.path,path.join(home,'.agents/skills/shiqu/SKILL.md'));assert.equal(await readFile(globalSkill.path,'utf8'),skill.stdout);assert.equal(receipt(['skill','install','--scope','global']).unchanged,true);
@@ -235,7 +221,7 @@ try {
   assert.ok(logs.includes(defaultData));await lstat(path.join(defaultData,'shiqu.sqlite'));await stop();
   assert.deepEqual((await readdir(cwd)).sort(), ['.env','selected.env']);
   assert.deepEqual(await files(installed, '', true), payload, 'Installed runtime files must remain immutable.');
-  console.log(`npm smoke passed: ${manifest.name}@${manifest.version}; ${payload.length} files; optional classics absent; isolated install, HTTP, access, persistence, restart, configuration, and shutdown.`);
+  console.log(`npm smoke passed: ${manifest.name}@${manifest.version}; ${payload.length} files; bundled classics, no precomputed vectors in package; isolated install, HTTP, access, persistence, restart, configuration, and shutdown.`);
 } finally {
   try { await stop(); } finally { await rm(temporary, {recursive:true, force:true}); }
 }

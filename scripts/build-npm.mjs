@@ -5,6 +5,7 @@ import {cp, chmod, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {classicsPayload,copyClassicsAssets} from './desktop-runtime-packages.mjs';
 import {classicsResourceVersion} from '../server/classics-paths.ts';
 
 if (process.versions.node.split('.')[0] !== '24') throw Error('Build npm releases with Node 24; see .nvmrc.');
@@ -25,13 +26,14 @@ for (const file of ['bin/shiqu.mjs','data/export-fonts','skills/shiqu','drizzle'
   await mkdir(path.dirname(target), {recursive:true});
   await cp(path.join(root, file), target, {recursive:true});
 }
+await copyClassicsAssets(root,stage);
 await cp(path.join(root, 'npm/README.md'), path.join(stage, 'README.md'));
 await cp(path.join(root, '.env.example'), path.join(stage, '.env.example'));
 await chmod(path.join(stage, 'bin/shiqu.mjs'), 0o755);
 const manifest = {
   name:source.publishConfig.name, version:source.version, classicsVersion:classicsResourceVersion(root), description:source.description, license:source.license, author:source.author,
   repository:source.repository, homepage:source.homepage, bugs:source.bugs, type:'module', engines:source.engines,
-  bin:{shiqu:'bin/shiqu.mjs'}, files:['bin/shiqu.mjs','dist/client','dist/server/cli.js','data/export-fonts','skills/shiqu','drizzle/*.sql','docker/seed.sql','.env.example','LICENSE','NOTICE','README.md'],
+  bin:{shiqu:'bin/shiqu.mjs'}, files:['bin/shiqu.mjs','dist/client','dist/server/cli.js','data/export-fonts',classicsPayload,'skills/shiqu','drizzle/*.sql','docker/seed.sql','.env.example','LICENSE','NOTICE','README.md'],
   publishConfig:{access:'public',registry:'https://registry.npmjs.org/'}, dependencies,
 };
 await writeFile(path.join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');

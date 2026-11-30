@@ -6,7 +6,7 @@
 
 ## [Unreleased]
 
-- 同版 Release 分别提供原典及故事卡、预制向量两个资源包。桌面和 npm 默认包可在无古典书库时启动。按书选材时，在桌面控制台或用 `books install` 下载到程序管理的同版本原典目录。配置本机 Ollama 和 Qwen 后可另行安装预制向量。
+- 桌面和 npm 默认附带原文和故事卡。桌面控制台及 `books install-vectors` 可按需下载独立发布的预制向量，也可用本机 Ollama 按书自建索引。发现页通过选择书封面或「生成我的故事」进入选材。
 
 ## [0.19.0](https://github.com/yysun/shiqu/releases/tag/v0.19.0) - 2026-11-28
 
