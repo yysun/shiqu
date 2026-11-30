@@ -23,7 +23,7 @@ CR passed: no major findings.
 | 冲突和队列接续 | 旧哈希、已过期步骤、错误版本、跨作品横图和重叠在途任务拒绝。保留已授权恢复；宿主保存移除重叠待领取任务，显式恢复只绘制其余缺图。 |
 | 隔离试制 | 《庖丁解牛》10 幅竖图及 10 幅横图，第 5 幅横图替换。31 次提交成功、零拒绝。ZIP 通过作品集解析和完整性校验。用 `o200k_base` 估算可见文字输入 66,357 token、输出 9,785 token。订阅未返回实际推理与图像用量。 |
 
-[执行记录 C070–C075](../../../../../.tests/story-lifecycle/RUNS.md) · [CLI 进程验收](../../../../../tests/cli-service.test.mjs) · [阶段和编号证据](../../../../plans/2026/11/28/plan-host-generation.md#补验) · [横图界面对照](../../../../reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) · [真实试制](../../../../../.data/evidence/host-generation/verification.md)
+[执行记录 C070–C075](../../../../../.tests/story-lifecycle/RUNS.md) · [CLI 进程验收](../../../../../tests/cli-service.test.mjs) · [阶段和编号证据](../../../../plans/2026/11/28/plan-host-generation.md#补验) · [横图界面对照](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) · [真实试制](../../../../../.data/evidence/host-generation/verification.md)
 
 本轮影响检查 28 项通过。CLI 回环进程补验 1 项通过，类型检查、lint 和测试账本校验通过。原 345 项变更检查和 C070–C074 的结果继续支撑本轮验收。[本轮影响记录](../../../../../.data/test-plans/2026-11-28T16-08-30-090Z-c7322c16/run.json) · [C075 运行记录](../../../../../.tests/story-lifecycle/RUNS.md)
 

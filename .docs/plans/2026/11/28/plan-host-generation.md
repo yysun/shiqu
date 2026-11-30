@@ -11,7 +11,7 @@
 - [x] 提取复用的宿主驱动。两组四幅作品比较 25 个已保存结果或完成检查点，覆盖确认前选题准备与直接制作的离线原文核对。[C070](../../../../../.tests/story-lifecycle/CASES.md#case-c070)
 - [x] 用正式 CLI 与队列补 8、17、18、24、26、33、34、35、47、48、57、59 的下列分支。[C071](../../../../../.tests/story-lifecycle/CASES.md#case-c071)
 - [x] 把独立底稿拆为单独需求，补旧版行为说明和书目标识输入校验。已有实现提交保留。[独立底稿](../../../../reqs/2026/11/28/req-standalone-manuscripts.md)
-- [x] 保留恢复任务的规则写入一般生命周期。横图原图和 PDF 随仓库归档，技能注明私有参考文件只读。[视觉证据](../../../../reviews/2026/11/28/host-generation/review.md)
+- [x] 保留恢复任务的规则写入一般生命周期。横图原图和 PDF 在本地归档，技能注明私有参考文件只读。[视觉证据](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/28/host-generation/review.md)
 
 逐步对照比较真实提交后持久化的文字、图像字节、产物记录及其硬输入哈希、有效性、后续请求、修订事件和 CLI/详情/书架进度。两份书库使用相同作品 UUID 固定请求变化种子；画幅 ID、媒体路径和原文读取时间按其语义归一化。观察窗回读验证同一份文档与设置。定位范围为已接收结果和完成检查点，初始化及独立的刷新写入未逐笔观察。
 
@@ -177,7 +177,7 @@ AR review round: 2; reviewer: reused
 
 - [x] `server/landscape-print.ts`、`server/reader-production.ts`：宿主套图的发起、单幅替换与逐幅写入，按上文「横图」各条，包括未完成宿主套图的原因显示、服务端拒绝再次发起、不提供「应用当前模型」。
 - [x] `lib/reader-api.ts`：横图发起与单幅替换增加 `drawBy:'host'` 严格选项，仅这两项对 CLI 放开。`server/headless-cli.ts`：`api` 白名单加入现有的 `GET sessions/<id>/landscape`、`GET …/landscape/sets` 和 `POST sessions/<id>/landscape`；`stories work` 列出横图步骤；`help --json` 给出「替换横图套图 X 的第 5 幅」示例。
-- [x] 验证宿主整套横图与第 5 幅替换、剩余图字节保留、原套图打印、拒绝重复发起及 CLI 调用要求。未完成状态的原因与删除操作通过[应用内浏览器前后证据](../../../../reviews/2026/11/28/host-generation/review.md)及真实 Reader 删除用例核对。横图的七个逐步对照含发起、逐幅保存、打印和单幅替换。
+- [x] 验证宿主整套横图与第 5 幅替换、剩余图字节保留、原套图打印、拒绝重复发起及 CLI 调用要求。未完成状态的原因与删除操作通过[应用内浏览器前后证据](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/28/host-generation/review.md)及真实 Reader 删除用例核对。横图的七个逐步对照含发起、逐幅保存、打印和单幅替换。
 - [x] 文档（同一提交）：`skills/shiqu/SKILL.md` 的横图整套与单幅；`.docs/story-production-lifecycle.md` 的宿主套图；`.docs/user-guide.md`。
 
 ### 阶段 4 · DAG 场景覆盖
@@ -239,7 +239,7 @@ AR review round: 2; reviewer: reused
 
 - 受控宿主流程、队列对照和调用原始 JSON 共用 `tests/host-work.test.mjs` 与现有生产夹具。已验证相同文字契约和分镜、审片与修订额度、提交重放、并发恢复、免调用图片采用、暂停中的修订和横图单幅替换。
 - 当前阶段的自动检查通过。改变测试范围的检查 769 通过、3 跳过；另外运行的受控提供方与制作场景 178 通过、1 跳过；原生源测试 18 通过。宿主定向集成测试 14 通过。
-- 已完成应用内浏览器的前后对照，原图与 [PDF](../../../../reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) 当前作为本故事的 Git 归档。
+- 已完成应用内浏览器的前后对照，原图与 [PDF](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/28/host-generation/landscape-waiting-comparison.pdf) 归档在本地。
 - CR fixed: retained paid portraits and recovery-owned jobs are protected during host takeover; rerun result passed.
 - CR risk: non-low — existing queue jobs and persisted paid results.
 - CR review round: 4; reviewer: reused

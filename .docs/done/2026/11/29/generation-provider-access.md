@@ -8,7 +8,7 @@
 
 ## 验证
 
-隔离配置及受控传输覆盖保存、派发、撤销、兼容旧书库快照和默认 Codex。远程目标的 GET 与 POST 拒绝 307 跳转，换址清除旧密钥。设置页做了桌面与手机宽度的布局核对，完整界面验收继续暂停。 [验收记录](../../../../tests/test-generation-provider-access.md) · [前后对比](../../../../reviews/2026/11/29/provider-settings-header/comparison.pdf)
+隔离配置及受控传输覆盖保存、派发、撤销、兼容旧书库快照和默认 Codex。远程目标的 GET 与 POST 拒绝 307 跳转，换址清除旧密钥。设置页做了桌面与手机宽度的布局核对，完整界面验收继续暂停。 [验收记录](../../../../tests/test-generation-provider-access.md) · [前后对比](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/provider-settings-header/comparison.pdf)
 
 独立提交候选在 macOS 通过 836 项影响、227 项启动及 30 项 Rust 原生测试。影响检查跳过 3 项夹具条件用例，启动套件跳过 1 项 Windows 专用用例，Rust 单独打包资源的用例留给桌面构建验收。真实 PTY 通过 7 个场景，私有 stdin、冲突密钥和保存后重启另有 CLI 进程测试。TypeScript 类型检查、lint、Rust 格式和本地 npm 包离线安装验证通过。测试使用合成密钥和隔离数据。
 

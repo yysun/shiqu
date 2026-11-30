@@ -34,7 +34,7 @@ SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16
 ### 3. 读者能保存和切换提供方
 
 - [x] 将两种选择、模型设置、Claude 密钥与可选图片状态贯通共用设置、CLI `--configure` 、桌面私有运行传递及浏览器设置。独立夹具覆盖迁移、共享设置读取、修订冲突和密钥替换及移除。旧版 TS/Rust 拒绝 Node 写入的实际 v3 文件，从备份恢复后均读到原版 v2 设置、修订和合成密钥。
-- [x] 在现有设置页复用文本、图片、密钥和测试连接组件。分别显示用量来源、当前配置与已保存值。文字专用选项允许暂不设置图片，图片列表仍只有既有图片服务。用 `pnpm desktop:preview` 核对控制台入口，实际表单连接隔离的正式服务。在应用内浏览器核对桌面和窄屏，前后原图和 PDF 已归档。[界面审查](../../../../reviews/2026/11/29/generation-provider-access/review.md)
+- [x] 在现有设置页复用文本、图片、密钥和测试连接组件。分别显示用量来源、当前配置与已保存值。文字专用选项允许暂不设置图片，图片列表仍只有既有图片服务。用 `pnpm desktop:preview` 核对控制台入口，实际表单连接隔离的正式服务。在应用内浏览器核对桌面和窄屏，前后原图和 PDF 已归档。[界面审查](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/generation-provider-access/review.md)
 - [x] 同步 `README.md`、`desktop/README.md`、`.docs/user-guide.md`、`.docs/development.md`、`.env.example` 和 CLI 帮助。同步 `skills/shiqu/SKILL.md` 与 `.docs/use-as-skill.md`，说明 Claude API 赠额与收费、Ollama 本地范围、独立图片设置、文字停点和共享设置回退。
 
 ### 4. 用正式入口验收并回归现有配置
@@ -45,8 +45,8 @@ SS 本机探针使用 Ollama 0.24.0、关闭云功能、独立回环端口和 16
 
 ### 5. 模型选择界面复验
 
-- [ ] 恢复界面测试后，核对文本与图片的订阅组都只有 Codex，Claude API 只出现在文本的「API 密钥」组，Gemini 在文本与图片的「API 密钥」组。现有代码已核对，视觉复验继续暂停。 [模型设置复审](../../../../reviews/2026/11/29/model-selection-reaudit/review.md)
-- [x] 用隔离设置处理器提交「关闭生成」的最小保存请求，验证已有模型、独立图片和密钥均可在选回文本服务后复用。「关闭时暂停新派发」继续由正式生产测试覆盖。[界面复测](../../../../reviews/2026/11/29/model-settings-generation-off/review.md)
+- [ ] 恢复界面测试后，核对文本与图片的订阅组都只有 Codex，Claude API 只出现在文本的「API 密钥」组，Gemini 在文本与图片的「API 密钥」组。现有代码已核对，视觉复验继续暂停。 [模型设置复审](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/model-selection-reaudit/review.md)
+- [x] 用隔离设置处理器提交「关闭生成」的最小保存请求，验证已有模型、独立图片和密钥均可在选回文本服务后复用。「关闭时暂停新派发」继续由正式生产测试覆盖。[界面复测](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/model-settings-generation-off/review.md)
 
 ### 6. 将已有 DeepSeek API 适配器加入设置
 

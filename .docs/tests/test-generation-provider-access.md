@@ -28,7 +28,7 @@
 
 受控 HTTPS Base URL 经正式制作完成四幅故事的文字审核，原有本机 Ollama 路径同样通过。将元数据 GET 和生成 POST 映射到隔离回环 HTTP 307，跳转目标收到零请求。浏览器模拟换同主机不同路径和切换回 Ollama，读取到旧密钥已清除。浏览器局域网修改被拒绝，CLI 过时输入不能改回已经变更的地址。TS 与 Rust 用实际共享设置副本互读，原生事务换址也清除密钥。
 
-[设置页前后对比](../reviews/2026/11/29/provider-settings-header/comparison.pdf)
+[设置页前后对比](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/provider-settings-header/comparison.pdf)
 
 ### Windows CLI 环境回退
 
@@ -45,7 +45,7 @@ macOS 实际 PTY 验证 7 个场景，覆盖 Claude 默认模型、密钥不回�
 
 | 场景 | 结果与证据 |
 | --- | --- |
-| 1 · Claude API 配置与计费 | 通过。应用内浏览器核对独立文字选项、密钥字段和 Console 计费说明。受控设置处理器可替换、移除密钥。CLI 与桌面共享配置，已保存设置优先。连接检查仅请求模型元数据。 [设置界面对比](../reviews/2026/11/29/generation-provider-access/settings-before-after.pdf) |
+| 1 · Claude API 配置与计费 | 通过。应用内浏览器核对独立文字选项、密钥字段和 Console 计费说明。受控设置处理器可替换、移除密钥。CLI 与桌面共享配置，已保存设置优先。连接检查仅请求模型元数据。 [设置界面对比](https://github.com/yysun/shiqu/blob/6370cf3c0d15e8a6c11e7f0b17b6cd9fc8535a4b/.docs/reviews/2026/11/29/generation-provider-access/settings-before-after.pdf) |
 | 2 · Claude API 正式制作 | 受控通过。正式应用经 Messages 保存分镜、审片、做一次修订并通过复审，零绘图。协议测试覆盖鉴权、余额、限流、重定向和安全提示。维护者明确暂缓真实 Claude API，实际组织账单、结构化输出及真实故事审核仍待测。 |
 | 3 · 离线文字与绘图交接 | 通过。真实离线 CLI 在审核批准后返回 `reviewed`，零绘图派发。受控浏览器入口完成准备、确认与审核。保存图片设置及重启后仍停在原步骤，显式应用后仍需授权继续。续跑复用文字结果。 |
 | 4 · 本地地址与失败隔离 | 通过。真实 Ollama 元数据检查及正式审核探针使用 Chat Completions 与 JSON Schema。两端口用同一模型和输入执行真实选题适配，各自产生提取与匹配结果并复用自己的缓存。实际回环 HTTP 307 的目标接到零请求。模型缺失、无效 JSON、截断、响应体超时和取消均有受控覆盖。 |
