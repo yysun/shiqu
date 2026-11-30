@@ -13,9 +13,11 @@
 
 ## 说明
 
-Windows 先卸载旧版、macOS 替换 `.app` 时，随包原典会随旧版程序资源移除。新版可通过安装入口取得用户目录的同版资源。发现页多轮对话保持在需求和原型阶段。
+Windows 先卸载旧版、macOS 替换 `.app` 时，随包原典会随旧版程序资源移除。新版可通过安装入口取得用户目录的同版资源。
 
-## 独立验收
+现行书库验收范围为 C1–C7。发现页对话和制作确认已拆到独立需求，原 C8–C9 的审查结论保留在下方。
+
+## 独立验收（拆分前记录）
 
 VR incomplete: 候选书库分拆尚缺 GitHub 向量构件、原生安装和无书库升级回归证据。真实 provider 选题及制作确认尚未进入验收。
 
@@ -39,7 +41,7 @@ VR review round: 1; reviewer: new
 
 ## 复审后补证
 
-已校验原典候选 SHA-256，并只读挂载 `24a04f45` 实际 DMG，以该构件中的 Node 运行时在隔离目录完成空库启动、下载 GitHub 原典、用本机 Ollama 安装本地制备的向量、重启和查原文。补齐了当前 DMG 的运行记录。原生工作台交互、同次 GitHub 向量构件及真实 provider 验收仍待验证。 [macOS 候选构件](https://github.com/yysun/shiqu/actions/runs/46280498072/artifacts/15318057926)
+已校验原典候选 SHA-256，并只读挂载 `24a04f45` 实际 DMG，以该构件中的 Node 运行时在隔离目录完成空库启动、下载 GitHub 原典、用本机 Ollama 安装本地制备的向量、重启和查原文。补齐了当前 DMG 的运行记录。原生工作台交互与同次 GitHub 向量构件仍待验证。 [macOS 候选构件](https://github.com/yysun/shiqu/actions/runs/46280498072/artifacts/15318057926)
 
 ## 合并验证
 
