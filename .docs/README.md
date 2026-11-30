@@ -9,6 +9,7 @@
 | 制作产物 | 有效性、复用、调度与调用 · `lib/production-dag/` | [制作与编辑 DAG](story-production-dag.md) | 当前 |
 | 分镜审核 | 原文核对、审片与修订 · `lib/reader-review.ts`、`lib/production-dag/review.ts` | [审核方法](storyboard-editorial-review.md) | 当前 |
 | 读者与 CLI | 阅读、书库升级、CLI 用法 · `client/`、`db/library-format.json`、`server/cli.ts` | [使用指南](user-guide.md) | 当前 |
+| 古典书库与向量 | 随包原典与故事卡、版本与安装位置、向量制备与分发 · `data/library/`、`server/classics-paths.ts`、`server/classics-package.ts`、`.github/workflows/classics-vectors.yml` | [书库与来源](../data/README.md) · [下载与自建](user-guide.md#预制向量和自建索引) · [向量发布](npm-publishing.md#prepare-and-verify-the-optional-vector-release) | 当前 |
 | 内置技能 | 安装、更新与命令 · `skills/shiqu/`、`server/agent-cli.ts` | [内置技能](../skills/shiqu/SKILL.md) · [使用示例](use-as-skill.md) | 当前 |
 | 本地开发 | 启动、配置与排查 · `server/start.ts`、`server/system-settings.ts`、`desktop/` | [开发指南](development.md) | 当前 |
 | 自动检查 | 测试选择、成本与启动矩阵 · `tests/manifest.json`、`scripts/test-plan.mjs` | [测试选择](testing-triggers.md) · [启动测试](startup-testing.md) | 当前 |

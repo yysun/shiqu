@@ -10,17 +10,15 @@
 
 0.6.5 的[署名与转载设置](../.docs/user-guide.md#署名与转载)、12–48 px WebP 签名字号及[带提示词的 ZIP 分享](../.docs/user-guide.md#zip-内容与提示词分享)同样在浏览器中完成。升级前停服备份，CLI 与桌面版保持同版；分享前检查 ZIP 内原文与自定义要求。
 
-## 0.8.0 书库格式
+## 作品库升级
 
-桌面端和 CLI 均须升级到 0.8.0。唯一故事表为 `stories`，格式版本为 1。启动服务时先用内置 Node 完成升级或恢复，再开放监听；升级期间显示进度且不被启动超时中断。升级前已校验的完整备份路径显示在控制台，失败时也保留可用备份路径。新书库为空，不含样篇。一次性升级约需额外两倍书库大小的可用磁盘空间，用于备份和暂存副本；后续普通迁移在完整备份后原地执行。
-
-0.7.x 及更旧程序不兼容合并后的书库；0.2–0.7 的 CLI／浏览器服务会被种子写入保护拒绝并提示 `BACKUP_APP_TOO_OLD`，0.7.x 桌面版可能只显示通用启动错误。回退需停止所有应用，使用升级前备份与对应旧版本恢复到新目录，不可覆盖活动书库。旧版 Codex 技能还需用 0.8.0 显式更新；完整步骤见[升级说明](../.docs/user-guide.md#升级到-080)。
+桌面端和 CLI 应保持同版。桌面启动服务前会完成必要的作品库升级，控制台显示迁移进度和已校验的备份路径。回退时，使用升级前的备份和配套旧版应用恢复到另一目录。[升级说明](../.docs/user-guide.md#升级到-0170) · [书库格式兼容](../.docs/development.md#书库存储与格式兼容)
 
 ## 用户运行要求
 
 桌面版不要求电脑安装 Node。应用在执行内置运行时前校验 SHA-256，再检查实际版本、平台/架构和 SQLite 功能；资源缺失或损坏时要求重新安装，不会偷偷改用系统 Node。控制台只显示内置运行时状态。
 
-默认安装包包含编译后的前端、服务器、生产依赖、迁移、原文和故事卡，以及 Node 与第三方声明。桌面控制台的「故事卡向量检索」可直接在线下载预制向量，自动安装到用户数据目录。本机需要 Ollama 和匹配的 Qwen 模型。已运行服务重启后读取预制向量。「自建向量索引」打开原有的嵌入设置，由用户选择要建库的书。用户无需安装 pnpm 或运行依赖安装。tiktoken 仍在 Node 后端使用 WASM 分词。
+默认安装包包含编译后的前端、服务器、生产依赖、迁移、原文和故事卡，以及 Node 与第三方声明。桌面控制台的「故事卡向量检索」可下载预制向量，启动服务后也可打开嵌入设置逐书自建。已运行服务重启后读取预制向量。tiktoken 仍在 Node 后端使用 WASM 分词。[向量安装位置、模型要求和自建步骤](../.docs/user-guide.md#预制向量和自建索引)
 
 macOS 最低版本为 **13.5**，与当前捆绑 Node 的实际最低系统版本一致。Windows 安装包面向 **Windows 10/11 x64**，使用 NSIS EXE 安装到当前用户；需要 WebView2，缺失时安装程序联网下载。Linux 需要 WebKitGTK、托盘支持。现有 Codex 运行器不支持原生 Windows，Windows 桌面版可使用 OpenAI API、Gemini 或只读。API 生成需联网及有效的模型权限/配额。
 
@@ -112,7 +110,7 @@ CLI 复用共享数据库中的书库目录，没有时可导入原 `cli-library
 
 ## GitHub macOS / Windows 发布
 
-[版本化的 pre-push hook](../.githooks/pre-push) 在推送 `v*` 标签前执行一次共享检查。[Main CI](../.github/workflows/main-ci.yml) 负责 main 和 PR 的影响范围检查，也可单独手动运行；[Desktop release](../.github/workflows/desktop-release.yml) 响应 `v*` 标签或手动运行，先复用 Main CI 检查，再并行构建 macOS 与 Windows 安装包。标签构建完成后发布桌面 GitHub Release；npm 包由独立的 Publish npm package 工作流构建、验证并发布。标签工作流不重复运行共享 JavaScript 检查。Unix Codex CLI / helper 模拟进程测试需要 Unix 环境。
+[版本化的 pre-push hook](../.githooks/pre-push) 在推送 `v*` 标签前执行发布检查。[Desktop release](../.github/workflows/desktop-release.yml) 手动运行时先复用 Main CI，再并行构建 macOS 和 Windows 候选安装包。标签触发则直接执行双平台构建和冒烟，验证应用发布草稿后发布。npm 包由[独立工作流](../.github/workflows/publish-npm.yml)构建和验证，等应用 Release 就绪后发布。可选向量另走[向量发布流程](../.docs/npm-publishing.md#prepare-and-verify-the-optional-vector-release)。Unix Codex CLI / helper 模拟进程测试需要 Unix 环境。
 
 两个打包任务使用原生 runner：Apple Silicon（`macos-15` / arm64）和 Windows（`windows-2022` / x64）。每个平台只打包内置 Node 的桌面版，各产出一个未签名 DMG 或 NSIS EXE；不构建 Intel Mac、Windows ARM64 或 Linux 安装包。阅读端与桌面 UI 构建及运行资源准备仍须在各自平台执行一次，以包含对应平台的依赖与 Node。
 

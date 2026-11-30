@@ -97,7 +97,7 @@ description: 根据拾趣的数据契约与业务规则，自主编写任务程�
 - 不指定 `vectorFirst` 时，原文选题沿用已有的候选核对与顺序阅读流程。以返回的故事与出处为准。
 - 直接使用一张已选故事卡时，传同版 `source`，也可带 `sourceCard: {title, description}`。需要把多段所选原文整理成一个故事时，在 intake 模式传 `discovery: {mode: "auto", combine: true}` 和 2–24 个同版 `discoverySources`。两种入口都在创建时保存所选原文。运行时由制作 DAG 采用已保存的原文，在准备阶段一次生成标题、梗概、预估画幅和建议画风，再进入制作确认。
 - 主题复核候选可带 `matchScore`（0 到 100）。旧回执和按标题提取的候选可能没有这个字段。若回执包含 `intake.indexedCandidates`，其中带 `choice` 的条目在待核对、符合、不符合三种状态下都可选。将 `choice.batch` 和 `choice.index` 原样传给 `stories choose` 或替换命令。
-- 在源码工作树维护离线故事卡时，《聊斋志异》《世说新语》《战国策》《子不语》《太平广记》及三言二拍沿用原文篇目边界。三言二拍按卷生成主故事摘要；《酉阳杂俎》《山海经》《博物志》《浮生六记》切分后只给可独立成篇的叙事制卡。用 `scripts/experiment-soushen-search.mjs` 生成并核对卡片，确认版次和出处后更新 `data/library/story-cards/`。用户向量由应用按书从故事卡生成，不使用实验文件里的向量或预制查询参考。
+- 在源码工作树维护离线故事卡时，《聊斋志异》《世说新语》《战国策》《子不语》《太平广记》及三言二拍沿用原文篇目边界。三言二拍按卷生成主故事摘要。《山海经》《浮生六记》切分后只给可独立成篇的叙事制卡。用 `scripts/experiment-soushen-search.mjs` 生成并核对卡片，确认版次和出处后更新 `data/library/story-cards/`。正式语义检索使用相符的预制向量或应用按书自建的向量。实验索引用于导入可核验的卡片元数据。
 - 语义切分可通过 `build --raw --boundary-model gpt-6-luna` 使用 Codex 订阅。同一索引的各卷须沿用切分模型。该参数只控制故事边界，摘要模型由 `cards --model` 指定。
 - 制作时按需要使用 `run --until candidates|prepared|reviewed|completed`，核对实际返回的 `reason/session` 后再选下一步。审核通过、生图尚未开始时可预览文本并处理反馈；不要为检查文本而直接运行到 `completed`。用户已经明确授权的阶段可以继续，不重复询问；未授权的生图、恢复或越过审核不自动执行。
 - 选复古连环画（`vintage-comic`）或白描连环画（`baimiao`）时，分镜逐幅判断是否需要散点透视。例如用同一条山路串起山顶旗号、半山守军和坡下敌军。特写、局部动作和不依赖场地的对白采用稳定视点。用 `run --until reviewed` 检查文字分镜时，可核对适用画幅是否交代了各处视点和连接关系。

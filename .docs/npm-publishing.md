@@ -40,7 +40,7 @@ pnpm exec node scripts/build-classics-package.mjs verify "$work/assets" "$work/a
 cp "$work/assets/classics-release.json" .github/classics-release.json
 ```
 
-Commit the receipt. It records the preparation commit, corpus, model and ZIP digest. From the candidate containing that receipt, stage the ZIP and checksum as the only assets in a separate draft:
+Commit the receipt. It records the preparation commit, corpus, model and ZIP digest. Verification checks that the preparation commit is an ancestor of the candidate, that `data/library` is unchanged between them, and that the book version resolved at the preparation commit matches the candidate. From the candidate containing that receipt, stage the ZIP and checksum as the only assets in a separate draft:
 
 ```bash
 version="$(node -p 'require("./package.json").classicsVersion')"
@@ -52,7 +52,7 @@ gh release create "$tag" --draft --target "$candidate" --latest=false \
 gh release view "$tag" --json databaseId --jq .databaseId
 ```
 
-Run **Verify classics vector release** on that candidate with the draft's numeric ID. The job verifies the draft and asset IDs, candidate commit, checksums, corpus, model and row coverage without Ollama. Before publishing, compare the current draft and asset IDs and digests against that run. Keep the vector release out of Latest so the updater and desktop download links continue to find application installers. Run the following command only after approving this resource release:
+Run [**Verify classics vector release**](../.github/workflows/classics-vectors.yml) on that candidate with the draft's numeric ID. The job verifies the draft and asset IDs, candidate commit, checksums, corpus, model and row coverage without Ollama. Before publishing, compare the current draft and asset IDs and digests against that run. Keep the vector release out of Latest so the updater and desktop download links continue to find application installers. Run the following command only after approving this resource release:
 
 ```bash
 gh release edit "$tag" --draft=false --latest=false

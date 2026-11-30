@@ -86,9 +86,9 @@ CLI 会发现或自动启动本机服务。桌面或浏览器服务在线时，C
 | `backup DIR`, `verify-backup DIR`, `restore DIR`, `diagnostics FILE` | 备份、校验、恢复书库，或导出脱敏诊断 |
 | `api METHOD reader/ROUTE` | 在当前进程调用允许的 reader 接口 |
 
-安装后可试用 `npx --yes @apprun/shiqu books search 种梨 聊斋志异 --limit 5 --brief`。在应用的「设置 → 嵌入模型与故事卡索引」连接匹配的本机 Ollama 模型可使用预制向量，也可按书另建索引。自建索引随作品库备份。旧版 `books index-install` 仍停用，`books index-import` 导入的用户索引可用于文字检索。
+安装后可用 `npx --yes @apprun/shiqu books search 种梨 聊斋志异 --limit 5 --brief` 离线查故事卡和原文。需要语义检索时，在「设置 → 嵌入模型与故事卡索引」连接本机 Ollama 并启用向量检索。配置匹配的 `qwen3-embedding:0.6b` 后可运行 `npx @apprun/shiqu books install-vectors` 下载预制向量，已有服务需重启。也可按书自建索引，并随作品库备份。旧版 `books index-install` 仍停用，`books index-import` 导入的用户索引可用于文字检索。
 
-源码工作树可为单本书制备索引。《聊斋志异》《世说新语》《战国策》《子不语》《太平广记》及三言二拍沿用原文篇目边界。三言二拍按卷生成主故事摘要，并用片段向量覆盖通过原文校验的整卷。《酉阳杂俎》《山海经》《博物志》《浮生六记》先切分再筛选可独立成篇的叙事。制备脚本使用本机 Ollama 生成向量。以《世说新语》为例，单独调用 `cards` 可指定 Codex 订阅的 Luna 生成摘要。
+源码工作树可离线制备单本书的故事卡。《聊斋志异》《世说新语》《战国策》《子不语》《太平广记》及三言二拍沿用原文篇目边界。三言二拍按卷生成主故事摘要。《山海经》《浮生六记》先切分再筛选可独立成篇的叙事。以《世说新语》为例，单独调用 `cards` 可指定 Codex 订阅的 Luna 生成摘要。以下实验索引可导入卡片用于文字查找，正式向量包有单独的制备和发布流程。
 
 ```bash
 node scripts/experiment-soushen-search.mjs build --raw --book 世说新语

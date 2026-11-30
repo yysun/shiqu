@@ -1,8 +1,10 @@
 # 本地制备与独立书库版本阶段交付
 
+已被[默认书库与可选向量交付记录](optional-classics-library.md)取代。本页保留双 ZIP 方案的历史验收结果，现行操作见[向量发布指南](../../../../npm-publishing.md#prepare-and-verify-the-optional-vector-release)。
+
 ## 摘要
 
-维护者本地制备原典与向量，候选签入制备记录锁定书库版本、语料、模型和两份 ZIP 的 SHA-256。GitHub 校验候选并分发资源。书库未改时，应用升级沿用此前公开的书库标签和用户目录。桌面与 npm 安装包只携带书库版本标识。用户在桌面工作台或 CLI 分开下载原典与向量。 [需求](../../../../reqs/2026/11/29/req-local-classics-release.md) · [维护者指南](../../../../npm-publishing.md#stage-the-classics-version)
+维护者本地制备原典与向量，候选签入制备记录锁定书库版本、语料、模型和两份 ZIP 的 SHA-256。GitHub 校验候选并分发资源。书库未改时，应用升级沿用此前公开的书库标签和用户目录。桌面与 npm 安装包只携带书库版本标识。用户在桌面工作台或 CLI 分开下载原典与向量。 [需求](../../../../reqs/2026/11/29/req-local-classics-release.md)
 
 ## 验证
 

@@ -1,5 +1,7 @@
 # 本地书库包校验与分发实施计划
 
+已被[默认书库与可选向量实施计划](plan-optional-classics-library.md)取代。本页保留双 ZIP 方案的历史实施记录。
+
 故事 Git 基线 `df9e61a3a4d637ce0c415f7211e057bb1e0d06bf`。对应[需求](../../../../reqs/2026/11/29/req-local-classics-release.md)和[端到端场景](../../../../tests/test-local-classics-release.md)。
 
 ## Phased Tasks
