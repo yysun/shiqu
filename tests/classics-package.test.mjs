@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {zipSync} from 'fflate';
 import {readerBooks} from '../lib/reader-books.ts';
-import {buildClassicsPackage,buildClassicsVectorsPackage,installClassics,classicsReleaseInfo} from '../server/classics-package.ts';
+import {buildClassicsPackage,buildClassicsVectorsPackage,inspectClassicsVectors,installClassics,classicsReleaseInfo,verifyClassicsReleaseArchives} from '../server/classics-package.ts';
 import {classicsAsset,classicsEmbedding,classicsInstallDirectory,installedClassics,classicsVectors} from '../server/classics-paths.ts';
 import {LocalBooks} from '../server/local-books.ts';
 import {createApplication} from '../server/app.ts';
@@ -29,18 +29,37 @@ async function fixture(t){
  await writeFile(path.join(source,'licenses','notice.txt'),'license');
  const db=new DatabaseSync(path.join(source,classicsVectors));
  try{
-  db.exec('CREATE TABLE vectors(book_id TEXT,edition TEXT,identity TEXT);');
-  const put=db.prepare('INSERT INTO vectors VALUES(?,?,?)'),identity=JSON.stringify({...classicsEmbedding,modifiedAt:'fixture'});
+  db.exec('CREATE TABLE vectors(book_id TEXT,edition TEXT,identity TEXT,dimensions INTEGER,vector BLOB);');
+  const put=db.prepare('INSERT INTO vectors VALUES(?,?,?,?,?)'),identity=JSON.stringify({...classicsEmbedding,modifiedAt:'fixture'});
+  const vector=Buffer.alloc(classicsEmbedding.dimensions*4);vector.writeFloatLE(1);
   for(const book of books){
    await writeFile(path.join(source,book.originalFile),'甲。');
    await writeFile(path.join(source,'story-cards',encodeURIComponent(book.id)+'.json'),JSON.stringify({edition,cards:[{title:'原文'}]}));
-   put.run(book.id,edition,identity);
+   put.run(book.id,edition,identity,classicsEmbedding.dimensions,vector);
   }
  }finally{db.close();}
  const archive=buildClassicsPackage(source,version);
  const works=path.join(worksDirectory,'marker');await writeFile(works,'保留');
  return {root,archive,source,works,options:{version,settingsFile,worksDirectory,root:app}};
 }
+
+test('预制包验证绑定候选源文件，并拒绝身份和书目正确但内容损坏的向量',async t=>{
+ const {source,archive,options}=await fixture(t);
+ const file=path.join(source,classicsVectors),vectors=buildClassicsVectorsPackage(file,source,options.version);
+ assert.equal(verifyClassicsReleaseArchives(archive,vectors,source,options.version).vectors.books.length,26);
+ assert.throws(()=>verifyClassicsReleaseArchives(archive,vectors,source,'1.2.4'),/版本.*不匹配/);
+ await writeFile(path.join(source,'originals','0.txt'),'修改原文，保留故事卡。');
+ assert.throws(()=>verifyClassicsReleaseArchives(archive,vectors,source,options.version),/候选源码/);
+ const db=new DatabaseSync(file);
+ try{
+  const update=db.prepare('UPDATE vectors SET vector=? WHERE book_id=?'),id=readerBooks[0].id;
+  update.run(Buffer.alloc(classicsEmbedding.dimensions*4),id);
+  assert.throws(()=>inspectClassicsVectors(file),/全零/);
+  const invalid=Buffer.alloc(classicsEmbedding.dimensions*4);invalid.writeFloatLE(NaN);
+  update.run(invalid,id);
+  assert.throws(()=>inspectClassicsVectors(file),/非有限值/);
+ }finally{db.close();}
+});
 
 function release(archive,resource='books'){
  const digest=createHash('sha256').update(archive).digest('hex');
@@ -99,8 +118,22 @@ test('阅读端与 CLI 先读用户同版原典，缺失时继续读取程序目
  await expectBook(legacyBook.title);
  const installed=await installClassics({root,version:options.version,settingsFile,worksDirectory:dataDirectory,fetcher:release(archive)});
  await expectBook(installedTitle);
+ await writeFile(path.join(root,'package.json'),JSON.stringify({version:'1.2.4',classicsVersion:options.version}));
+ const downloads=[];
+ t.mock.method(globalThis,'fetch',url=>{
+  downloads.push(String(url));
+  return Promise.resolve(release(archive)(String(url)));
+ });
+ assert.deepEqual(await executeHeadless(root,['books','install'],{home,variables:env}),installed);
+ await expectBook(installedTitle);
+ assert.deepEqual(downloads,[],'应用升级后直接复用对应版本的已安装书库');
  await rename(installed.directory,path.join(path.dirname(installed.directory),'暂存测试原典'));
  await expectBook(legacyBook.title);
+ const fresh=await executeHeadless(root,['books','install'],{home,variables:env});
+ assert.deepEqual(fresh,installed);
+ assert.equal(downloads.length,2);
+ assert.ok(downloads.every(url=>url.startsWith('https://github.com/yysun/shiqu/releases/download/v1.2.3/')));
+ await expectBook(installedTitle);
 });
 
 test('各版本独立，验证失败和目录冲突保留已有资源，并发安装只生成一个完整目录',async t=>{

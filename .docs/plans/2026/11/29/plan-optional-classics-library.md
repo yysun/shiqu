@@ -1,5 +1,7 @@
 # 可选古典书库实施计划
 
+原典与向量的制备、独立版本和发布步骤已由[本地书库包校验与分发计划](plan-local-classics-release.md)接续。
+
 故事 Git 基线 `70b99a399b32ccaf90e0e0042bde3a728549a6a9`。基线工作区已有本故事的 REQ、AP 和验收文档。
 
 验收书库拆分与无书库兼容（C1–C7），保留导入自备书、宿主独立底稿和安装书库入口。候选用工作台状态与同版包内安装进程的受控下载共同验收，发布后从原生按钮复核正式公开下载。 [需求](../../../../reqs/2026/11/29/req-optional-classics-library.md) · [端到端验收场景](../../../../tests/test-optional-classics-library.md)

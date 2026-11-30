@@ -16,75 +16,91 @@ jobs:
     uses: ./.github/workflows/main-ci.yml
 
   classics:
-    name: Build the optional classics library
+    name: Verify the locally prepared classics packages
     needs: checks
     if: ${{ !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.checks.result == 'skipped') || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'success')) }}
     runs-on: macos-15
     timeout-minutes: 20
+    # GitHub 草稿只向具备 push 权限的认证访问者提供。
+    permissions:
+      contents: write
+    outputs:
+      draft-id: ${{ steps.assets.outputs.draft-id }}
+      candidate: ${{ steps.assets.outputs.candidate }}
+      source-id: ${{ steps.assets.outputs.source-id }}
+      classics-tag: ${{ steps.assets.outputs.classics-tag }}
+      books-id: ${{ steps.assets.outputs.books-id }}
+      vectors-id: ${{ steps.assets.outputs.vectors-id }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: corepack enable pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build the independent books ZIP
+      - name: Download the exact classics assets
+        id: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          node scripts/build-classics-package.mjs books release-assets
-          (cd release-assets && shasum -a 256 shiqu-classics.zip > SHA256SUMS.txt)
+          test -s .github/classics-release.json || { echo 'Commit the locally prepared classics-release.json before creating the candidate.' >&2; exit 1; }
+          candidate="$(git rev-parse HEAD)"
+          tag="v$(node -p 'require("./package.json").version')"
+          classics_tag="v$(node -p 'require("./.github/classics-release.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$classics_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
+          draft_id="$(gh release view "$tag" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')"
+          [[ "$draft_id" =~ ^[0-9]+$ ]] || { echo 'Prepare the matching GitHub Release draft before building the candidate.' >&2; exit 1; }
+          draft="$(gh api "repos/$GH_REPO/releases/$draft_id")"
+          jq -e --arg tag "$tag" --arg candidate "$candidate" \
+            '.draft and .tag_name == $tag and .target_commitish == $candidate' <<< "$draft" >/dev/null
+          source_id="$draft_id"
+          source="$draft"
+          if [[ "$classics_tag" != "$tag" ]]; then
+            jq -e 'all(.assets[]; .name != "shiqu-classics.zip" and .name != "shiqu-classics-vectors.zip")' <<< "$draft" >/dev/null || {
+              echo 'This app draft reuses a published library and must not contain either classics ZIP.' >&2
+              exit 1
+            }
+            source_id="$(gh release view "$classics_tag" --json databaseId,isDraft --jq 'select(.isDraft | not) | .databaseId')"
+            [[ "$source_id" =~ ^[0-9]+$ ]]
+            source="$(gh api "repos/$GH_REPO/releases/$source_id")"
+            jq -e --arg tag "$classics_tag" '.draft == false and .tag_name == $tag' <<< "$source" >/dev/null
+            public_url="https://github.com/$GH_REPO/releases/download/$classics_tag"
+            public_checksums="$(curl --fail --silent --show-error --location --max-time 30 "$public_url/SHA256SUMS.txt")"
+          fi
+          mkdir release-assets
+          for resource in books vectors; do
+            name=shiqu-classics.zip
+            if [[ "$resource" == vectors ]]; then name=shiqu-classics-vectors.zip; fi
+            id="$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded" and .size > 0 and .size <= 536870912) | .id' <<< "$source")"
+            [[ "$id" =~ ^[0-9]+$ ]]
+            if [[ "$source_id" == "$draft_id" ]]; then
+              gh api "repos/$GH_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "release-assets/$name"
+            else
+              curl --fail --silent --show-error --location --max-time 180 --max-filesize 536870912 "$public_url/$name" > "release-assets/$name"
+              checksum="$(shasum -a 256 "release-assets/$name" | cut -d ' ' -f 1)"
+              public_checksum="$(awk -v name="$name" '$2 == name {print $1}' <<< "$public_checksums")"
+              test "$checksum" = "$public_checksum" || { echo "The public checksum for $classics_tag/$name does not match." >&2; exit 1; }
+            fi
+            printf '%s-id=%s\n' "$resource" "$id" >> "$GITHUB_OUTPUT"
+          done
+          printf 'draft-id=%s\ncandidate=%s\nsource-id=%s\nclassics-tag=%s\n' "$draft_id" "$candidate" "$source_id" "$classics_tag" >> "$GITHUB_OUTPUT"
+      - name: Verify the candidate receipt, source and vectors without Ollama
+        run: node scripts/build-classics-package.mjs verify release-assets
       - uses: actions/upload-artifact@v6
         with:
           name: shiqu-classics
-          path: release-assets/
+          path: release-assets/shiqu-classics*.zip
           if-no-files-found: error
       - name: Smoke-test the default npm package and download the candidate classics
         run: |
           pnpm build:npm
           pnpm npm:smoke --classics=release-assets/shiqu-classics.zip
-
-  vectors:
-    name: Build the optional precomputed vectors
-    needs: checks
-    if: ${{ !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.checks.result == 'skipped') || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'success')) }}
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - run: corepack enable pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Prepare local vectors and the independent vectors ZIP
-        shell: bash
-        run: |
-          ollama_dir="$RUNNER_TEMP/shiqu-ollama"
-          mkdir -p "$ollama_dir"
-          curl --fail --silent --show-error --location --retry 3 https://github.com/ollama/ollama/releases/download/v0.24.0/ollama-darwin.tgz --output "$ollama_dir/ollama.tgz"
-          (cd "$ollama_dir" && printf '%s\n' 'e6d5e8b4bc0cb2a35ff7901c58d81ca2170403a819c4726f58798155fa682e38  ollama.tgz' | shasum -a 256 -c -)
-          tar -xzf "$ollama_dir/ollama.tgz" -C "$ollama_dir"
-          ollama_bin="$(find "$ollama_dir" -type f -name ollama -print -quit)"
-          test -x "$ollama_bin"
-          export OLLAMA_MODELS="$ollama_dir/models" OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1
-          "$ollama_bin" serve > "$ollama_dir/server.log" 2>&1 &
-          ollama_pid=$!
-          trap 'status=$?; kill "$ollama_pid" 2>/dev/null || true; if [[ $status -ne 0 ]]; then tail -80 "$ollama_dir/server.log"; fi' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:11434/api/version
-          "$ollama_bin" pull qwen3-embedding:0.6b
-          node scripts/build-classics-vectors.mjs "$RUNNER_TEMP/story-card-vectors.sqlite"
-          node scripts/build-classics-package.mjs vectors release-assets "$RUNNER_TEMP/story-card-vectors.sqlite"
-          (cd release-assets && shasum -a 256 shiqu-classics-vectors.zip > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v6
-        with:
-          name: shiqu-classics-vectors
-          path: release-assets/
-          if-no-files-found: error
 
   build:
     name: Desktop / ${{ matrix.platform }} ${{ matrix.arch }}
@@ -208,15 +224,25 @@ jobs:
 
   release:
     name: Publish desktop release
-    needs: [build, classics, vectors]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.classics.result == 'success' && needs.vectors.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build, classics]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.classics.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: macos-15
+    timeout-minutes: 20
     permissions:
       contents: write
+    concurrency:
+      group: desktop-publish-${{ github.ref }}
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
+      DRAFT_ID: ${{ needs.classics.outputs.draft-id }}
+      CANDIDATE: ${{ needs.classics.outputs.candidate }}
+      SOURCE_ID: ${{ needs.classics.outputs.source-id }}
+      CLASSICS_TAG: ${{ needs.classics.outputs.classics-tag }}
+      BOOKS_ID: ${{ needs.classics.outputs.books-id }}
+      VECTORS_ID: ${{ needs.classics.outputs.vectors-id }}
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -224,34 +250,61 @@ jobs:
           path: release-assets
       - uses: actions/download-artifact@v7
         with:
-          name: shiqu-classics-vectors
-          path: release-vectors
-      - uses: actions/download-artifact@v7
-        with:
           pattern: shiqu-standard-*
           merge-multiple: true
           path: release-assets
-      - name: Verify all downloads and generate checksums
+      - name: Publish the verified draft and installers
         working-directory: release-assets
         run: |
-          test -s shiqu-standard-macos-arm64.dmg
-          test -s shiqu-standard-windows-x64-setup.exe
-          shasum -a 256 -c SHA256SUMS.txt
-          (cd ../release-vectors && shasum -a 256 -c SHA256SUMS.txt)
-          cp ../release-vectors/shiqu-classics-vectors.zip .
-          shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip shiqu-classics-vectors.zip > SHA256SUMS.txt
-      - name: Upload all installers before publishing
-        working-directory: release-assets
-        run: |
-          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/shiqu-release-draft"; then
-            if [[ "$(cat "$RUNNER_TEMP/shiqu-release-draft")" != true ]]; then
-              echo 'This release is already published; refusing to replace its downloads' >&2
-              exit 1
-            fi
-          else
-            gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "Shiqu $RELEASE_TAG" --generate-notes \
-              --notes 'Unsigned installers for macOS Apple Silicon (arm64, macOS 13.5+) and Windows x64 (Windows 10/11). Both desktop installers include Node 24. Windows supports OpenAI API, Gemini, and read-only mode and needs WebView2 (downloaded by the installer if missing). macOS apps are not notarized; Windows SmartScreen may show a warning. SHA-256 checksums for both installers are included in SHA256SUMS.txt.'
+          shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe > SHA256SUMS.txt
+          if [[ "$SOURCE_ID" == "$DRAFT_ID" ]]; then
+            shasum -a 256 shiqu-classics.zip shiqu-classics-vectors.zip >> SHA256SUMS.txt
           fi
-          gh release upload "$RELEASE_TAG" shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe shiqu-classics.zip shiqu-classics-vectors.zip SHA256SUMS.txt --clobber
-          gh release edit "$RELEASE_TAG" --draft=false
+          books_digest="sha256:$(shasum -a 256 shiqu-classics.zip | cut -d ' ' -f 1)"
+          vectors_digest="sha256:$(shasum -a 256 shiqu-classics-vectors.zip | cut -d ' ' -f 1)"
+          verify_draft() {
+            local draft source sum name public_checksums public_url
+            draft="$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")"
+            jq -e --arg tag "$RELEASE_TAG" --arg candidate "$CANDIDATE" \
+              '.draft and .tag_name == $tag and .target_commitish == $candidate' <<< "$draft" >/dev/null || return 1
+            source="$draft"
+            if [[ "$SOURCE_ID" != "$DRAFT_ID" ]]; then
+              jq -e 'all(.assets[]; .name != "shiqu-classics.zip" and .name != "shiqu-classics-vectors.zip")' <<< "$draft" >/dev/null || return 1
+              source="$(gh api "repos/$GH_REPO/releases/$SOURCE_ID")"
+              jq -e --arg tag "$CLASSICS_TAG" '.draft == false and .tag_name == $tag' <<< "$source" >/dev/null || return 1
+            fi
+            jq -e --arg books_id "$BOOKS_ID" --arg vectors_id "$VECTORS_ID" \
+              --arg books_digest "$books_digest" --arg vectors_digest "$vectors_digest" '
+              any(.assets[]; (.id | tostring) == $books_id and .name == "shiqu-classics.zip" and .digest == $books_digest) and
+              any(.assets[]; (.id | tostring) == $vectors_id and .name == "shiqu-classics-vectors.zip" and .digest == $vectors_digest)
+            ' <<< "$source" >/dev/null || { echo 'The validated books assets changed. Publication stopped.' >&2; return 1; }
+            if [[ "${1:-}" == complete ]]; then
+              if [[ "$SOURCE_ID" != "$DRAFT_ID" ]]; then
+                public_url="https://github.com/$GH_REPO/releases/download/$CLASSICS_TAG"
+                public_checksums="$(curl --fail --silent --show-error --location --max-time 30 "$public_url/SHA256SUMS.txt")"
+                [[ "$(awk '$2 == "shiqu-classics.zip" {print $1}' <<< "$public_checksums")" == "${books_digest#sha256:}" &&
+                   "$(awk '$2 == "shiqu-classics-vectors.zip" {print $1}' <<< "$public_checksums")" == "${vectors_digest#sha256:}" ]] || return 1
+              fi
+              while read -r sum name; do
+                jq -e --arg name "$name" --arg digest "sha256:$sum" \
+                  'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' <<< "$draft" >/dev/null || return 1
+              done < <(cat SHA256SUMS.txt; shasum -a 256 SHA256SUMS.txt)
+            fi
+          }
+          for name in shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe SHA256SUMS.txt; do
+            verify_draft
+            digest="sha256:$(shasum -a 256 "$name" | cut -d ' ' -f 1)"
+            asset="$(gh api "repos/$GH_REPO/releases/$DRAFT_ID" --jq ".assets[] | select(.name == \"$name\")")"
+            if [[ -n "$asset" ]]; then
+              jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest' <<< "$asset" >/dev/null || {
+                echo "$name already exists with different contents. Publication stopped." >&2
+                exit 1
+              }
+            else
+              curl --fail-with-body --silent --show-error --max-time 300 \
+                -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+                --data-binary "@$name" "https://uploads.github.com/repos/$GH_REPO/releases/$DRAFT_ID/assets?name=$name" >/dev/null
+            fi
+          done
+          verify_draft complete
+          gh api --method PATCH "repos/$GH_REPO/releases/$DRAFT_ID" -F draft=false >/dev/null

@@ -124,13 +124,20 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  const releaseWorkflow=await readFile('.github/workflows/desktop-release.yml','utf8');
  function job(workflow,name){return workflow.split('\n  '+name+':\n')[1].split(/\n {2}[a-z]+:\n/)[0];}
  function enabled(workflow,name,github,needs={}){const match=job(workflow,name).match(/^ {4}if: (.+)$/m);if(!match)return true;const condition=match[1].replace(/^\$\{\{ | \}\}$/g,'');return new Function('github','needs','cancelled','startsWith',`return (${condition});`)(github,needs,()=>false,(value,prefix)=>value.startsWith(prefix));}
- const needs={scope:{outputs:{native:'false'}},checks:{result:'success'},classics:{result:'success'},vectors:{result:'success'},build:{result:'success'}};
+ const needs={scope:{outputs:{native:'false'}},checks:{result:'success'},classics:{result:'success'},build:{result:'success'}};
  assert.match(ci,/name: Main CI/);assert.match(ci,/branches: \[main\]/);assert.match(ci,/pull_request:/);assert.match(ci,/workflow_dispatch:/);assert.match(ci,/workflow_call:/);
  assert.match(releaseWorkflow,/name: Desktop release/);assert.match(releaseWorkflow,/tags: \['v\*'\]/);assert.match(releaseWorkflow,/workflow_dispatch:/);assert.doesNotMatch(releaseWorkflow,/pull_request:|branches: \[main\]/);
  assert.match(job(releaseWorkflow,'checks'),/uses: \.\/\.github\/workflows\/main-ci\.yml/);
  assert.match(job(releaseWorkflow,'classics'),/needs: checks/);
  assert.match(job(releaseWorkflow,'build'),/needs: \[checks, classics\]/);
- assert.match(job(releaseWorkflow,'release'),/needs: \[build, classics, vectors\]/);
+ assert.match(job(releaseWorkflow,'classics'),/node scripts\/build-classics-package\.mjs verify release-assets/);
+ assert.match(job(releaseWorkflow,'classics'),/gh api "repos\/\$GH_REPO\/releases\/assets\/\$id"/);
+ assert.doesNotMatch(releaseWorkflow,/ollama.*pull|build-classics-vectors\.mjs/);
+ assert.match(job(releaseWorkflow,'release'),/needs: \[build, classics\]/);
+ assert.match(job(releaseWorkflow,'release'),/for name in shiqu-standard-macos-arm64\.dmg shiqu-standard-windows-x64-setup\.exe SHA256SUMS\.txt/);
+ assert.match(job(releaseWorkflow,'release'),/uploads\.github\.com\/repos\/\$GH_REPO\/releases\/\$DRAFT_ID\/assets/);
+ assert.match(job(releaseWorkflow,'release'),/verify_draft complete\n\s+gh api --method PATCH/);
+ assert.doesNotMatch(job(releaseWorkflow,'release'),/--clobber|gh release upload/);
  for(const [event,ref,native] of [['pull_request','refs/pull/1/merge',false],['push','refs/heads/main',false],['workflow_dispatch','refs/heads/main',false]]){
   const github={event_name:event,ref};
   assert.equal(enabled(ci,'scope',github,needs),true);assert.equal(enabled(ci,'javascript',github,needs),true);assert.equal(enabled(ci,'native',github,needs),native);assert.equal(enabled(ci,'checks',github,needs),true);
@@ -140,15 +147,11 @@ test('split CI and desktop release workflows keep their event gates and aggregat
   const runNeeds=event==='push'&&ref.startsWith('refs/tags/v')?{...needs,checks:{result:'skipped'}}:needs;
   assert.equal(enabled(releaseWorkflow,'checks',github,runNeeds),event==='workflow_dispatch');
   assert.equal(enabled(releaseWorkflow,'classics',github,runNeeds),build);
-  assert.equal(enabled(releaseWorkflow,'vectors',github,runNeeds),build);
   assert.equal(enabled(releaseWorkflow,'build',github,runNeeds),build);
   assert.equal(enabled(releaseWorkflow,'release',github,runNeeds),release);
   const incompleteClassics={...runNeeds,classics:{result:'failure'}};
   assert.equal(enabled(releaseWorkflow,'build',github,incompleteClassics),false);
   assert.equal(enabled(releaseWorkflow,'release',github,incompleteClassics),false);
-  const incompleteVectors={...runNeeds,vectors:{result:'failure'}};
-  assert.equal(enabled(releaseWorkflow,'build',github,incompleteVectors),build);
-  assert.equal(enabled(releaseWorkflow,'release',github,incompleteVectors),false);
  }
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{}}}),'scope failure requests native coverage');
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{native:'true'}}}));

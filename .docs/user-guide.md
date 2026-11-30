@@ -864,7 +864,7 @@ pnpm library:maintain --diagnostics /absolute/private-output/shiqu-diagnostics.j
 
 ### 安装古典书库
 
-在桌面控制台「本机与存储」打开「安装古典书库」，直接下载「原典和故事卡」。拾趣自动安装到当前用户的版本化原典目录，`--data-dir` 继续指向作品和媒体。
+在桌面控制台「本机与存储」打开「安装古典书库」，直接下载「原典和故事卡」。拾趣自动在线取得当前应用指定的书库版本，并安装到当前用户的版本化原典目录。升级程序时，如书库版本相同即可直接继续使用。`--data-dir` 继续指向作品和媒体。
 
 ```sh
 npx @apprun/shiqu books install

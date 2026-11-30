@@ -25,7 +25,7 @@ import type {StartupSkillRuntime} from './cli-skill.ts';
 import {agentSkillPreference} from './agent-skill.ts';
 import {stopCodexProcesses} from './codex-runner.ts';
 import {stopClaudeProcesses} from './claude-runner.ts';
-import {classicsResources} from './classics-paths.ts';
+import {classicsResourceVersion,classicsResources} from './classics-paths.ts';
 import {installClassics} from './classics-package.ts';
 import {artStyleSettings,artStyles,artStyleGroups} from '../lib/reader-styles.ts';
 import {discoveryThemePresets as themes} from '../lib/reader-discovery-themes.ts';
@@ -225,7 +225,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  const directory=context.host?.directory||resolve(value('data-dir')||variables.SHIQU_DATA_DIR||savedDesktopLibraryDirectory({variables,home:context.home})||locations.library);
  if(command==='books'&&(action==='install'||action==='install-vectors')){
   need(p.length===2,'INVALID_INPUT','Use books install or books install-vectors.');
-  try{return await installClassics({root,version:appVersion,settingsFile:locations.settings,worksDirectory:directory,resource:action==='install-vectors'?'vectors':'books'});}
+  try{return await installClassics({root,version:classicsResourceVersion(root),settingsFile:locations.settings,worksDirectory:directory,resource:action==='install-vectors'?'vectors':'books'});}
   catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装古典书库。',4);}
  }
  const classics=classicsResources(root,locations.settings);

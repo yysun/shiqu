@@ -5,6 +5,7 @@ import {build} from 'esbuild';
 import {mkdir,readFile,rm,writeFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {classicsResourceVersion} from '../server/classics-paths.ts';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export async function buildAgentCli(sourceRoot,target){return build({entryPoints:[path.join(sourceRoot,'server/agent-cli.ts')],outfile:path.join(target,'dist/server/agent-cli.js'),bundle:true,platform:'node',format:'esm',target:'node24',packages:'external',metafile:true});}
@@ -18,7 +19,7 @@ export async function stageDesktopResources(entry='server/desktop.ts',target=pat
  const dependencies=await buildDesktopEntries(root,target,entry);
  for(const dependency of dependencies)await copyRuntimePackage(dependency,root,target);
  await copyRuntimeAssets(root,target);
- await writeFile(path.join(target,'package.json'),JSON.stringify({name:'shiqu-desktop-runtime',version:JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version,private:true,type:'module',engines:{node:'>=24 <25'}},null,2)+'\n');
+ await writeFile(path.join(target,'package.json'),JSON.stringify({name:'shiqu-desktop-runtime',version:JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version,classicsVersion:classicsResourceVersion(root),private:true,type:'module',engines:{node:'>=24 <25'}},null,2)+'\n');
  await writeFile(path.join(target,'payload.json'),JSON.stringify({edition:'standard',nodeBundled:true,dependencies},null,2)+'\n');
  // 固定白名单禁止复制源码目录、环境文件或用户书库。
  return {target,dependencies};

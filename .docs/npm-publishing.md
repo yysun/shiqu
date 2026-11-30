@@ -1,6 +1,6 @@
 # npm release
 
-The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The same-version GitHub Release distributes classical sources and cards in `shiqu-classics.zip` and precomputed vectors in `shiqu-classics-vectors.zip`.
+The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The pinned classics GitHub Release distributes classical sources and cards in `shiqu-classics.zip` and precomputed vectors in `shiqu-classics-vectors.zip`.
 
 ## Build and verify
 
@@ -24,17 +24,45 @@ pnpm npm:smoke /absolute/path/to/apprun-shiqu-0.9.0.tgz
 
 Use `pnpm npm:smoke --offline` when the dependencies are already in the pnpm store.
 
+## Stage the classics version
+
+Keep the checked-in receipt when an application release keeps the existing corpus and model. Only prepare new ZIPs when the classics version changes. To prepare a new classics version, first commit the intended application version and corpus. The new classics version takes the first application release tag that publishes it. Run the pinned local Ollama with `qwen3-embedding:0.6b`, then use a temporary output directory:
+
+```bash
+nvm use
+pnpm install --frozen-lockfile
+work="$(mktemp -d)"
+pnpm exec node scripts/build-classics-vectors.mjs "$work/story-card-vectors.sqlite"
+pnpm exec node scripts/build-classics-package.mjs prepare "$work/assets" "$work/story-card-vectors.sqlite"
+pnpm exec node scripts/build-classics-package.mjs verify "$work/assets" "$work/assets/classics-release.json"
+cp "$work/assets/classics-release.json" .github/classics-release.json
+```
+
+You can supply a complete SQLite previously produced by the vectors command for the same corpus and model. Preparation checks its card coverage and never reads the selected works library. Commit `.github/classics-release.json` with the candidate. It records the source commit used for preparation, classics version, model identity, corpus and both package hashes. Keep those exact ZIPs available through signoff.
+
+Once Main CI has passed on the committed candidate, create the current application draft. Attach the two ZIPs when publishing a new classics version. For an application-only update, omit the asset arguments and keep the receipt pointing to the already published classics Release. Use the candidate SHA that includes the receipt:
+
+```bash
+version="$(node -p 'require("./package.json").version')"
+tag="v$version"
+candidate="$(git rev-parse HEAD)"
+gh release create "$tag" --draft --target "$candidate" --title "Shiqu $version" --generate-notes \
+  "$work/assets/shiqu-classics.zip" "$work/assets/shiqu-classics-vectors.zip"
+```
+
+Run **Desktop release** manually on that candidate and use its artifacts for signoff. Actions reads the current draft and verifies the exact ZIPs against the tracked receipt, the checked-out originals and the vector records. For an application-only release, Actions checks that both ZIPs and their published checksums are available at the existing classics tag. The candidate run leaves the draft unpublished. If the candidate changes before signoff, update the draft target to its new SHA and rerun qualification. If the corpus or version changes, prepare and commit a new receipt and stage the matching files. Keep the signed-off draft intact through tag publication. The tagged workflow checks the applicable asset IDs and hashes before publishing. It adds the native installers and public checksums to the current application draft. Existing classics ZIPs stay attached to their original Release.
+
 ## Publish from GitHub Actions
 
 Set the intended release version in the root `package.json` and update `CHANGELOG.md`. For a shared CLI / desktop release, keep `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the `shiqu-desktop` entry in `src-tauri/Cargo.lock` at the same version.
 
 Once [the workflow](../.github/workflows/publish-npm.yml) is on GitHub, a maintainer can configure **Trusted publishing** in the npm settings for `@apprun/shiqu`. Select GitHub Actions, enter owner `yysun`, repository `shiqu`, and workflow filename `publish-npm.yml`. Leave the environment field blank and enable direct publishing with `npm publish`. Complete the first successful publish within two days of creating the binding. See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
-Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the same-tag classics ZIP and checksum from the desktop release workflow before publishing that artifact with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
+Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the application Release and both pinned classics ZIPs and their checksums before publishing the tarball with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
 
 ## Publish locally
 
-Before publishing locally, verify that the same-version GitHub Release already serves the classics ZIP and its checksum. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
+Before publishing locally, verify that the application Release is public and the pinned classics Release serves both ZIPs and their checksums. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
 
 ```bash
 pnpm run npm:publish

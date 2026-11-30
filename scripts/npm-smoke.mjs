@@ -144,10 +144,11 @@ try {
   assert.equal(JSON.parse(absent.stdout).ok,false);
   await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
   if(classics){
-    const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings,destination=classicsInstallDirectory(settingsFile,source.version);
-    const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:source.version,SHIQU_SMOKE_CLASSICS_ARCHIVE:path.resolve(classics)}};
+    const classicsVersion=manifest.classicsVersion??manifest.version;
+    const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings,destination=classicsInstallDirectory(settingsFile,classicsVersion);
+    const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:classicsVersion,SHIQU_SMOKE_CLASSICS_ARCHIVE:path.resolve(classics)}};
     const installedClassics=receipt(['books','install','--data-dir',searchDirectory],90000,fixture);
-    assert.equal(installedClassics.version,source.version);
+    assert.equal(installedClassics.version,classicsVersion);
     assert.equal(installedClassics.directory,await realpath(destination));
     await assert.rejects(lstat(path.join(destination,'story-card-vectors.sqlite')),{code:'ENOENT'});
     assert.equal(receipt(['catalog','--data-dir',searchDirectory]).books.length,26);
@@ -158,7 +159,7 @@ try {
     if(vectors){
       fixture.env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
       const result=receipt(['books','install-vectors','--data-dir',searchDirectory],90000,fixture);
-      assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,source.version,'vectors')));
+      assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,classicsVersion,'vectors')));
       await lstat(path.join(result.directory,'story-card-vectors.sqlite'));
       await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
       console.log('Installed the separate vectors with the matching local Ollama model.');

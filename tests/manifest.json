@@ -3719,6 +3719,7 @@
       "gates": [],
       "covers": [
         "server/classics-package.ts",
+        "scripts/build-classics-package.mjs",
         "server/classics-paths.ts",
         "server/app.ts",
         "server/headless-cli.ts",

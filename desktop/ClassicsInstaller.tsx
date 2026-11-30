@@ -1,4 +1,4 @@
-// 原典和向量各自下载到程序管理的同版目录。
+// 原典和向量各自下载到程序管理的书库版本目录。
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
@@ -44,8 +44,8 @@ function ResourcePanel({resource,native,running,locked,setInstalling,onInstalled
  return <div className="backup-panel">
   <h3>{title}</h3>
   <p className="help">{vectors?'语义检索使用本机 Ollama 和 qwen3-embedding:0.6b。':'安装后可按书、章节和关键词查找。'}</p>
-  {status?.directory?<p className="backup-location"><strong>已安装 · 拾趣 {status.version}</strong> {status.directory}</p>:<>
-   {release?<p>拾趣 {release.version}{release.bytes===null?'':' · '+size(release.bytes)}</p>:<p className="help">{checking?'正在读取发行资源…':'下载版本及大小由桌面应用读取。'}</p>}
+  {status?.directory?<p className="backup-location"><strong>已安装 · 书库 {status.version}</strong> {status.directory}</p>:<>
+   {release?<p>书库 {release.version}{release.bytes===null?'':' · '+size(release.bytes)}</p>:<p className="help">{checking?'正在读取发行资源…':'下载版本及大小由桌面应用读取。'}</p>}
    {requiresBooks&&native&&<p className="help">先安装同版原典和故事卡，再下载预制向量。</p>}
    <div className="backup-actions"><button className="secondary" disabled={!native||locked||checking||requiresBooks} onClick={()=>void install()}>{error?`重试下载${title}`:`下载${title}`}</button></div>
   </>}
@@ -62,7 +62,7 @@ export function ClassicsInstaller({native,running,onClose}:{native:boolean;runni
  const onBooksInstalled=useRef(()=>setBooksInstalled(true)).current;
  const controls={native,running,locked:installing!==null,setInstalling};
  return <section className="card" aria-labelledby="classics-heading">
-  <div className="section-heading"><h2 id="classics-heading" ref={heading} tabIndex={-1}>安装古典书库</h2><p>拾趣从 GitHub 下载同版本资源。</p></div>
+  <div className="section-heading"><h2 id="classics-heading" ref={heading} tabIndex={-1}>安装古典书库</h2><p>从 GitHub 下载当前应用指定的书库版本。</p></div>
   <ResourcePanel resource="books" {...controls} onInstalled={onBooksInstalled}/>
   <ResourcePanel resource="vectors" {...controls} requiresBooks={!booksInstalled}/>
   <div className="save-row"><button className="secondary" disabled={installing!==null} onClick={onClose}>返回控制台</button></div>

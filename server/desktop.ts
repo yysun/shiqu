@@ -33,7 +33,7 @@ import {checkProviderVariables,runtimeConfiguration} from './provider-runtime.ts
 import {installDiagnostics,recordDiagnostic,safeErrorCode} from './diagnostics.ts';
 import {desktopBackupError,runDesktopBackupCommand} from './desktop-backups.ts';
 import {classicsReleaseInfo,installClassics} from './classics-package.ts';
-import {installedClassics} from './classics-paths.ts';
+import {classicsResourceVersion,installedClassics} from './classics-paths.ts';
 
 export const desktopSettings=systemSettingsSchema;
 export type DesktopSettings=z.infer<typeof desktopSettings>;
@@ -267,7 +267,7 @@ async function classicsMain(){
   try{
    if(line.length>40000)throw Error('古典书库请求太长。');
    const {operation,settingsFile,worksDirectory,resource}=schema.parse(JSON.parse(line));
-   const root=process.cwd(),version=JSON.parse(readFileSync(path.join(root,'package.json'),'utf8')).version;
+   const root=process.cwd(),version=classicsResourceVersion(root);
    if(operation==='status')send({result:{version,directory:installedClassics(settingsFile,version,resource)??null}});
    else if(operation==='info')send({result:await classicsReleaseInfo(version,settingsFile,fetch,resource)});
    else{

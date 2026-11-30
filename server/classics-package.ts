@@ -63,7 +63,7 @@ function checkedManifest(files:FileSet,version:string,resource:ClassicsResource)
  if(!raw)throw Error('找不到古典书库清单。');
  const manifest=packageSchema.parse(JSON.parse(Buffer.from(raw).toString('utf8')));
  if(manifest.resource!==resource)throw Error('古典书库资源类型不匹配。');
- if(manifest.version!==version)throw Error(`书库包版本 ${manifest.version} 与当前拾趣 ${version} 不匹配。`);
+ if(manifest.version!==version)throw Error(`书库包版本 ${manifest.version} 与所需书库版本 ${version} 不匹配。`);
  unique(manifest.files.map(file=>file.path));
  if(manifest.files.length!==files.size-1||manifest.files.some(file=>file.path===classicsManifest||!files.has(file.path)))throw Error('古典书库文件与清单不一致。');
  for(const {path:name,size,sha256} of manifest.files){
@@ -105,7 +105,8 @@ function matchesEmbedding(model:{digest:string;dimensions:number;encoding:string
  return model.digest===classicsEmbedding.digest&&model.dimensions===classicsEmbedding.dimensions&&model.encoding===classicsEmbedding.encoding;
 }
 
-function readArchive(zip:Buffer){
+function readArchive(bytes:Uint8Array){
+ const zip=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  // fflate 负责解压；先检查中央目录的类型、长度及路径，避免展开非普通文件。
  if(zip.length<22||zip.length>maxBytes)throw Error('古典书库 ZIP 大小不受支持。');
  let end=zip.length-22;
@@ -150,7 +151,7 @@ export function buildClassicsPackage(source:string,version:string){
  return packageZip(files,{resource:'books',version,books,corpus:corpus(files)});
 }
 
-export function buildClassicsVectorsPackage(vectors:string,source:string,version:string){
+export function inspectClassicsVectors(vectors:string){
  const data=new DatabaseSync(vectors,{readOnly:true});
  let books:Manifest['books'],model:Manifest['model'];
  try{
@@ -159,8 +160,28 @@ export function buildClassicsVectorsPackage(vectors:string,source:string,version
   const identities=data.prepare('SELECT DISTINCT identity FROM vectors').all();
   if(identities.length!==1)throw Error('发行向量必须来自同一模型。');
   const {name,digest,dimensions,encoding}=JSON.parse(String(identities[0].identity));model={name,digest,dimensions,encoding};
-  books=data.prepare('SELECT book_id AS id,edition,COUNT(*) AS cards FROM vectors GROUP BY book_id,edition ORDER BY book_id').all() as Manifest['books'];
+  if(!matchesEmbedding(model))throw Error('发行向量模型与当前版本不匹配。');
+  for(const row of data.prepare('SELECT dimensions,vector FROM vectors').iterate()){
+   if(row.dimensions!==dimensions||!(row.vector instanceof Uint8Array)||row.vector.length!==dimensions*4){
+    throw Error('发行向量维数或数据长度不正确。');
+   }
+   const bytes=new DataView(row.vector.buffer,row.vector.byteOffset,row.vector.byteLength);
+   let nonzero=false;
+   for(let offset=0;offset<bytes.byteLength;offset+=4){
+    const value=bytes.getFloat32(offset,true);
+    if(!Number.isFinite(value))throw Error('发行向量包含非有限值。');
+    nonzero||=value!==0;
+   }
+   if(!nonzero)throw Error('发行向量包含全零值。');
+  }
+  books=data.prepare('SELECT book_id AS id,edition,COUNT(*) AS cards FROM vectors GROUP BY book_id,edition ORDER BY book_id').all()
+   .map(({id,edition,cards})=>({id:String(id),edition:String(edition),cards:Number(cards)}));
  }finally{data.close();}
+ return {books,model};
+}
+
+export function buildClassicsVectorsPackage(vectors:string,source:string,version:string){
+ const {books,model}=inspectClassicsVectors(vectors);
  const library=readTree(source,['catalog.json','story-cards']);
  const metadata={resource:'vectors' as const,version,books,model,corpus:corpus(library)};
  for(const book of books){
@@ -171,6 +192,19 @@ export function buildClassicsVectorsPackage(vectors:string,source:string,version
  return packageZip(new Map([[classicsVectors,readFileSync(vectors)]]),metadata);
 }
 
+// 发布端复用安装校验，并核对原典与候选签入的全部源文件。
+export function verifyClassicsReleaseArchives(booksZip:Uint8Array,vectorsZip:Uint8Array,source:string,version:string){
+ const books=checkedManifest(readArchive(booksZip),version,'books');
+ const vectorFiles=readArchive(vectorsZip),vectors=checkedManifest(vectorFiles,version,'vectors');
+ verifyCorpus(books,vectors);
+ const committed=readTree(source,['catalog.json','source-notices.md','licenses','originals','story-cards']);
+ if(committed.size!==books.files.length||books.files.some(file=>{
+  const bytes=committed.get(file.path);
+  return !bytes||hash(bytes)!==file.sha256;
+ }))throw Error('原典 ZIP 与候选源码的文件不一致。');
+ return {vectors,vectorBytes:vectorFiles.get(classicsVectors)!};
+}
+
 const releaseUrl=(version:string,name:string)=>`https://github.com/yysun/shiqu/releases/download/v${version}/${name}`;
 async function releaseFile(url:string,fetcher:typeof fetch,method='GET'){
  const response=await fetcher(url,{method,signal:AbortSignal.timeout(method==='HEAD'?15000:10*60*1000)});
@@ -178,6 +212,7 @@ async function releaseFile(url:string,fetcher:typeof fetch,method='GET'){
  return response;
 }
 export async function classicsReleaseInfo(version:string,settingsFile:string,fetcher:typeof fetch=fetch,resource:ClassicsResource='books'){
+ if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
  const response=await releaseFile(releaseUrl(version,classicsAsset(resource)),fetcher,'HEAD');
  return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile,version,resource)??null};
 }
@@ -202,7 +237,7 @@ async function downloadArchive(version:string,resource:ClassicsResource,fetcher:
 
 export async function installClassics(options:{version:string;settingsFile:string;worksDirectory:string;root:string;resource?:ClassicsResource;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
  const {version,settingsFile,root,worksDirectory,resource='books',fetcher=fetch,progress=()=>{}}=options;
- if(!stableClassicsVersion(version))throw Error('只有正式版本支持下载古典书库。');
+ if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
  const target=classicsInstallDirectory(settingsFile,version,resource),state=path.dirname(target),directory=fileInfo(state);
  if(directory&&!directory.isDirectory())throw Error('古典书库资源目录无法使用。');
  const relative=(parent:string,child:string)=>{const rel=path.relative(parent,child);return !rel||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
