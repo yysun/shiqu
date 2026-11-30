@@ -3709,6 +3709,27 @@
       ]
     },
     {
+      "file": "tests/classics-package.test.mjs",
+      "groups": ["books", "storage"],
+      "level": "integration",
+      "cost": "standard",
+      "platforms": ["darwin", "linux", "win32"],
+      "suite": "unit",
+      "pr": "affected",
+      "gates": [],
+      "covers": [
+        "server/classics-package.ts",
+        "server/classics-paths.ts",
+        "server/app.ts",
+        "server/headless-cli.ts",
+        "server/local-books.ts",
+        "lib/reader-books.ts",
+        "lib/reader-api.ts",
+        "tests/fixtures/book-library.mjs",
+        "tests/fixtures/startup.mjs"
+      ]
+    },
+    {
       "file": "tests/story-card-embeddings.test.mjs",
       "groups": [
         "discovery",

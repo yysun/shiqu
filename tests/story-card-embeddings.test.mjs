@@ -70,6 +70,30 @@ test('取消构建不发布半成品；恢复书库后保留完整的用户向�
  restoreLibraryBackup(backup,restored);const recovered=new StoryCardEmbeddingStore(restored,fetcher);assert.equal((await recovered.status([{book,cards}])).books[0].ready,true);
 });
 
+test('预制只读向量跨安装时间复用，错摘要及变化的故事卡回退',async t=>{
+ const {directory,store,state,fetcher}=await setup(t),book={id:'soushen',edition:'a'.repeat(64)},cards=fixtureCards();
+ const settings={baseUrl:'http://127.0.0.1:11434',model:'embed-a',enabled:true};
+ store.saveSettings(settings);
+ const signal=new AbortController().signal;
+ await store.build(book,cards,signal,()=>{});
+ const published=new DatabaseSync(store.file);
+ try{published.exec('DROP TABLE settings');}finally{published.close();}
+ const original=await readFile(store.file),consumer=new StoryCardEmbeddingStore(path.join(directory,'works'),fetcher,store.file);
+ consumer.saveSettings(settings);
+ state.modified='另一安装时间';state.calls.length=0;
+ assert.deepEqual(consumer.indexedBooks(),[book.id]);
+ assert.equal((await consumer.status([{book,cards}])).books[0].ready,true);
+ assert.equal((await consumer.scores(book,cards,'找一篇求雨故事',signal)).size,2);
+ assert.equal(state.calls.length,1);
+ assert.equal((await consumer.scores(book,[{...cards[0],summary:'改变卡片内容'}],'找一篇求雨故事',signal)),null);
+ state.digest='different';
+ assert.equal((await consumer.scores(book,cards,'找一篇求雨故事',signal)),null);
+ assert.equal(state.calls.length,1);
+ assert.deepEqual(await readFile(store.file),original);
+ const user=new DatabaseSync(consumer.file,{readOnly:true});
+ try{assert.equal(user.prepare('SELECT COUNT(*) AS count FROM vectors').get().count,0);}finally{user.close();}
+});
+
 test('正式 reader API 提供设置、逐书建库、章节和精确故事检索',async t=>{
  const directory=await mkdtemp(path.join(tmpdir(),'shiqu-card-api-'));
  t.after(()=>rm(directory,{recursive:true,force:true}));

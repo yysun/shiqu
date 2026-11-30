@@ -1,6 +1,6 @@
 # npm release
 
-The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The checkout remains private; publish the generated tarball, which contains only the browser runtime and book resources.
+The public package is **`@apprun/shiqu`**, with command **`shiqu`**. The generated tarball contains the browser runtime. The same-version GitHub Release distributes classical sources and cards in `shiqu-classics.zip` and precomputed vectors in `shiqu-classics-vectors.zip`.
 
 ## Build and verify
 
@@ -14,7 +14,7 @@ pnpm build:npm
 pnpm npm:smoke
 ```
 
-`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The book sources and their notices are included; `.env`, local databases/media, source maps, desktop resources, and checkout metadata are excluded. The build does not package the desktop app.
+`build:npm` creates `outputs/npm/package/` and `outputs/npm/apprun-shiqu-<version>.tgz`. The staged manifest derives its public name from root `publishConfig.name`, version/engines from the root manifest, and dependencies from the backend bundle's external imports. It has no development dependencies or install/build hooks. The default tarball excludes classical books, vectors, `.env`, local databases/media, source maps, desktop resources, and checkout metadata.
 
 `npm:smoke` installs the actual tarball into a temporary directory using pnpm, then invokes the installed executable directly from an unrelated directory. It needs access to the npm registry or a populated pnpm store. It checks the packaged assets/book sources, HTTP/API, configuration, persistence after restart, desktop-compatible library discovery, first-run non-interactive errors, access boundaries, and clean shutdown without invoking a generation provider. Pass a tarball path to check a specific artifact:
 
@@ -30,11 +30,11 @@ Set the intended release version in the root `package.json` and update `CHANGELO
 
 Once [the workflow](../.github/workflows/publish-npm.yml) is on GitHub, a maintainer can configure **Trusted publishing** in the npm settings for `@apprun/shiqu`. Select GitHub Actions, enter owner `yysun`, repository `shiqu`, and workflow filename `publish-npm.yml`. Leave the environment field blank and enable direct publishing with `npm publish`. Complete the first successful publish within two days of creating the binding. See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
-Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball, then publishes that same artifact with OIDC. The npm and desktop workflows run independently, so check both results for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
+Qualify the candidate with the full automatic regression suite before tagging. Push a new `vX.Y.Z` tag from a checkout with the local pre-push hook installed. The hook runs `pnpm release:check` against the tagged commit in an isolated checkout. GitHub Actions checks the tag against the package version, builds and smoke-tests the CLI tarball. It waits for the same-tag classics ZIP and checksum from the desktop release workflow before publishing that artifact with OIDC. Check both workflows for a shared release. After the first publish, verify `npm view @apprun/shiqu@X.Y.Z dist.integrity` against the SHA-512 digest of the tarball uploaded by the workflow.
 
 ## Publish locally
 
-Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
+Before publishing locally, verify that the same-version GitHub Release already serves the classics ZIP and its checksum. Commit the release changes and use the configured publication branch (pnpm defaults to `main`). The release command retains pnpm's clean-working-tree and branch checks, including for dry runs. Authenticate to npm with an account authorized to publish under `@apprun`, then use the local release command:
 
 ```bash
 pnpm run npm:publish

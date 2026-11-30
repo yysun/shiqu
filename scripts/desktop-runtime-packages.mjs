@@ -19,5 +19,5 @@ export async function copyRuntimePackage(name,from,directory,ancestors=new Set()
 }
 
 // 固定资源清单供正式暂存与隔离搬迁测试共用；不复制工作目录或私有书库。
-export const desktopRuntimeAssets=[['dist/client','dist/client'],['data/library','data/library'],['data/export-fonts','data/export-fonts'],['drizzle','drizzle'],['docker/seed.sql','docker/seed.sql'],['skills/shiqu','skills/shiqu']];
+export const desktopRuntimeAssets=[['dist/client','dist/client'],['data/export-fonts','data/export-fonts'],['drizzle','drizzle'],['docker/seed.sql','docker/seed.sql'],['skills/shiqu','skills/shiqu']];
 export async function copyRuntimeAssets(root,directory){for(const [source,destination]of desktopRuntimeAssets){await mkdir(path.dirname(path.join(directory,destination)),{recursive:true});await cp(path.join(root,source),path.join(directory,destination),{recursive:true,dereference:true});}}

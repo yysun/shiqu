@@ -28,6 +28,7 @@ const rules=[
  [/^server\/(?:app|http|media)\.ts$/,['storage','production','reader','media']],
  [/^server\/(?:local-books|local-book-[\w-]+|local-source-[\w-]+|story-reading-inputs)\.ts$/,['books','discovery']],
  [/^server\/(?:local-story-search|local-story-events|local-story-segmentation|story-card-embeddings|story-index-paths)\.ts$/,['books','discovery']],
+ [/^server\/classics-(?:package|paths)\.ts$/,['books','discovery','desktop','startup','safety'],true],
  [/^server\/(?:agent-cli|agent-skill)\.ts$/,['tooling','startup']],
  [/^server\/provider-settings-access\.ts$/,['startup','providers','desktop'],true],
  [/^server\/(?:local-story-discovery|story-discovery-[\w-]+|story-theme-matching|story-token-budget)\.ts$/,['discovery']],
@@ -62,6 +63,7 @@ const rules=[
  [/^lib\/(?:reader-home|reader-navigation|reader-production-client|reader-request|reader-snapshots|reader-styles|reader-prompt-format|reader-prompt-records|reader-random-id|shelf-[\w-]+|content|utils)\.ts$/,['reader']],
  // 已知独立工具按责任域运行。
  [/^scripts\/export-story\.mjs$/,['media','tooling']],
+ [/^scripts\/classics-smoke-transport\.mjs$/,['books','desktop','tooling']],
  [/^scripts\/(?:desktop-node|desktop-resources|desktop-smoke)\.mjs$/,['desktop'],true],
  [/^scripts\/eval-story-discovery\.mjs$/,['discovery']],
  [/^scripts\/(?:prepare-reading-blocks|experiment-soushen-search|build-chapter-story-cards)\.mjs$/,['books','discovery']],
@@ -72,6 +74,7 @@ const rules=[
  [/^scripts\/(?:run-tests|test-books|test-providers|test-story-e2e)\.mjs$/,['safety','tooling']],
  [/^scripts\/library-maintenance\.mjs$/,['storage','startup','tooling'],true],
  [/^scripts\/(?:build|build-npm|npm-smoke|publish-npm)\.mjs$/,['tooling','startup']],
+ [/^scripts\/build-classics-(?:vectors|package)\.mjs$/,['books','tooling']],
  [/^scripts\/desktop-runtime-packages\.mjs$/,['desktop','tooling'],true],
 ];
 function documentation(file){

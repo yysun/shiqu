@@ -4,6 +4,8 @@
 
 技能、CLI、桌面与开发后端共用已保存的生成设置。书库路径和端口可在启动时指定。尚未保存服务的 macOS 或 Linux CLI 默认使用已登录的 Codex 订阅。修改设置后，运行服务的新生产步骤和下一次 CLI 执行会读取新配置；书库空闲时普通命令自动启动本机服务。桌面或浏览器已经打开同一书库时，技能使用同一个服务查询、制作、导入和编辑。桌面也可接入 CLI 启动的同版服务。空闲可在线备份。
 
+需要按固定原典查书时，可运行 `npx @apprun/shiqu books install`，安装与当前拾趣匹配的可选书库。需要语义检索时，先配置本机 Ollama 和 `qwen3-embedding:0.6b`，再执行 `npx @apprun/shiqu books install-vectors`。客户端继续使用原有作品数据目录，已运行的服务重启后读取新的原典位置。源码示例使用 `pnpm cli books install`。
+
 保存设置草稿、重新推荐或确认制作时，从 `stories get ID` 同时读取 `intake.generation` 和 `intake.draftToken`，在命令的 JSON 输入中分别传入 `generation` 和 `draftToken`。如遇冲突，先查看最新草稿并确定采用哪个版本。
 
 使用 `themes` 查看当前预设。例如用「复仇始末」按完整定义查找有报复行动的故事。输入自己的主题或情节时，使用 `themeInput: "custom"`。

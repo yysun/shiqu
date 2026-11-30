@@ -106,6 +106,58 @@ pub fn backup_operation(root: &Path, request: Value) -> Result<Value, String> {
     backup_operation_with_node(Path::new(&node.path), root, request)
 }
 
+// 原典进度和最终回执由本机安装子进程逐行发送。
+pub fn classics_operation(
+    root: &Path,
+    request: Value,
+    progress: impl Fn(&Value),
+) -> Result<Value, String> {
+    let node = node_info("", root)?;
+    let mut child = command(Path::new(&node.path))
+        .arg("--no-warnings")
+        .arg(root.join("dist/server/desktop.js"))
+        .arg("--classics")
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "无法启动古典书库安装进程。")?;
+
+    let result = (|| -> Result<Value, String> {
+        child
+            .stdin
+            .take()
+            .ok_or("无法打开安装输入。")?
+            .write_all(format!("{request}\n").as_bytes())
+            .map_err(|_| "无法发送安装请求。")?;
+        let output = child.stdout.take().ok_or("无法打开安装结果。")?;
+        let mut result = None;
+        for line in BufReader::new(output).lines() {
+            let mut frame: Value = serde_json::from_str(&line.map_err(|_| "无法读取安装结果。")?)
+                .map_err(|_| "安装结果格式无效。")?;
+            if let Some(error) = frame["error"].as_str() {
+                return Err(error.into());
+            }
+            if let Some(value) = frame.get("progress") {
+                progress(value);
+            }
+            if let Some(value) = frame.get_mut("result") {
+                result = Some(value.take());
+            }
+        }
+        result.ok_or("安装结果缺失。".into())
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|_| "古典书库安装进程已中断。")?;
+    if result.is_ok() && !status.success() {
+        return Err("古典书库安装进程已中断。".into());
+    }
+    result
+}
+
 fn backup_operation_with_node(node: &Path, root: &Path, request: Value) -> Result<Value, String> {
     let mut child = command(node)
         .arg("--no-warnings")
@@ -543,9 +595,8 @@ mod tests {
     }
     #[test]
     fn backup_bridge_sends_single_private_request_and_returns_failure() {
-        let resources =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/resources/runtime");
-        let node = node_info("", &resources).unwrap();
+        // 此用例验证私有进程协议，内置 Node 完整性由单独的用例覆盖。
+        let node = Path::new(if cfg!(windows) { "node.exe" } else { "node" });
         let root = std::env::temp_dir().join(format!("shiqu-backup-test-{}", std::process::id()));
         let server = root.join("dist/server");
         fs::create_dir_all(&server).unwrap();
@@ -557,7 +608,6 @@ if (process.argv[2] !== '--library-maintenance' || process.env.OPENAI_API_KEY) p
 console.log(JSON.stringify(request.operation === 'list' ? {result: request} : {error: '备份损坏'}));"#,
         )
         .unwrap();
-        let node = Path::new(&node.path);
         let request = json!({"operation":"list","library":root.join("隔离的 书库")});
         let result = backup_operation_with_node(node, &root, request.clone());
         let error = backup_operation_with_node(node, &root, json!({"operation":"verify"}));

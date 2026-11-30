@@ -1,6 +1,7 @@
 // Read whole local books, assign deterministic citation units, and resolve receipts exactly.
 // Unit lookup verifies a story anchor; generation also saves its complete chapters so anchors cannot truncate a story.
 import path from 'node:path';
+import {existsSync,readFileSync} from 'node:fs';
 import {readFile,realpath,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {ReaderError,selectionSchema} from '../lib/reader-model.ts';
@@ -23,6 +24,7 @@ import {parseErkeVolume} from './local-book-erke.ts';
 import {parseWygVolume} from './local-book-wyg.ts';
 import {parseAdditionalSections,additionalBookSpecs,localLines,supplementBody,chapterNumber} from './local-book-parsers.ts';
 import {correctShishuo} from './local-book-corrections.ts';
+import {sourceClassics} from './classics-paths.ts';
 
 export type LocalUnit={id:string;text:string;narrative?:boolean;unreadable?:boolean;url?:string;provider?:string};
 export type LocalSection={id:string;title:string;units:LocalUnit[];url?:string;provider?:string;sourceBreaks?:ReadonlySet<string>};
@@ -31,7 +33,7 @@ export type LocalBook={id:string;title:string;edition:string;url:string;provider
 const aliases:Record<string,string>=Object.fromEntries(readerBooks.flatMap(book=>[[book.id,book.id],[book.title,book.id]]));
 // Normalize legacy chapter labels only. Never convert source body glyphs.
 const simplifiedLabel=Converter({from:'t',to:'cn'});
-function unavailable(){return new ReaderError(503,'本地书库文件缺失或版本校验失败，请检查随应用发布的书籍资料。');}
+function unavailable(){return new ReaderError(503,'古典书库未安装或原文校验失败。请在桌面工作台安装对应书库，或运行 books install 后重启服务。');}
 function invalid(){return new ReaderError(400,'本地出处无法核对，请重新按主题选择故事。');}
 export function originalBody(raw:string,provider:string){
  let text=raw.replace(/^\uFEFF/,'');
@@ -64,16 +66,23 @@ export function parseLocalSections(id:string,text:string):LocalSection[]{
  });
 }
 export class LocalBooks{
- private directory:string;
+ readonly directory:string;
  private cache=new Map<string,Promise<LocalBook>>();
  private importedCache=new Map<string,{stamp:string;promise:Promise<LocalBook>}>();
  readonly imported:ImportedBooks;
  readonly storySearch?:LocalStorySearch;
- constructor(root:string,storySearch?:LocalStorySearch,dataDirectory?:string){this.directory=path.resolve(root,'data/library');this.storySearch=storySearch;this.imported=new ImportedBooks(dataDirectory?path.resolve(dataDirectory):this.directory);}
+ constructor(root:string,storySearch?:LocalStorySearch,dataDirectory?:string,directory=sourceClassics(root)){this.directory=directory;this.storySearch=storySearch;this.imported=new ImportedBooks(dataDirectory?path.resolve(dataDirectory):this.directory);}
+ availableBooks(){
+  try{
+   const {books}=JSON.parse(readFileSync(path.join(this.directory,'catalog.json'),'utf8')) as {books:BookEntry[]};
+   const available=new Set(books.filter(entry=>typeof entry.originalFile==='string'&&existsSync(path.join(this.directory,entry.originalFile))).map(entry=>entry.id));
+   return readerBooks.filter(book=>available.has(book.id));
+  }catch{return [];}
+ }
  async semanticIndexBooks(){
   const search=this.storySearch,store=search?.embeddings;
   if(!search||!store||!store.exists()||!store.settings().enabled)return [];
-  const installed=new Set(store.indexedBooks()),imported=await this.imported.list(),eligible=[...readerBooks.filter(({id})=>installed.has(id)).map(({id})=>id),...imported.filter(book=>book.status==='ready'&&installed.has(book.id)).map(({id})=>id)];
+  const installed=new Set(store.indexedBooks()),imported=await this.imported.list(),eligible=[...this.availableBooks().filter(({id})=>installed.has(id)).map(({id})=>id),...imported.filter(book=>book.status==='ready'&&installed.has(book.id)).map(({id})=>id)];
   const books=await Promise.all(eligible.map(async id=>{
    try{const book=await this.book(selectionSchema.parse({bookId:id,theme:'目录'}));return book?{book,cards:await search.indexableCards(book)}:null;}catch{return null;}
   }));

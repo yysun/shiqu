@@ -71,6 +71,19 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
+      - name: Wait for the matching public classics asset
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          release="https://github.com/yysun/shiqu/releases/download/$RELEASE_TAG"
+          for attempt in $(seq 1 100); do
+            if curl -fsSL --max-time 15 "$release/SHA256SUMS.txt" | grep -Eq '^[a-f0-9]{64} +shiqu-classics\.zip$' && curl -fsSLI --max-time 15 "$release/shiqu-classics.zip" >/dev/null; then
+              exit 0
+            fi
+            sleep 30
+          done
+          echo 'The matching public classics asset is unavailable. Retry publishing after Desktop release completes.' >&2
+          exit 1
       - name: Publish through npm Trusted Publishing
         env:
           TARBALL: ${{ needs.build.outputs.tarball }}
