@@ -16,7 +16,7 @@ export type EmbeddingBook={id:string;edition:string};
 type ModelIdentity={name:string;digest:string;modifiedAt:string;dimensions:number;encoding:string};
 type ModelProbe={at:number;identity?:ModelIdentity;models:string[]};
 type StoredVector={bookId:string;edition:string;cardKey:string;cardHash:string;sourceKey:string;title:string;summary:string;identity:ModelIdentity;vector:Float32Array};
-type IndexRow={card_key:string;card_hash:string;source_key:string;vector:Uint8Array};
+type IndexRow={card_key:string;card_hash:string;source_key:string;vector?:Uint8Array};
 const tagsSchema=z.object({models:z.array(z.object({name:z.string().min(1),digest:z.string().min(1),modified_at:z.string().min(1)}))});
 const showSchema=z.object({capabilities:z.array(z.string()).optional(),model_info:z.record(z.string(),z.unknown()).optional(),modified_at:z.string().optional()});
 const embedSchema=z.object({embeddings:z.array(z.array(z.number().finite()).min(1)).min(1)});
@@ -76,7 +76,7 @@ export class StoryCardEmbeddingStore{
   const settings=this.settings();let identity:ModelIdentity|undefined,models:string[]=[],available=false,error='';
   try{const current=await this.models(settings);identity=current.identity;models=current.models;available=!!identity;if(!identity)error=current.models.length?`未找到所选 Embedding 模型「${settings.model}」。`: 'Ollama 中没有已安装的 Embedding 模型。';}catch(reason){error=reason instanceof Error?reason.message:'无法连接本地 Ollama。';}
   const rows=books.map(({book,cards})=>{
-   const indexedCount=identity?this.compatibleRows(book,cards,identity).size:0,ready=cards.length>0&&indexedCount===cards.length;
+   const indexedCount=identity?this.compatibleRows(book,cards,identity,false).size:0,ready=cards.length>0&&indexedCount===cards.length;
    return {id:book.id,cardCount:cards.length,indexedCount,ready,reason:!cards.length?'没有可核对的故事卡':ready?'':identity?'索引需要更新':error||'尚未连接 Embedding 模型'};
   });
   return {settings,available,error,models,model:identity?{name:identity.name,digest:identity.digest,dimensions:identity.dimensions,modifiedAt:identity.modifiedAt}:null,books:rows};
@@ -125,12 +125,13 @@ export class StoryCardEmbeddingStore{
   const settings=this.settings();if(!settings.enabled)return null;
   let identity:ModelIdentity|undefined;try{identity=(await this.models(settings,signal)).identity;}catch{return null;}
   if(!identity)return null;
-  const rows=this.compatibleRows(book,cards,identity);
+  const rows=this.compatibleRows(book,cards,identity,true);
   if(!rows.size)return null;
   const needle=await this.embed(settings,encodeQuery(query),signal);if(needle.length!==identity.dimensions)return null;
   const result=new Map<string,number>(),needleNorm=Math.sqrt(needle.reduce((sum,value)=>sum+value*value,0));
   if(!needleNorm)return result;
   for(const row of rows.values()){
+   if(!row.vector)continue;
    const vector=new Float32Array(row.vector.slice().buffer);let dot=0,vectorNorm=0;
    if(!vector.every(Number.isFinite))continue;
    for(let i=0;i<vector.length;i++){dot+=vector[i]*needle[i];vectorNorm+=vector[i]*vector[i];}
@@ -147,17 +148,18 @@ export class StoryCardEmbeddingStore{
   try{
    const db=new DatabaseSync(this.packaged,{readOnly:true});
    try{read(db,true);}finally{db.close();}
-  }catch{/* 原典目录离线或向量损坏时保留文字检索。 */}
+  }catch{/* 预制向量损坏时保留文字检索及自建索引。 */}
  }
- private compatibleRows(book:EmbeddingBook,cards:IndexableCard[],identity:ModelIdentity){
+ private compatibleRows(book:EmbeddingBook,cards:IndexableCard[],identity:ModelIdentity,includeVectors:boolean){
   const results=new Map<string,IndexRow>();
   if(!cards.length)return results;
   const current=new Map(cards.map(card=>[card.id,storyCardVectorHash(book.edition,card)]));
   this.readIndexes((db,official)=>{
    const match=official?`json_valid(identity) AND json_extract(identity,'$.digest')=? AND json_extract(identity,'$.encoding')=?`:'identity=?';
-   const rows=db.prepare(`SELECT card_key,card_hash,source_key,vector FROM vectors WHERE book_id=? AND edition=? AND dimensions=? AND ${match}`)
-    .all(book.id,book.edition,identity.dimensions,...(official?[identity.digest,identity.encoding]:[modelStamp(identity)])) as IndexRow[];
-   for(const row of rows)if(!results.has(row.card_key)&&current.get(row.card_key)===row.card_hash&&row.vector instanceof Uint8Array&&row.vector.byteLength===identity.dimensions*4)results.set(row.card_key,row);
+   // 状态查询只核对索引元数据，实际检索才读取向量字节。
+   const rows=db.prepare(`SELECT card_key,card_hash,source_key${includeVectors?',vector':''} FROM vectors WHERE book_id=? AND edition=? AND dimensions=? AND typeof(vector)='blob' AND length(vector)=? AND ${match}`)
+    .all(book.id,book.edition,identity.dimensions,identity.dimensions*4,...(official?[identity.digest,identity.encoding]:[modelStamp(identity)])) as IndexRow[];
+   for(const row of rows)if(!results.has(row.card_key)&&current.get(row.card_key)===row.card_hash)results.set(row.card_key,row);
   });
   return results;
  }

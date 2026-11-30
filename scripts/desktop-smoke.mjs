@@ -72,9 +72,11 @@ try{
  const headers={};
  const page=await request(origin);assert.equal(page.status,200);assert.ok(page.headers.get('content-type')?.startsWith('text/html'));await page.body?.cancel();
  assert.equal((await request(origin+'/api/reader/sessions')).status,200);
- const catalog=await request(origin+'/api/reader/books/catalog');
- assert.equal(catalog.status,200);
- assert.equal((await catalog.json()).books.length,26);
+ const catalog=JSON.parse(await readFile(path.join(root,'data/library/catalog.json'),'utf8'));
+ assert.equal(catalog.books.length,26);
+ const contents=await request(origin+'/api/reader/books/zhuangzi/contents?view=chapters');
+ assert.equal(contents.status,200);
+ assert.ok((await contents.json()).entries.length>0);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions',{headers})).json(),[],'Fresh libraries must contain no stories');
  assert.equal((await request(origin+'/desktop/settings',{headers})).status,404);
  const provider=await (await request(origin+'/api/reader/status',{headers})).json();assert.equal(provider.configured,false);
@@ -91,15 +93,13 @@ try{
   env.SHIQU_SMOKE_CLASSICS_VECTORS=path.resolve(vectors);
   assert.equal(classics('info').bytes,(await lstat(vectors)).size);
   const result=classics('install',{worksDirectory:settings.dataDirectory});
-  const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version,'vectors');
+  const expected=classicsInstallDirectory(desktopLibraryPaths({home,variables:env}).settings,status.version);
   assert.equal(result.directory,await realpath(expected));
   assert.equal(classics('status').directory,result.directory);
   assert.equal(classics('status').available,true);
  }
  const second=await start(settings);assert.equal(second.url,origin);assert.equal((await request(origin+'/api/reader/sessions')).status,200);
  assert.deepEqual(await (await request(origin+'/api/reader/sessions')).json(),[]);
- const books=await (await request(origin+'/api/reader/books/catalog')).json();
- assert.equal(books.books.length,26);
  {
   const response=await request(origin+'/api/reader/books/zhuangzi/search?mode=story&q='+encodeURIComponent('庖丁为文惠君解牛'));
   assert.equal(response.status,200);
@@ -111,5 +111,5 @@ try{
   assert.match((await original.json()).text,/庖丁/);
  }
  await stop();
- console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,bundledBooks:books.books.length,installedVectors:!!vectors,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
+ console.log(JSON.stringify({edition:payload.edition,node:process.version,relocated:true,nodeBundled:true,systemNodeOnPath:false,bundledBooks:catalog.books.length,installedVectors:!!vectors,emptyLibrary:true,directAccess:true,lanAccessible,restart:true,shutdown:true,paidCalls:0}));
 }finally{await stop();await rm(temporary,{recursive:true,force:true});}

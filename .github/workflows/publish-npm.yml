@@ -71,19 +71,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}
-      - name: Wait for the application release
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          releases=https://github.com/yysun/shiqu/releases/download
-          for attempt in $(seq 1 100); do
-            if curl -fsSL --max-time 15 "$releases/$RELEASE_TAG/SHA256SUMS.txt" >/dev/null; then
-              exit 0
-            fi
-            sleep 30
-          done
-          echo 'The application release is unavailable. Retry publishing after Desktop release completes.' >&2
-          exit 1
       - name: Publish through npm Trusted Publishing
         env:
           TARBALL: ${{ needs.build.outputs.tarball }}

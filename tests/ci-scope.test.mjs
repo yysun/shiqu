@@ -133,14 +133,13 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  assert.match(job(releaseWorkflow,'build'),/needs: checks/);
  assert.match(job(releaseWorkflow,'release'),/needs: build/);
  assert.doesNotMatch(releaseWorkflow+npmWorkflow,/build-classics|classics-release|curl[^\n]*shiqu-classics/);
- assert.match(job(releaseWorkflow,'release'),/all\(\.assets\[\]; \.name != "shiqu-classics\.zip" and \.name != "shiqu-classics-vectors\.zip"\)/);
  assert.match(vectorsWorkflow,/node scripts\/build-classics-package\.mjs verify verified/);
  assert.match(vectorsWorkflow,/gh api "repos\/\$GH_REPO\/releases\/assets\/\$id"/);
  assert.doesNotMatch(vectorsWorkflow,/gh api --method PATCH|gh release edit|ollama.*pull|build-classics-vectors\.mjs/);
- assert.match(job(releaseWorkflow,'release'),/for name in shiqu-standard-macos-arm64\.dmg shiqu-standard-windows-x64-setup\.exe SHA256SUMS\.txt/);
- assert.match(job(releaseWorkflow,'release'),/uploads\.github\.com\/repos\/\$GH_REPO\/releases\/\$DRAFT_ID\/assets/);
- assert.match(job(releaseWorkflow,'release'),/verify_draft complete\n\s+gh api --method PATCH/);
- assert.doesNotMatch(job(releaseWorkflow,'release'),/--clobber|gh release upload/);
+ assert.match(job(releaseWorkflow,'release'),/gh release create "\$RELEASE_TAG" --verify-tag --draft/);
+ assert.match(job(releaseWorkflow,'release'),/already published; refusing to replace its downloads/);
+ assert.match(job(releaseWorkflow,'release'),/gh release upload "\$RELEASE_TAG" shiqu-standard-macos-arm64\.dmg shiqu-standard-windows-x64-setup\.exe SHA256SUMS\.txt[^\n]*\n\s+gh release edit "\$RELEASE_TAG" --draft=false/);
+ assert.doesNotMatch(npmWorkflow,/releases\/download|Wait for the application release/);
  for(const [event,ref,native] of [['pull_request','refs/pull/1/merge',false],['push','refs/heads/main',false],['workflow_dispatch','refs/heads/main',false]]){
   const github={event_name:event,ref};
   assert.equal(enabled(ci,'scope',github,needs),true);assert.equal(enabled(ci,'javascript',github,needs),true);assert.equal(enabled(ci,'native',github,needs),native);assert.equal(enabled(ci,'checks',github,needs),true);

@@ -62,7 +62,7 @@ test('runner uses ChatGPT auth, isolated stdin jobs, effective tool restrictions
  assert.equal((await defaultHome.status()).configured,true);
  assert.equal((await defaultHome.run({instructions:'Return JSON only',prompt:'test'})).model,'test-codex-model');
  const defaults=(await ordinary.log()).filter(item=>item.args);
- assert.ok(defaults.length>0);assert.ok(defaults.every(process=>process.home===undefined));
+ assert.ok(defaults.length>0);assert.ok(defaults.every(process=>process.home==='/legacy-codex-home'));
 });
 test('signed-out and API-key Codex logins never start inference or fall back to an API key',async t=>{
  for(const mode of ['signed-out','api-key']){

@@ -146,7 +146,7 @@ try {
     const settingsFile=desktopLibraryPaths({home,variables:runtimeEnv}).settings;
     const fixture={node:['--import',new URL('./classics-smoke-transport.mjs',import.meta.url).href],env:{SHIQU_SMOKE_CLASSICS_VERSION:classicsVersion,SHIQU_SMOKE_CLASSICS_VECTORS:path.resolve(vectors)}};
     const result=receipt(['books','install-vectors','--data-dir',searchDirectory],90000,fixture);
-    assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,classicsVersion,'vectors')));
+    assert.equal(result.directory,await realpath(classicsInstallDirectory(settingsFile,classicsVersion)));
     await lstat(path.join(result.directory,'story-card-vectors.sqlite'));
     await assert.rejects(lstat(searchDirectory),{code:'ENOENT'});
     console.log('Installed the separate vectors with the matching local Ollama model.');

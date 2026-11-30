@@ -31,8 +31,8 @@ const inputs=['data/library','package.json','server/classics-paths.ts'];
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 async function verifyCoverage(vectors,temporary){
- const search=applicationStorySearch(root,temporary,()=>books,fetch,source);
- const books=new LocalBooks(root,search,temporary,source);
+ const search=applicationStorySearch(root,temporary,()=>books);
+ const books=new LocalBooks(root,search,temporary);
  const db=new DatabaseSync(vectors,{readOnly:true});
  try{
   const rows=db.prepare('SELECT card_key,card_hash,source_key FROM vectors WHERE book_id=? AND edition=?');

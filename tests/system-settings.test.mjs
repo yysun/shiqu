@@ -151,8 +151,9 @@ test('development and CLI share saved provider models, credentials and per-task 
  assert.equal(variables.GEMINI_TEXT_MODEL,'saved-google-text');assert.equal(variables.GEMINI_IMAGE_MODEL,'saved-google-image');
  for(const [task,effort] of Object.entries(efforts))assert.equal(variables['SHIQU_REASONING_'+task.toUpperCase()],effort);
  assert.deepEqual(await cliProviderConfiguration(store,{}),variables);
- const conflicting=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai',OPENAI_TEXT_MODEL:'override-text',SHIQU_REASONING_PLAN:'low',CODEX_HOME:'/legacy',IMAGE_SIZE:'invalid'});
- assert.deepEqual(conflicting,variables);
+ const runtimeInputs={CODEX_HOME:'/existing-codex-login',IMAGE_SIZE:'1152x2048'};
+ const conflicting=effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'openai',OPENAI_TEXT_MODEL:'override-text',SHIQU_REASONING_PLAN:'low',...runtimeInputs});
+ assert.deepEqual(conflicting,{...variables,...runtimeInputs});
  assert.equal(effectiveProviderVariables(store,{GEMINI_API_KEY:''}).GEMINI_API_KEY,'saved-google-key');
  assert.deepEqual(effectiveProviderVariables(store,{SHIQU_AI_PROVIDER:'unknown'}),variables);
  assert.deepEqual(store.settings(),before);assert.equal(store.revision(),revision);assert.equal(store.key('gemini'),'saved-google-key');

@@ -6,7 +6,8 @@
 
 ## [Unreleased]
 
-- 桌面和 npm 默认附带原文和故事卡。桌面控制台及 `books install-vectors` 可按需下载独立发布的预制向量，也可用本机 Ollama 按书自建索引。发现页通过选择书封面或「生成我的故事」进入选材。
+- 生成设置新增 Claude API、DeepSeek 和 OpenAI 兼容文本服务。CLI 与桌面共用已保存的生成配置。
+- 桌面控制台及 `books install-vectors` 可按需下载预制向量，也可用本机 Ollama 按书自建索引。发现页的「查章节、找故事」直接查看随包原文和故事卡。
 
 ## [0.19.0](https://github.com/yysun/shiqu/releases/tag/v0.19.0) - 2026-11-28
 

@@ -4960,6 +4960,8 @@
         "lib/generation-progress.ts",
         "lib/shelf-generation.ts",
         "server/provider-snapshot.ts",
+        "server/library-directory.ts",
+        "server/system-settings.ts",
         "server/app.ts",
         "lib/production-dag/document.ts",
         "lib/reader-image-assets.ts",

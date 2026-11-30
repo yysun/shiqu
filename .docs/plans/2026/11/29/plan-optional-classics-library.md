@@ -1,5 +1,7 @@
 # 默认古典书库与可选预制向量实施计划
 
+0.19.0 对照复核恢复随附书库读取、发现页独立检索和应用发布流程。见[当前使用指南](../../../../user-guide.md#故事卡索引与原文查找)和[发布说明](../../../../npm-publishing.md#publish-from-github-actions)。
+
 故事历史 Git 基线 `70b99a399b32ccaf90e0e0042bde3a728549a6a9`。本次纠正的基线为 `ba0ecb9f`，进入时已有同一故事的控制台内联操作改动。 [需求](../../../../reqs/2026/11/29/req-optional-classics-library.md) · [验收场景](../../../../tests/test-optional-classics-library.md)
 
 ## 实施决策

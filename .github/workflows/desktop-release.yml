@@ -136,62 +136,36 @@ jobs:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: macos-15
-    timeout-minutes: 20
     permissions:
       contents: write
-    concurrency:
-      group: desktop-publish-${{ github.ref }}
-      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           pattern: shiqu-standard-*
           merge-multiple: true
           path: release-assets
-      - name: Publish the verified draft and installers
+      - name: Verify all downloads and generate checksums
         working-directory: release-assets
         run: |
-          CANDIDATE="$(git rev-parse HEAD)"
+          test -s shiqu-standard-macos-arm64.dmg
+          test -s shiqu-standard-windows-x64-setup.exe
           shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe > SHA256SUMS.txt
-          DRAFT_ID="$(gh release view "$RELEASE_TAG" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')"
-          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]] || { echo 'Prepare the application Release draft for this tag.' >&2; exit 1; }
-          verify_draft() {
-            local draft sum name
-            draft="$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")"
-            jq -e --arg tag "$RELEASE_TAG" --arg candidate "$CANDIDATE" \
-              '.draft and .tag_name == $tag and .target_commitish == $candidate and
-                all(.assets[]; .name != "shiqu-classics.zip" and .name != "shiqu-classics-vectors.zip")' <<< "$draft" >/dev/null || {
-              echo 'The application draft must match the candidate and contain no independent classics assets.' >&2
-              return 1
-            }
-            if [[ "${1:-}" == complete ]]; then
-              while read -r sum name; do
-                jq -e --arg name "$name" --arg digest "sha256:$sum" \
-                  'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' <<< "$draft" >/dev/null || return 1
-              done < <(cat SHA256SUMS.txt; shasum -a 256 SHA256SUMS.txt)
+      - name: Upload all installers before publishing
+        working-directory: release-assets
+        run: |
+          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/shiqu-release-draft"; then
+            if [[ "$(cat "$RUNNER_TEMP/shiqu-release-draft")" != true ]]; then
+              echo 'This release is already published; refusing to replace its downloads' >&2
+              exit 1
             fi
-          }
-          for name in shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe SHA256SUMS.txt; do
-            verify_draft
-            digest="sha256:$(shasum -a 256 "$name" | cut -d ' ' -f 1)"
-            asset="$(gh api "repos/$GH_REPO/releases/$DRAFT_ID" --jq ".assets[] | select(.name == \"$name\")")"
-            if [[ -n "$asset" ]]; then
-              jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest' <<< "$asset" >/dev/null || {
-                echo "$name already exists with different contents. Publication stopped." >&2
-                exit 1
-              }
-            else
-              curl --fail-with-body --silent --show-error --max-time 300 \
-                -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
-                --data-binary "@$name" "https://uploads.github.com/repos/$GH_REPO/releases/$DRAFT_ID/assets?name=$name" >/dev/null
-            fi
-          done
-          verify_draft complete
-          gh api --method PATCH "repos/$GH_REPO/releases/$DRAFT_ID" -F draft=false >/dev/null
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "Shiqu $RELEASE_TAG" --generate-notes \
+              --notes 'Unsigned installers for macOS Apple Silicon (arm64, macOS 13.5+) and Windows x64 (Windows 10/11). Both desktop installers include Node 24. Windows supports OpenAI and Gemini for text and images, plus Claude API, DeepSeek, and OpenAI-compatible text models. Windows requires WebView2, which the installer downloads when needed. macOS apps are not notarized; Windows SmartScreen may show a warning. SHA-256 checksums for both installers are included in SHA256SUMS.txt.'
+          fi
+          gh release upload "$RELEASE_TAG" shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe SHA256SUMS.txt --clobber
+          gh release edit "$RELEASE_TAG" --draft=false

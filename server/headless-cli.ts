@@ -25,7 +25,8 @@ import type {StartupSkillRuntime} from './cli-skill.ts';
 import {agentSkillPreference} from './agent-skill.ts';
 import {stopCodexProcesses} from './codex-runner.ts';
 import {stopClaudeProcesses} from './claude-runner.ts';
-import {classicsResourceVersion,classicsResources} from './classics-paths.ts';
+import {readerBooks} from '../lib/reader-books.ts';
+import {classicsResourceVersion,compatibleClassicsVectors} from './classics-paths.ts';
 import {installClassicsVectors} from './classics-package.ts';
 import {artStyleSettings,artStyles,artStyleGroups} from '../lib/reader-styles.ts';
 import {discoveryThemePresets as themes} from '../lib/reader-discovery-themes.ts';
@@ -227,9 +228,8 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   try{return await installClassicsVectors({root,version:classicsResourceVersion(root),settingsFile:locations.settings,worksDirectory:directory});}
   catch(error){throw new CliCommandError('CLASSICS_INSTALL_FAILED',error instanceof Error?error.message:'无法安装预制向量。',4);}
  }
- const classics=classicsResources(root,locations.settings);
  if(command==='catalog'&&!context.host&&!existsSync(path.join(directory,'shiqu.sqlite'))){
-  return {books:new LocalBooks(root,undefined,directory,classics.books).availableBooks(),themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
+  return {books:readerBooks,themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
  }
  // 检索只访问独立索引和随应用发布的原文，不初始化或锁定正式书库。
  if(command==='books'&&action==='index-import'){
@@ -240,7 +240,7 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   need(id&&p[3]&&p.length===4,'INVALID_INPUT','Use books index-import BOOK FILE.');
   need(!/^my-[a-f0-9]{16}$/.test(id),'IMPORTED_BOOK_INDEX_DISABLED','Imported books use generated local story cards; use books cards, then books index.');
   outputOutside(root,directory);
-  const books=context.localBooks||new LocalBooks(root,undefined,directory,classics.books),book=await books.book(selectionSchema.parse({bookId:id,theme:'原典故事'}));
+  const books=context.localBooks||new LocalBooks(root),book=await books.book(selectionSchema.parse({bookId:id,theme:'原典故事'}));
   need(book,'BOOK_NOT_FOUND','This book is unavailable in the local collection.');
   try{return await installStoryIndex(directory,book,path.resolve(context.cwd||process.cwd(),p[3]));}
   catch(error){if(error instanceof ReaderError)throw new CliCommandError('INVALID_STORY_INDEX',error.message);throw error;}
@@ -250,7 +250,8 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   const query=id?.trim(),limit=Number(value('limit')??10);
   need(query&&query.length<=200,'QUERY_REQUIRED','Specify a query of 1 to 200 characters.');
   need(Number.isInteger(limit)&&limit>=1&&limit<=42,'INVALID_LIMIT','Use --limit between 1 and 42.');
-  const books=context.localBooks||new LocalBooks(root,undefined,directory,classics.books),search=applicationStorySearch(root,directory,()=>books,fetch,classics.books,classics.vectors);
+  const books=context.localBooks||new LocalBooks(root),vectors=compatibleClassicsVectors(root,locations.settings);
+  const search=applicationStorySearch(root,directory,()=>books,fetch,vectors);
   const manual=p[3]?null:await search.indexedBooks();
   const indexed=manual;
   need(p[3]||manual||await search.hasBundledCards(),'SEARCH_INDEX_UNAVAILABLE','No readable story index.');
@@ -373,13 +374,13 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   if(command==='status')return diagnosticReport(directory,appVersion);
   if(command==='books'&&(!action||action==='imported')){
    const imported=(await api(app,'GET','books/imported')).books;
-   const books=[...app.services.localBooks!.availableBooks(),...imported];
+   const books=[...readerBooks,...imported];
    if(action==='imported')return {books:imported};
    if(action===undefined)return {books};
   }
   if(command==='catalog'){
    const imported=(await api(app,'GET','books/imported')).books;
-   return {books:[...app.services.localBooks!.availableBooks(),...imported],themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
+   return {books:[...readerBooks,...imported],themes,styles:artStyles.map(({prompt,...style})=>style),styleGroups:artStyleGroups};
   }
   if(command==='books'&&action==='contents'){need(id,'BOOK_ID_REQUIRED','Specify a book ID.');return await api(app,'GET',`books/${encodeURIComponent(id)}/contents?q=${encodeURIComponent(value('query')||'')}`);}
   if(command==='books'&&action==='import'){

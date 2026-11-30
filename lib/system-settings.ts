@@ -13,7 +13,7 @@ export const providerKeyVariables={gemini:'GEMINI_API_KEY',openai:'OPENAI_API_KE
 export type ApiProviderName=keyof typeof providerKeyVariables;
 export const openaiDefaultModels={text:'gpt-6.1-sol',image:'gpt-image-2.5-sunburst'};
 export const deepSeekDefaultModel='deepseek-flash';
-export const providerVariableNames=['SHIQU_AI_PROVIDER','SHIQU_IMAGE_PROVIDER','GEMINI_API_KEY','GEMINI_TEXT_MODEL','GEMINI_IMAGE_MODEL','OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_IMAGE_MODEL','IMAGE_SIZE','CODEX_HOME','CODEX_BIN','CODEX_MODEL','SHIQU_CODEX_HOME','CODEX_REASONING_EFFORT','CLAUDE_BIN','CLAUDE_MODEL','CLAUDE_CONFIG_DIR','DEEPSEEK_API_KEY','DEEPSEEK_TEXT_MODEL','ANTHROPIC_API_KEY','ANTHROPIC_TEXT_MODEL','SHIQU_LOCAL_MODEL_BASE_URL','SHIQU_LOCAL_MODEL','SHIQU_LOCAL_API_KEY',...reasoningTasks.map(task=>'SHIQU_REASONING_'+task.toUpperCase())];
+export const providerVariableNames=['SHIQU_AI_PROVIDER','SHIQU_IMAGE_PROVIDER','GEMINI_API_KEY','GEMINI_TEXT_MODEL','GEMINI_IMAGE_MODEL','OPENAI_API_KEY','OPENAI_TEXT_MODEL','OPENAI_IMAGE_MODEL','CODEX_BIN','CODEX_MODEL','SHIQU_CODEX_HOME','CODEX_REASONING_EFFORT','CLAUDE_BIN','CLAUDE_MODEL','CLAUDE_CONFIG_DIR','DEEPSEEK_API_KEY','DEEPSEEK_TEXT_MODEL','ANTHROPIC_API_KEY','ANTHROPIC_TEXT_MODEL','SHIQU_LOCAL_MODEL_BASE_URL','SHIQU_LOCAL_MODEL','SHIQU_LOCAL_API_KEY',...reasoningTasks.map(task=>'SHIQU_REASONING_'+task.toUpperCase())];
 // 启动变量仍可传递端口、书库路径等。Windows 的环境变量名不区分大小写。
 export function withoutProviderVariables(variables:Record<string,string|undefined>,platform=process.platform){
  const result={...variables};

@@ -281,10 +281,18 @@
 .yu-provider-actions .yu-primary { width:auto; min-width:92px; min-height:44px; padding:8px 12px; border-radius:8px; white-space:nowrap; }
 .yu-provider-actions .yu-primary:disabled { background:#e8ebe1; color:#53634d; }
 
-/* 「我的」页复用运行摘要。 */
-.yu-provider-summary { margin:18px 0 0; padding:14px 16px; border:1px solid #e0e4d5; border-radius:12px; background:#fdfcf5; text-align:left; color:#56664f; font-size:12px; line-height:1.6; }
-.yu-provider-summary>div { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:8px; font-size:13px; }
+/* 设置页摘要沿用原有间距与模型标签。 */
+.yu-provider-summary { margin:18px 0 0; padding:14px 16px; border:1px solid #e0e4d5; border-radius:12px; background:#fdfcf5; text-align:left; color:#62755a; font-size:12px; line-height:1.6; }
+.yu-provider-summary>div { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:8px; font-size:13px; color:#718260; }
 .yu-provider-summary p { margin:4px 0 0; font-size:12px; }
+.yu-provider-summary .yu-provider-pill { align-items:center; gap:4px; font-size:var(--yu-meta-size); line-height:1.6; white-space:nowrap; background:#ecece3; color:#78806f; }
+.yu-provider-summary .yu-provider-pill.ok { background:#e4eedb; color:#3c7342; }
+.yu-provider-summary .yu-provider-pill.warn { background:#f6ebd2; color:#8a5a12; }
+.yu-provider-summary .yu-provider-runtime { gap:6px 14px; }
+.yu-provider-summary .yu-provider-runtime dt { color:#819078; }
+.yu-provider-summary .yu-provider-runtime dd { flex-wrap:nowrap; gap:8px; }
+.yu-provider-summary .yu-provider-runtime dd>span { flex:none; color:#42623d; }
+.yu-provider-summary .yu-provider-runtime code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:1px 7px; border-radius:6px; background:#eef1e6; color:#3d5a3f; line-height:1.7; }
 .yu-provider-setup { padding:12px 20px; background:#f3ebd8; color:#765e31; font-size:12px; line-height:1.7; display:flex; flex-wrap:wrap; gap:8px; }
 .yu-provider-setup a { color:#315d42; text-decoration:underline; }
 
@@ -299,6 +307,8 @@
  .yu-provider-cards:has(>label:nth-child(3))>label::before { width:10px; height:10px; }
  .yu-provider-cards small { overflow-wrap:normal; text-wrap:balance; }
  .yu-provider-model-pair { grid-template-columns:minmax(0,1fr); }
+ .yu-provider-summary .yu-provider-runtime dd { flex-wrap:wrap; gap:2px 8px; }
+ .yu-provider-summary .yu-provider-runtime code { white-space:normal; }
  .yu-provider-field input { font-size:16px; }
  .yu-provider-effort-rows>div { align-items:flex-start; flex-direction:column; gap:6px; }
 }

@@ -33,7 +33,7 @@ import {checkProviderVariables,runtimeConfiguration} from './provider-runtime.ts
 import {installDiagnostics,recordDiagnostic,safeErrorCode} from './diagnostics.ts';
 import {desktopBackupError,runDesktopBackupCommand} from './desktop-backups.ts';
 import {classicsReleaseInfo,installClassicsVectors} from './classics-package.ts';
-import {classicsResourceVersion,classicsResources,installedClassics} from './classics-paths.ts';
+import {classicsResourceVersion,compatibleClassicsVectors,installedClassicsVectors} from './classics-paths.ts';
 
 export const desktopSettings=systemSettingsSchema;
 export type DesktopSettings=z.infer<typeof desktopSettings>;
@@ -269,8 +269,8 @@ async function classicsMain(){
    const {operation,settingsFile,worksDirectory}=schema.parse(JSON.parse(line));
    const root=process.cwd(),version=classicsResourceVersion(root);
    if(operation==='status'){
-    const directory=installedClassics(settingsFile,version,'vectors')??null;
-    send({result:{version,directory,available:!!classicsResources(root,settingsFile).vectors}});
+    const directory=installedClassicsVectors(settingsFile,version)??null;
+    send({result:{version,directory,available:!!compatibleClassicsVectors(root,settingsFile)}});
    }
    else if(operation==='info')send({result:await classicsReleaseInfo(version,settingsFile)});
    else{

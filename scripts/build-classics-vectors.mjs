@@ -16,9 +16,8 @@ const target=path.resolve(process.argv[2]);
 await mkdir(path.dirname(target),{recursive:true});
 const temporary=await mkdtemp(path.join(path.dirname(target),'.classics-vectors-'));
 try{
- const directory=path.join(root,'data/library');
- const search=applicationStorySearch(root,temporary,()=>books,fetch,directory);
- const books=new LocalBooks(root,search,temporary,directory);
+ const search=applicationStorySearch(root,temporary,()=>books);
+ const books=new LocalBooks(root,search,temporary);
  const store=new StoryCardEmbeddingStore(temporary,fetch,undefined,180000);
  const settings=store.saveSettings({baseUrl:'http://127.0.0.1:11434',enabled:true,model:classicsEmbedding.name});
  const {identity}=await store.models(settings);

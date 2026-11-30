@@ -1,7 +1,7 @@
 // 同版下载、原子安装、双进程回退与旧作品配置彼此隔离。
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -9,8 +9,7 @@ import test from 'node:test';
 import {zipSync} from 'fflate';
 import {readerBooks} from '../lib/reader-books.ts';
 import {buildClassicsVectorsPackage,inspectClassicsVectors,installClassicsVectors,classicsReleaseInfo,verifyClassicsVectorsArchive} from '../server/classics-package.ts';
-import {classicsEmbedding,classicsInstallDirectory,classicsManifest,classicsResources,installedClassics,classicsVectors,classicsVectorsArchive,sourceClassics} from '../server/classics-paths.ts';
-import {LocalBooks} from '../server/local-books.ts';
+import {classicsEmbedding,classicsInstallDirectory,classicsManifest,compatibleClassicsVectors,installedClassicsVectors,classicsVectors,classicsVectorsArchive,sourceClassics} from '../server/classics-paths.ts';
 import {createApplication} from '../server/app.ts';
 import {executeHeadless} from '../server/headless-cli.ts';
 import {copyBookLibrary} from './fixtures/book-library.mjs';
@@ -76,7 +75,7 @@ async function changeCards(source){
 }
 
 test('桌面与 CLI 指定同一向量版本和用户目录，检查模型和 ZIP 后安装',async t=>{
- const {archive,works,source,options}=await fixture(t),requests=[],fetcher=release(archive);
+ const {archive,works,options}=await fixture(t),requests=[],fetcher=release(archive);
  t.mock.method(globalThis,'fetch',async (url,init)=>{
   requests.push([url,init?.method]);
   return fetcher(url,init);
@@ -86,8 +85,8 @@ test('桌面与 CLI 指定同一向量版本和用户目录，检查模型和 ZI
  const result=await executeHeadless(options.root,['books','install-vectors','--data-dir',options.worksDirectory],{home,variables:env});
  assert.equal(result.version,options.version);
  assert.equal(result.books,26);
- assert.equal(installedClassics(locations.settings,options.version,'vectors'),result.directory);
- assert.equal(classicsResources(options.root,locations.settings).books,source);
+ assert.equal(installedClassicsVectors(locations.settings,options.version),result.directory);
+ assert.equal(compatibleClassicsVectors(options.root,locations.settings),path.join(result.directory,classicsVectors));
  const downloadRequests=requests.filter(([url])=>url.startsWith('https://'));
  assert.equal(downloadRequests.length,3);
  assert.ok(downloadRequests.every(([url])=>url.startsWith('https://github.com/yysun/shiqu/releases/download/classics-v1.2.3/')));
@@ -98,47 +97,50 @@ test('桌面与 CLI 指定同一向量版本和用户目录，检查模型和 ZI
  assert.equal(await readFile(works,'utf8'),'保留');
 });
 
-test('阅读端与 CLI 先读用户同版原典，缺失时继续读取程序目录的旧原典',async t=>{
+test('阅读端与 CLI 只读随附原典，旧下载目录不会替换原文或故事卡',async t=>{
  const {options,source}=await fixture(t);
  const startup=await startupFixture(t);
  const {home,env,locations}=startup,root=path.join(startup.root,'runtime');
  await mkdir(root);
  for(const name of ['drizzle','docker'])await rename(path.join(startup.root,name),path.join(root,name));
  await writeFile(path.join(root,'package.json'),JSON.stringify({version:options.version}));
- const legacy=await copyBookLibrary(root,['zhuangzi']);
- const legacyCatalog=JSON.parse(await readFile(path.join(legacy,'catalog.json'),'utf8'));
- const legacyBook=legacyCatalog.books.find(book=>book.id==='zhuangzi');
+ const bundled=await copyBookLibrary(root,['zhuangzi']);
+ await mkdir(path.join(bundled,'story-cards'));
+ await cp(new URL('../data/library/story-cards/zhuangzi.json',import.meta.url),path.join(bundled,'story-cards/zhuangzi.json'));
+ const bundledCatalog=JSON.parse(await readFile(path.join(bundled,'catalog.json'),'utf8'));
+ const bundledBook=bundledCatalog.books.find(book=>book.id==='zhuangzi');
  const catalogFile=path.join(source,'catalog.json'),catalog=JSON.parse(await readFile(catalogFile,'utf8'));
  const installedTitle='用户目录版《庄子》';
- catalog.books=catalog.books.map(book=>book.id==='zhuangzi'?{...legacyBook,title:installedTitle}:book);
+ catalog.books=catalog.books.map(book=>book.id==='zhuangzi'?{...bundledBook,title:installedTitle}:book);
  await writeFile(catalogFile,JSON.stringify(catalog));
- const original=path.join(source,legacyBook.originalFile);
+ const original=path.join(source,bundledBook.originalFile);
  await mkdir(path.dirname(original),{recursive:true});
- await cp(path.join(legacy,legacyBook.originalFile),original,{recursive:true});
+ await cp(path.join(bundled,bundledBook.originalFile),original,{recursive:true});
  const dataDirectory=locations.library,settingsFile=locations.settings;
- async function expectBook(title){
+ async function expectBook(){
   const cli=await executeHeadless(root,['books','contents','zhuangzi','--query','庖丁'],{home,variables:env});
-  assert.equal(cli.title,title);
+  assert.equal(cli.title,bundledBook.title);
   assert.ok(cli.entries.length>0);
   const reader=createApplication({root,dataDirectory,classicsSettings:settingsFile,variables:{SHIQU_AI_PROVIDER:'readonly'}});
   try{
    const response=await reader.handle(new Request('http://localhost/api/reader/books/zhuangzi/contents?q='+encodeURIComponent('庖丁')));
    assert.equal(response.status,200);
    assert.deepEqual(await response.json(),cli);
+   const found=await reader.handle(new Request('http://localhost/api/reader/books/zhuangzi/search?mode=story&q='+encodeURIComponent('庖丁为文惠君解牛')));
+   const {results}=await found.json();
+   assert.ok(results.some(result=>result.title==='庖丁为文惠君解牛'&&result.source));
   }finally{await reader.close();}
  }
- await expectBook(legacyBook.title);
- const installed=classicsInstallDirectory(settingsFile,options.version);
+ await expectBook();
+ const installed=path.join(path.dirname(settingsFile),'classics','v'+options.version);
  await mkdir(path.dirname(installed),{recursive:true});
  await cp(source,installed,{recursive:true});
  await writeFile(path.join(installed,classicsManifest),JSON.stringify({resource:'books',version:options.version}));
- await expectBook(installedTitle);
+ await expectBook();
  await writeFile(path.join(root,'package.json'),JSON.stringify({version:'1.2.4',classicsVersion:options.version}));
- await expectBook(installedTitle);
- await rename(path.join(installed,'catalog.json'),path.join(installed,'暂存书目.json'));
- await expectBook(legacyBook.title);
- await rename(installed,path.join(path.dirname(installed),'暂存测试原典'));
- await expectBook(legacyBook.title);
+ await expectBook();
+ assert.deepEqual((await executeHeadless(root,['catalog'],{home,variables:env})).books,readerBooks);
+ assert.equal(await readFile(path.join(installed,'catalog.json'),'utf8'),JSON.stringify(catalog));
 });
 
 test('各版本独立，验证失败和目录冲突保留已有资源，并发安装只生成一个完整目录',async t=>{
@@ -150,7 +152,7 @@ test('各版本独立，验证失败和目录冲突保留已有资源，并发�
  const missing=async (url,init)=>url.startsWith('https:')?new Response(null,{status:404}):fetcher(url,init);
  await assert.rejects(classicsReleaseInfo(nextVersion,options.settingsFile,missing),/暂未开放下载/);
  await assert.rejects(install({...next,fetcher:missing}),/暂未开放下载/);
- const destination=classicsInstallDirectory(options.settingsFile,'2.0.0','vectors');
+ const destination=classicsInstallDirectory(options.settingsFile,'2.0.0');
  await mkdir(destination);await writeFile(path.join(destination,'note.txt'),'保留');
  await assert.rejects(install({...options,version:'2.0.0',fetcher}),/不受支持/);
  assert.deepEqual(await readdir(destination),['note.txt']);
@@ -163,34 +165,25 @@ test('各版本独立，验证失败和目录冲突保留已有资源，并发�
   ?new Response(new ReadableStream({start(stream){stream.error(Error('下载中断'));}}))
   :fetcher(url,init);
  await assert.rejects(install({...next,fetcher:interrupted}),/下载中断/);
- assert.equal(installedClassics(options.settingsFile,nextVersion,'vectors'),undefined);
+ assert.equal(installedClassicsVectors(options.settingsFile,nextVersion),undefined);
  const newer=await install({...next,fetcher:release(buildClassicsVectorsPackage(sqlite,source,nextVersion))});
  assert.notEqual(newer.directory,receipts[0].directory);
- assert.equal(installedClassics(options.settingsFile,nextVersion,'vectors'),newer.directory);
- assert.equal(installedClassics(options.settingsFile,options.version,'vectors'),receipts[0].directory);
+ assert.equal(installedClassicsVectors(options.settingsFile,nextVersion),newer.directory);
+ assert.equal(installedClassicsVectors(options.settingsFile,options.version),receipts[0].directory);
  await assert.rejects(readFile(path.join(root,'escape')),{code:'ENOENT'});
 });
 
-test('向量安装校验有效书库与模型，重启时按当前实际书库启用或停用',async t=>{
+test('向量安装与重启只按随附语料和模型核对兼容性',async t=>{
  const {root,source,archive,options}=await fixture(t);
- const selected=()=>classicsResources(options.root,options.settingsFile);
+ const selected=()=>compatibleClassicsVectors(options.root,options.settingsFile);
  await assert.rejects(installClassicsVectors({...options,fetcher:async()=>{throw Error('连接被拒绝');}}),/Ollama/);
  await assert.rejects(installClassicsVectors({...options,fetcher:release(archive,'f'.repeat(64))}),/Ollama/);
  await assert.rejects(installClassicsVectors({...options,root:path.join(root,'不存在'),fetcher:()=>assert.fail('缺失原典时无需访问模型或下载')}),/无法读取原典/);
- const userBooks=classicsInstallDirectory(options.settingsFile,options.version);
- await mkdir(path.dirname(userBooks),{recursive:true});
- await cp(source,userBooks,{recursive:true});
- await writeFile(path.join(userBooks,classicsManifest),JSON.stringify({resource:'books',version:options.version}));
  const installed=await installClassicsVectors({...options,fetcher:release(archive)});
- const actualBooks=await realpath(userBooks);
- const expected=path.join(installed.directory,classicsVectors),previous=path.join(path.dirname(userBooks),'暂存');
- assert.deepEqual(selected(),{books:actualBooks,vectors:expected});
- await changeCards(userBooks);
- assert.deepEqual(selected(),{books:actualBooks,vectors:undefined});
+ const expected=path.join(installed.directory,classicsVectors);
+ assert.equal(selected(),expected);
+ await changeCards(source);
+ assert.equal(selected(),undefined);
  await assert.rejects(installClassicsVectors({...options,fetcher:()=>assert.fail('错版原典时不重复下载')}),/不匹配/);
- await rename(userBooks,previous);
- assert.deepEqual(selected(),{books:source,vectors:expected});
- await rename(previous,userBooks);
- assert.deepEqual(selected(),{books:actualBooks,vectors:undefined});
  await assert.rejects(readFile(path.join(installed.directory,'catalog.json')),{code:'ENOENT'});
 });

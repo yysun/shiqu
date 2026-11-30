@@ -15,7 +15,6 @@ import {indexFilename,officialVectorFormat,storyCardsPath,storyIndexDirectory} f
 import {isImportedBookId} from '../lib/reader-books.ts';
 import {StoryCardEmbeddingStore} from './story-card-embeddings.ts';
 import type {IndexableCard} from './story-card-embeddings.ts';
-import {sourceClassics} from './classics-paths.ts';
 
 export const storyEmbeddingModel='qwen3-embedding:0.6b';
 export const storyEmbeddingQuery=(text:string)=>`Instruct: Given a natural-language query in Chinese, retrieve stories whose plot satisfies it.\nQuery: ${text}`;
@@ -35,10 +34,10 @@ export const storyCardsSchema=z.object({
 export const storyIndexText=(book:LocalBook,source:LocalSourceReference)=>sourceParts(book,source)
  .flatMap(part=>part.units.map(unit=>unit.text)).join('');
 
-export function applicationStorySearch(root:string,directory:string,books:()=>LocalBooks,fetcher:typeof fetch=fetch,classics=sourceClassics(root),packagedVectors?:string){
+export function applicationStorySearch(root:string,directory:string,books:()=>LocalBooks,fetcher:typeof fetch=fetch,packagedVectors?:string){
  return new LocalStorySearch(path.join(directory,'story-search.sqlite'),{
   root,book:id=>books().book(selectionSchema.parse({bookId:id,theme:'原典故事'})),importedCards:book=>isImportedBookId(book.id)?books().imported.readCards(book.id):Promise.resolve(null),
-  cardsDirectory:path.join(classics,'story-cards'),embeddings:new StoryCardEmbeddingStore(directory,fetcher,packagedVectors),
+  embeddings:new StoryCardEmbeddingStore(directory,fetcher,packagedVectors),
  });
 }
 
@@ -139,7 +138,7 @@ export class LocalStorySearch{
  private snapshot?:{file:string;value:Snapshot};
  private cards?:{book:LocalBook;stamp:string;value:Promise<Snapshot|null>;merged?:{official:Snapshot;value:Snapshot}};
  private readonly file:string;
- private readonly resources?:{root:string;cardsDirectory?:string;book:(id:string)=>Promise<LocalBook|null>;importedCards?:(book:LocalBook)=>Promise<{stamp:string;value:unknown}|null>;cache?:string;embeddings?:StoryCardEmbeddingStore};
+ private readonly resources?:{root:string;book:(id:string)=>Promise<LocalBook|null>;importedCards?:(book:LocalBook)=>Promise<{stamp:string;value:unknown}|null>;cache?:string;embeddings?:StoryCardEmbeddingStore};
  readonly embeddings?:StoryCardEmbeddingStore;
  constructor(file:string,resources?:LocalStorySearch['resources']){
   this.file=file;
@@ -197,7 +196,7 @@ export class LocalStorySearch{
  }
  async hasBundledCards(){
   if(!this.resources)return false;
-  const files=await readdir(this.resources.cardsDirectory??path.join(this.resources.root,storyCardsPath),{withFileTypes:true}).catch(()=>[]);
+  const files=await readdir(path.join(this.resources.root,storyCardsPath),{withFileTypes:true}).catch(()=>[]);
   return files.some(file=>file.isFile()&&file.name.endsWith('.json'));
  }
  // 目录只列出可供手动勾选的故事段落，查询不会修改已选范围。
@@ -239,7 +238,7 @@ export class LocalStorySearch{
  }
  private async readCardFile(book:LocalBook,root:string){
   try{
-   const file=path.join(this.resources?.cardsDirectory??path.join(root,storyCardsPath),encodeURIComponent(book.id)+'.json');
+   const file=path.join(root,storyCardsPath,encodeURIComponent(book.id)+'.json');
    const data=storyCardsSchema.parse(JSON.parse(await readFile(file,'utf8')));
    return data.bookId===book.id&&data.edition===book.edition?data:null;
   }catch{return null;}

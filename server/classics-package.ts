@@ -6,7 +6,7 @@ import path from 'node:path';
 import {unzipSync,zipSync} from 'fflate';
 import {z} from 'zod';
 import {readerBooks} from '../lib/reader-books.ts';
-import {classicsEmbedding,classicsInstallDirectory,classicsManifest,classicsSources,classicsVectors,classicsVectorsArchive,installedClassics,readClassicsCorpus,stableClassicsVersion} from './classics-paths.ts';
+import {classicsEmbedding,classicsInstallDirectory,classicsManifest,classicsVectors,classicsVectorsArchive,installedClassicsVectors,readClassicsCorpus,sourceClassics,stableClassicsVersion} from './classics-paths.ts';
 import {StoryCardEmbeddingStore} from './story-card-embeddings.ts';
 
 const maxBytes=512*1024*1024,maxFiles=4096;
@@ -167,7 +167,7 @@ async function releaseFile(url:string,fetcher:typeof fetch,method='GET'){
 export async function classicsReleaseInfo(version:string,settingsFile:string,fetcher:typeof fetch=fetch){
  if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
  const response=await releaseFile(releaseUrl(version,classicsVectorsArchive),fetcher,'HEAD');
- return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassics(settingsFile,version,'vectors')??null};
+ return {version,bytes:Number(response.headers.get('content-length'))||null,directory:installedClassicsVectors(settingsFile,version)??null};
 }
 async function downloadArchive(version:string,fetcher:typeof fetch,progress:(value:ClassicsProgress)=>void){
  const name=classicsVectorsArchive;
@@ -191,7 +191,7 @@ async function downloadArchive(version:string,fetcher:typeof fetch,progress:(val
 export async function installClassicsVectors(options:{version:string;settingsFile:string;worksDirectory:string;root:string;fetcher?:typeof fetch;progress?:(value:ClassicsProgress)=>void}){
  const {version,settingsFile,root,worksDirectory,fetcher=fetch,progress=()=>{}}=options;
  if(!stableClassicsVersion(version))throw Error('当前拾趣没有有效的古典书库下载版本。');
- const target=classicsInstallDirectory(settingsFile,version,'vectors'),state=path.dirname(target),directory=fileInfo(state);
+ const target=classicsInstallDirectory(settingsFile,version),state=path.dirname(target),directory=fileInfo(state);
  if(directory&&!directory.isDirectory())throw Error('古典书库资源目录无法使用。');
  const relative=(parent:string,child:string)=>{const rel=path.relative(parent,child);return !rel||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
  const overlaps=(a:string,b:string)=>relative(a,b)||relative(b,a);
@@ -207,7 +207,7 @@ export async function installClassicsVectors(options:{version:string;settingsFil
   return checkedManifest(readTree(destination,['']),version);
  };
  progress({phase:'verifying'});
- const books=classicsSources(root,settingsFile,version);
+ const books=sourceClassics(root);
  let library:ReturnType<typeof readClassicsCorpus>;
  try{library=readClassicsCorpus(books);}catch{throw Error('无法读取原典或故事卡。请重新安装拾趣并重启。');}
  const installed=readInstalled();
@@ -224,7 +224,7 @@ export async function installClassicsVectors(options:{version:string;settingsFil
  const gate=new DatabaseSync(path.join(state,'install.sqlite'));
  try{
   gate.exec('PRAGMA busy_timeout=5000; BEGIN EXCLUSIVE');
-  const currentLibrary=readClassicsCorpus(classicsSources(root,settingsFile,version));
+  const currentLibrary=readClassicsCorpus(books);
   const concurrent=readInstalled();
   verifyCorpus(concurrent??manifest,currentLibrary);
   if(concurrent)return result(concurrent);

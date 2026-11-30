@@ -20,7 +20,7 @@ import {providerReady} from './cli-setup.ts';
 import {StoryDiscoveryCache} from './story-discovery-cache.ts';
 import {ReaderError} from '../lib/reader-model.ts';
 import {setTimeout as delay} from 'node:timers/promises';
-import {classicsResources} from './classics-paths.ts';
+import {compatibleClassicsVectors} from './classics-paths.ts';
 import {desktopLibraryPaths} from './library-directory.ts';
 
 type Variables=Record<string,string|undefined>;
@@ -50,9 +50,9 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
  const shutdown=new AbortController(),baseTransport=options.transport||fetch;
  const transport:typeof fetch=(input,init)=>baseTransport(input,{...init,signal:init?.signal?AbortSignal.any([init.signal,shutdown.signal]):shutdown.signal});
  const media=new LibraryMedia(path.join(options.dataDirectory,'media'),local.database);
- const classics=classicsResources(options.root,options.classicsSettings??desktopLibraryPaths({variables:{...process.env,...options.variables}}).settings);
- const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,classics.books,classics.vectors);
- const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory,classics.books);
+ const vectors=compatibleClassicsVectors(options.root,options.classicsSettings??desktopLibraryPaths({variables:{...process.env,...options.variables}}).settings);
+ const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,vectors);
+ const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory);
  const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch);
  const generation=options.generation||(options.providerVariables?liveReaderProvider(options.variables||{},options.providerVariables,create):create(options.variables||{}));
  const imageWorkers=configuredImageWorkers(options.variables?.SHIQU_IMAGE_WORKERS);
