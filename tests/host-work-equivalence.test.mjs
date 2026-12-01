@@ -11,6 +11,7 @@ import {referenceImageKey} from '../lib/reader-image-assets.ts';
 function observe(f,id){
  const {production,ownerId,media}=f.app.services,dags=production.dag;
  const commit=dags.commit.bind(dags),steps=[],errors=[],frames=new Map(),tokens=new Map();
+ let checkpoint=Promise.resolve();
  const capture=async(call)=>{
   const row=await production.repository.get(id,ownerId),story=await dags.story(row),{dag,doc}=story;
   for(const key of Object.keys(dag.frames))if(!frames.has(key))frames.set(key,`frame-${frames.size+1}`);
@@ -83,15 +84,19 @@ function observe(f,id){
    attention:derived.attention,views:[project(cli),project(detail),project(view)]}));
  };
  // 只在真实保存成功后读取，不替换调度、生成解析或落库。
- dags.commit=async(row,item,value,options)=>{
-  const result=await commit(row,item,value,options);
-  if(row.id===id&&result.applied){
-   try{await capture(item.call);}
-   catch(error){errors.push(Error(`Observing ${item.call}: ${error.message}`,{cause:error}));}
-  }
-  return result;
+ dags.commit=(row,item,value,options)=>{
+  const observed=commit(row,item,value,options).then(async result=>{
+   if(row.id===id&&result.applied){
+    try{await capture(item.call);}
+    catch(error){errors.push(Error(`Observing ${item.call}: ${error.message}`,{cause:error}));}
+   }
+   return result;
+  });
+  // CLI 可以先读到已提交的状态，测试还要等同一检查点的观测完成。
+  if(row.id===id)checkpoint=observed;
+  return observed;
  };
- return {steps,capture,errors};
+ return {steps,capture,errors,waitForCheckpoint:()=>checkpoint};
 }
 
 const portraitForPage=page=>{
@@ -122,6 +127,7 @@ for(const intakeFlow of [true,false])test(`host and queue persist an equivalent 
     await pause();
     assert.match((await runHost(f,id)).reason,/确认制作/);
    }else assert.equal((await run('prepared')).reason,'prepared');
+   await observation.waitForCheckpoint();
    const {intake}=await f.cli(['stories','get',id]);
    await f.cli(['stories','confirm',id],{generation:intake.generation,draftToken:intake.draftToken,settings:{length:'auto'}});
   }
@@ -130,6 +136,7 @@ for(const intakeFlow of [true,false])test(`host and queue persist an equivalent 
    assert.match((await runHost(f,id,{portraitForPage})).reason,/已完成/);
    assert.deepEqual(await jobs(f,id),[]);
   }else assert.equal((await run('completed')).reason,'completed');
+  await observation.waitForCheckpoint();
   await observation.capture('completed');
   if(observation.errors.length)throw new AggregateError(observation.errors,`${mode} checkpoint observation failed`);
   trace.push(observation.steps);

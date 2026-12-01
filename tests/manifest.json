@@ -995,6 +995,7 @@
         "lib/reader-gemini.ts",
         "lib/reader-production-client.ts",
         "lib/reader-prompts.ts",
+        "lib/reader-source-storage.ts",
         "server/generation.ts",
         "server/local-generation.ts",
         "server/openai-provider.ts",
