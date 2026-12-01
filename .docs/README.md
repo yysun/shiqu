@@ -4,7 +4,7 @@
 
 | 领域 | 涵盖主题与路径 | 文档 | 状态 |
 | --- | --- | --- | --- |
-| 选题与准备 | 候选、首次确认、替换选题 · `server/reader-intake.ts`、`server/reader-reselection.ts` | [生成状态机](story-generation-state-machine.md) · [准备流程](story-creation-flow.md) | 当前 |
+| 选题与准备 | 按章节、情节和主题检索，候选续找、原文核对、首次确认与替换选题 · `client/ui/StoryDiscoveryForm.tsx`、`server/reader-intake.ts`、`server/reader-reselection.ts` | [书名、链接和已有原文](user-guide.md#做一本故事书) · [生成状态机](story-generation-state-machine.md) · [准备流程](story-creation-flow.md) | 当前 |
 | 制作生命周期 | 状态、读者操作、授权与故障 · `lib/production-lifecycle.ts`、`server/reader-production.ts` | [制作生命周期](story-production-lifecycle.md) | 当前 |
 | 制作产物 | 有效性、复用、调度与调用 · `lib/production-dag/` | [制作与编辑 DAG](story-production-dag.md) | 当前 |
 | 分镜审核 | 原文核对、审片与修订 · `lib/reader-review.ts`、`lib/production-dag/review.ts` | [审核方法](storyboard-editorial-review.md) | 当前 |
