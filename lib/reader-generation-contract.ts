@@ -11,9 +11,11 @@ import {storySummaryDirection} from './reader-story-brief.ts';
 import {narrativeDetailInstructions} from './reader-frame-recommendation.ts';
 import {readerMinFrames,readerMaxFrames} from './reader-limits.ts';
 import {localPlanConstraint} from './reader-local-contract.ts';
+import {modelSuggestionBatchLimit} from './reader-suggestions.ts';
 const string=(minLength:number,maxLength:number)=>({type:'string',minLength,maxLength});
 const object=(properties:Record<string,unknown>)=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-export const choicesJson=object({stories:{type:'array',maxItems:5,items:object({title:string(1,100),description:string(1,180),artRecommendation:artRecommendationJson})},note:string(0,300)});
+export const modelSuggestionOutputTokens=4096;
+export const choicesJson=object({stories:{type:'array',maxItems:modelSuggestionBatchLimit,items:object({title:string(1,100),description:string(1,180),sourceLabel:string(1,150),artRecommendation:artRecommendationJson})},note:string(0,300)});
 export const planJson=(length:Selection['length'])=>object({title:string(1,40),summary:string(1,1200),sourceReference:string(1,150),adaptationNote:string(1,600),reflection:string(1,100),characters:string(20,2500),pages:{type:'array',minItems:length==='auto'?readerMinFrames:length,maxItems:length==='auto'?readerMaxFrames:length,items:object({caption:string(8,90),prompt:string(20,1800)})}});
 export function storyDraftJson(length:Selection['length']){
  const full=planJson(length),{reflection:_,...properties}=full.properties;void _;
@@ -22,8 +24,9 @@ export function storyDraftJson(length:Selection['length']){
 export const storyDraftMetadataDirection='title 暂用准确简明的故事名，不套选题主题；最终标题将在完整分镜保存后与结语一起定稿。本阶段不生成 reflection，也不在元数据或末幅配文中提前写全篇结语。';
 export const storyDraftDirection='返回完整分镜及其元数据，字段以给定 schema 为准。'+storyDraftMetadataDirection;
 export const suggestionSystemPrompt=promptSections(
- ['任务','为古典漫画读者推荐互不重复、符合指定书籍和主题的真实故事。maxStories 为本次数量上限，未提供时至多5篇；为1时只寻找一篇，找到即返回。标题与不剧透的一句话简介用简体中文；排除 excludeTitles 中的篇目，不改名重复。只推荐，不生成完整故事。'],
- ['来源与不足处理','只推荐确知属于该书的篇目；不足数量上限时少列并在 note 说明，不为凑数编造。不能确认该书时 stories 为空，note 请读者补充作者或原文链接。URL 来源必须用 URL context 读取页面，只依据成功读取的内容；打不开或内容不足时返回空数组并说明。'],
+ ['任务',`为古典漫画读者推荐互不重复、符合指定书籍和主题的真实故事。maxStories 为本次数量上限，未提供时至多${modelSuggestionBatchLimit}篇；为1时只寻找一篇，找到即返回。标题与不剧透的一句话简介用简体中文；排除 excludeTitles 中的篇目，不改名重复。只推荐，不生成完整故事。`],
+ ['出处','每篇的 sourceLabel 写作「《书名》章卷页面名」，使用原典实际篇名或维基文库卷名。能确定卷内小节时，用 # 接小节标题，例如「《宋史》卷316#包拯」。不要把故事的现代标题当作原典篇名，不要猜出处或写网址。'],
+ ['来源与不足处理','只推荐确知属于该书且知道出处的篇目；不足数量上限时少列并在 note 说明，不为凑数编造。不能确认该书时 stories 为空，note 请读者补充作者或原文链接。URL 来源必须用 URL context 读取页面，只依据成功读取的内容；打不开或内容不足时返回空数组并说明。'],
  ['画风推荐',artRecommendationInstructions],['输入与输出',inputBoundaryDirection]);
 export const storyPlanningDirection=promptSections(
  ['读者与选题','面向成年读者，用简体中文改编chosenStory；未选故事时才按theme选题。无已核原文的URL来源须成功读取后采用，不能确认时拒绝编造。'],

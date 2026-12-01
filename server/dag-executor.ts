@@ -7,7 +7,7 @@ import {requestFor,drawInput,type DagStory,type Work} from '../lib/production-da
 import {projectDocument} from '../lib/production-dag/document.ts';
 import {ReaderError,type Plan} from '../lib/reader-model.ts';
 import {bookLabel} from '../lib/production-dag/requests.ts';
-import {preparationOriginal,preparationPending} from '../lib/reader-preparation.ts';
+import {preparationCandidate,preparationOriginal,preparationPending} from '../lib/reader-preparation.ts';
 import {frameRecommendationOutputSchema,preparesSelectedStory} from '../lib/reader-frame-recommendation.ts';
 import {artRecommendationSchema} from '../lib/reader-art-recommendation.ts';
 
@@ -29,7 +29,9 @@ export async function executeWork(generator:StoryGenerator,story:DagStory,item:W
  if(item.call==='verifySource'){
   let original=await generator.prepareOriginal?.(selection,id);
   if(!original){
-   const result=await generator.original(selection,{sourceReference:`《${bookLabel(selection)}》${selection.storyTitle||''}`},id);
+   const candidate=selection.bookId==='other'?preparationCandidate(doc):undefined;
+   const sourceReference=candidate?.sourceLabel?.trim()||`《${bookLabel(selection)}》${selection.storyTitle||''}`;
+   const result=await generator.original(selection,{sourceReference,...(candidate?{candidateDescription:candidate.description}:{})},id);
    if(!result.source)throw new ReaderError(503,'原文未能核对，暂时无法'+(preparationPending(doc)?'准备故事摘要。':'开始制作。')+result.message);
    original=result.source;
   }

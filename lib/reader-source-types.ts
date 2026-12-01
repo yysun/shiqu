@@ -25,5 +25,5 @@ export function verifiedOriginalPayload(original:OriginalSource){return {title:o
 export type SourceFailure={code:'SOURCE_HTTP_ERROR'|'SOURCE_INVALID_RESPONSE'|'SOURCE_TIMEOUT'|'SOURCE_NETWORK_ERROR';status?:number};
 export type SourceResult={source:OriginalSource|null;message:string;searchUrl:string;failure?:SourceFailure};
 
-// Source lookup can run before a storyboard exists; only citation clues are required.
-export type SourceHint={sourceReference:string;adaptationNote?:string;pages?:{caption:string}[]};
+// 准备阶段可以用已选候选的简介辅助核对出处。
+export type SourceHint={sourceReference:string;candidateDescription?:string;adaptationNote?:string;pages?:{caption:string}[]};

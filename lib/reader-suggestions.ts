@@ -24,13 +24,14 @@ export function storyCardSearchProgressLabel(progress?:SuggestionProgress|null){
  return null;
 }
 export function suggestionReadingPercent(progress:SuggestionProgress){return progress.totalChars?Math.floor(progress.completedChars/progress.totalChars*100):null;}
+export const modelSuggestionBatchLimit=5;
 export const maxSuggestionBatches=40;
 export function suggestionKey(bookId:string,customBook:string|undefined,theme:string){return JSON.stringify([bookId,bookId==='other'?(customBook||'').trim():'',theme.trim()]);}
 export function titleKey(title:string){return title.normalize('NFKC').replace(/[\s《》〈〉「」『』·・:：，,。.!！?？]/g,'').toLowerCase();}
 export function freshSuggestions(batch:SuggestionBatch,excluded:string[],excludedSources:LocalSourceReference[]=[]):SuggestionBatch{
  const seen=new Set(excludedSources.length?[]:excluded.map(titleKey)),sources=new Set(excludedSources.map(localSourceKey));
  const stories=batch.stories.filter(story=>{const key=titleKey(story.title),source=story.source?localSourceKey(story.source):'';if(seen.has(key)||source&&sources.has(source))return false;if(source)sources.add(source);else seen.add(key);return true;});
- const note=batch.note||(stories.length===0?'暂时没有更多可确认的故事，可以回看前面的批次，或换个主题。':stories.length<5?'本批可确认的新故事不足 5 篇，先列出这些。':'');
+ const note=batch.note||(stories.length===0?'暂时没有更多可确认的故事，可以回看前面的批次，或换个主题。':stories.length<modelSuggestionBatchLimit?`本批可确认的新故事不足 ${modelSuggestionBatchLimit} 篇，先列出这些。`:'');
  return {stories,note};
 }
 

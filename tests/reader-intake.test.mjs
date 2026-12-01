@@ -248,23 +248,75 @@ test('choosing a new candidate can carry unsaved manual preferences in the same 
 });
 
 test('reselecting remote candidates prepares distinct originals through the real source cache, while returning to one reuses its text',async t=>{
- const f=await fixture(t),titles=['第一篇','第二篇'];
- f.generation.suggestions=async()=>({stories:titles.map(title=>({title,description:'来自所选古籍的独立故事。'})),note:''});
+ const f=await fixture(t),titles=['断案','治水','借粮','遣使','还砚'];
+ f.generation.suggestions=async(_selection,_excluded,_local,reading)=>{
+  assert.equal(reading.maxStories,5);
+  return {stories:titles.map((title,index)=>({title,description:'来自所选古籍的独立故事。',sourceLabel:`《测试古籍》卷${index+1}#本传`})),note:''};
+ };
  const generator=f.generation.generator.bind(f.generation),retrieved=[];
  f.generation.generator=()=>({...generator(),original:(s,hint,id)=>saveStoryOriginal(f.media,s,hint,id,async url=>{
   const page=new URL(url).searchParams.get('page');retrieved.push(page);
-  return Response.json({parse:{title:page,text:`<p>这是${page}的独立原文，人物和事件属于当前所选故事，不能被另一篇故事替代，字数足够核验章节出处。</p>`}});
+  return Response.json({parse:{title:page,text:`<h2>本傳</h2><p>这是${page}的独立原文，人物和事件属于当前所选故事，不能被另一篇故事替代，字数足够核验章节出处。</p><h2>别传</h2><p>这是其他人物的故事。其他故事的原文不应交给当前任务。</p>`}});
  })});
  const id=await create(f,crypto.randomUUID(),{bookId:'other',customBook:'测试古籍'});await until(async()=>(await f.read(id)).intake.phase==='choosing');
+ assert.deepEqual((await f.read(id)).intake.batches.map(batch=>batch.stories.map(story=>story.title)),[titles]);
  // Unbound caches from before candidate reselection must never be mistaken for the chosen text.
  await f.media.put(`reader/${id}/source.json`,new TextEncoder().encode(JSON.stringify({title:'旧缓存',text:'另一篇旧故事',url:'https://example.com/wrong'})),{contentType:'application/json'});
  const originals=[];
- for(const index of [0,1,0]){
+ for(const index of [4,0,4]){
   await setup(f,id,{action:'choose',batch:0,index});await until(async()=>(await f.read(id)).intake.phase==='confirming');
   const source=(await f.json(`sessions/${id}/source`)).source;originals.push(source);
-  assert.match(source.text,new RegExp(titles[index]));assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,source.text);
+  assert.match(source.text,new RegExp(`卷${index+1}`));assert.doesNotMatch(source.text,/其他人物/);
+  assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,source.text);
  }
- assert.notEqual(originals[0].text,originals[1].text);assert.deepEqual(originals[0],originals[2]);assert.equal(retrieved.length,2);
+ assert.notEqual(originals[0].text,originals[1].text);assert.deepEqual(originals[0],originals[2]);
+ assert.deepEqual(retrieved,['測試古籍/卷5','測試古籍/卷1']);
+ assert.equal(f.control.dagCalls.length,0);assert.equal(f.control.calls.length,0);
+});
+
+test('retrying the older Bao Zheng choice recovers its Song History original without reselecting',async t=>{
+ const f=await fixture(t),title='包拯断牛舌案',generator=f.generation.generator.bind(f.generation);
+ f.generation.suggestions=async()=>({stories:[{title,description:'包拯受理一桩割牛舌的案件。'}],note:''});
+ f.generation.generator=()=>({...generator(),original:async()=>({source:null,message:'暂未找到与这篇故事对应的原典章节。',searchUrl:''})});
+ const id=await create(f,crypto.randomUUID(),{bookId:'other',customBook:'宋史'});
+ await until(async()=>(await f.read(id)).intake.phase==='choosing');
+ await setup(f,id,{action:'choose',batch:0,index:0});await until(async()=>(await f.read(id)).state==='failed');
+ const failed=await f.read(id);
+ assert.match(failed.error,/原文未能核对/);assert.equal(f.control.recommendations.length,0);
+
+ f.generation.generator=generator;
+ await f.json(`sessions/${id}/recover`,'POST',{requestId:crypto.randomUUID(),faultId:failed.faults.find(fault=>fault.retryAllowed).id});
+ await until(async()=>(await f.read(id)).intake.phase==='confirming');
+ const prepared=await f.read(id),{source}=await f.json(`sessions/${id}/source`);
+ assert.equal(prepared.selection.storyTitle,title);assert.deepEqual(prepared.intake.selected,failed.intake.selected);
+ assert.match(source.text,/知天长县。有盗割人牛舌者.*盗惊服。/);
+ assert.match(source.url,/oldid=2094023/);assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,source.text);
+ assert.equal(f.control.dagCalls.length,0);assert.equal(f.control.calls.length,0);
+});
+
+test('retrying an uncited stored candidate searches the book and prepares the same choice from its passage',async t=>{
+ const f=await fixture(t),title='曹彬称疾止杀',description='金陵即将攻克，主帅曹彬却忽然称病，前来问疾的诸将听到了一个意外的治病条件。';
+ const generator=f.generation.generator.bind(f.generation),passage='城垂克，彬忽称疾不视事，诸将皆来问疾。彬命诸将立誓，诸将由此许诺。';
+ f.generation.suggestions=async()=>({stories:[{title,description}],note:''});
+ let available=false;
+ f.generation.generator=()=>({...generator(),original:(selection,hint,id)=>saveStoryOriginal(f.media,selection,hint,id,async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('page'))return Response.json({error:{code:'missingtitle'}});
+  if(params.get('action')==='query')return Response.json({query:{search:available?[{title:'宋史/卷258',pageid:258}]:[]}});
+  return Response.json({parse:{title:'宋史/卷258',revid:123,text:`<h2>曹彬</h2><p>${passage}</p>`}});
+ })});
+ const id=await create(f,crypto.randomUUID(),{bookId:'other',customBook:'宋史'});
+ await until(async()=>(await f.read(id)).intake.phase==='choosing');
+ await setup(f,id,{action:'choose',batch:0,index:0});await until(async()=>(await f.read(id)).state==='failed');
+ const failed=await f.read(id);
+ assert.equal(failed.intake.batches[0].stories[0].sourceLabel,undefined);
+ assert.match(failed.error,/原文未能核对/);assert.equal(f.control.recommendations.length,0);
+ available=true;
+ await f.json(`sessions/${id}/recover`,'POST',{requestId:crypto.randomUUID(),faultId:failed.faults.find(fault=>fault.retryAllowed).id});
+ await until(async()=>(await f.read(id)).intake.phase==='confirming');
+ const prepared=await f.read(id),{source}=await f.json(`sessions/${id}/source`);
+ assert.equal(prepared.selection.storyTitle,title);assert.deepEqual(prepared.intake.selected,failed.intake.selected);
+ assert.equal(source.text,passage);assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,passage);
  assert.equal(f.control.dagCalls.length,0);assert.equal(f.control.calls.length,0);
 });
 

@@ -12,7 +12,7 @@ const normalize=(text:string)=>simplified(text).replace(/[\s《》〈〉「」�
 const api='https://zh.wikisource.org/w/api.php';
 class SourceFetchError extends Error{code:SourceFailure['code'];status?:number;constructor(code:SourceFailure['code'],status?:number){super(code);this.code=code;this.status=status;}}
 function numberedChapter(book:string,citation:string){
- const format=book==='西游记'?{unit:'回',width:3}:book==='儒林外史'?{unit:'回',width:2}:book==='搜神记'?{unit:'卷',width:2}:null;
+ const format=book==='西游记'?{unit:'回',width:3}:book==='儒林外史'?{unit:'回',width:2}:book==='搜神记'?{unit:'卷',width:2}:book==='宋史'?{unit:'卷',width:1}:null;
  if(!format)return '';
  const number='[〇零一二三四五六七八九十百千两\\d]+';
  const match=citation.match(new RegExp(`第(${number})${format.unit}`))||(format.unit==='卷'?citation.match(new RegExp(`卷(${number})`)):null);
@@ -21,20 +21,24 @@ function numberedChapter(book:string,citation:string){
  if(/^\d+$/.test(value))total=Number(value);
  else for(const char of value){const digit='零一二三四五六七八九'.indexOf(char==='〇'?'零':char==='两'?'二':char);if(digit>=0)current=digit;else{const unit=char==='十'?10:char==='百'?100:1000;total+=(current||1)*unit;current=0;}}
  if(!/^\d+$/.test(value))total+=current;
- return total>0&&total<=1000?`第${String(total).padStart(format.width,'0')}${format.unit}`:'';
+ if(total<=0||total>1000)return '';
+ return book==='宋史'?`卷${total}`:`第${String(total).padStart(format.width,'0')}${format.unit}`;
 }
 export function sourceQuery(selection:Selection,plan:SourceHint){
  const custom=selection.customBook?.trim()||'';
  const reference=simplified(plan.sourceReference);
  const bracket=reference.match(/《([^》]+)》/)?.[1]||'';
- const book=names[selection.bookId]||(selection.bookId==='other'?(custom.startsWith('http')?bracket.split(/[·•‧/]/)[0]:custom):selectionBookTitle(selection));
+ const book=names[selection.bookId]||(selection.bookId==='other'?(/^https?:/i.test(custom)?bracket.split(/[·•‧/]/)[0]:custom):selectionBookTitle(selection));
  const inBrackets=bracket.split(/[·•‧/]/).slice(1).join('/');
  const tail=reference.replace(/^.*?》/,'').replace(/[（(].*$/,'').replace(/^\s*第[一二三四五六七八九十百零〇\d]+则.*$/,'').trim();
- const chapter=(inBrackets||tail||selection.storyTitle||'').replace(/^\s*[·•‧/]/,'').trim().slice(0,80);
+ // 自选书籍的候选可同时定位卷页和卷内标题。
+ const [page,section]=selection.bookId==='other'&&bracket&&!inBrackets?tail.split('#',2).map(part=>part.trim()):[tail];
+ const chapter=(inBrackets||page||selection.storyTitle||'').replace(/^\s*[·•‧/]/,'').trim().slice(0,80);
  const bookName=simplified(book).replace(/[《》]/g,'').trim();
- return {book:bookName,chapter:numberedChapter(bookName,reference)||chapter};
+ return {book:bookName,chapter:numberedChapter(bookName,reference)||chapter,...(section?{section}:{})};
 }
-export function sourceSearchUrl(selection:Selection,plan:SourceHint){const {book,chapter}=sourceQuery(selection,plan);return 'https://zh.wikisource.org/w/index.php?'+new URLSearchParams({search:`${book} ${chapter}`});}
+const searchTerms=({book,chapter,section}:ReturnType<typeof sourceQuery>)=>[book,chapter,section].filter(Boolean).join(' ');
+export function sourceSearchUrl(selection:Selection,plan:SourceHint){return 'https://zh.wikisource.org/w/index.php?'+new URLSearchParams({search:searchTerms(sourceQuery(selection,plan))});}
 
 // Verified public-domain passages also keep common reads available if the source service is down.
 // Cao E passage: https://zh.wikisource.org/w/index.php?title=世說新語/捷悟&oldid=1500322 (item 3, excluding commentary).
@@ -62,14 +66,18 @@ export function originalBlocks(html:string):{tag:string;text:string}[]{
  },{decodeEntities:true});parser.end(html);flush();return blocks;
 }
 function belongs(title:string,book:string){const root=simplified(title).split('/')[0].replace(/[（(].*$/,'');return normalize(root)===normalize(book);}
-function extract(title:string,html:string,book:string,chapter:string){
+const headingKey=(text:string)=>normalize(text).replace(/篇$/,'');
+type WikiPage={title:string;text:string;revid?:number};
+type WikiSearchHit={title:string;pageid:number};
+function extract(title:string,html:string,book:string,chapter:string,section?:string){
  if(!belongs(title,book)||!chapter)return '';
- const blocks=originalBlocks(html),target=normalize(chapter).replace(/篇$/,'');
- const heading=blocks.findIndex(b=>/^h/.test(b.tag)&&normalize(b.text).replace(/篇$/,'')===target);
- const section=heading>=0?blocks.slice(heading+1,blocks.findIndex((b,i)=>i>heading&&/^h/.test(b.tag))===-1?undefined:blocks.findIndex((b,i)=>i>heading&&/^h/.test(b.tag))):blocks;
- const titleMatches=simplified(title).split('/').slice(1).some(part=>normalize(part).replace(/篇$/,'')===target);
- if(!titleMatches&&heading<0)return '';
- return section.filter(b=>['p','li'].includes(b.tag)&&b.text.length>=15).map(b=>b.text).join('\n\n').slice(0,24000);
+ const parts=simplified(title).split('/').slice(1),chapterKey=headingKey(chapter);
+ const pageMatches=section?headingKey(parts.join('/'))===chapterKey:parts.some(part=>headingKey(part)===chapterKey);
+ const blocks=originalBlocks(html),target=headingKey(section||chapter);
+ const start=blocks.findIndex(b=>/^h/.test(b.tag)&&headingKey(b.text)===target);
+ if(section?(!pageMatches||start<0):(!pageMatches&&start<0))return '';
+ const end=start<0?-1:blocks.findIndex((b,i)=>i>start&&/^h/.test(b.tag)&&(!section||b.tag<=blocks[start].tag));
+ return blocks.slice(start+1,end<0?undefined:end).filter(b=>['p','li'].includes(b.tag)&&b.text.length>=15).map(b=>b.text).join('\n\n').slice(0,24000);
 }
 async function wiki(params:Record<string,string>,transport:typeof fetch){
  const url=new URL(api);url.search=new URLSearchParams({format:'json',formatversion:'2',...params}).toString();
@@ -79,23 +87,73 @@ async function wiki(params:Record<string,string>,transport:typeof fetch){
  const text=await response.text();if(text.length>2_000_000)throw new SourceFetchError('SOURCE_INVALID_RESPONSE');
  try{return JSON.parse(text);}catch{throw new SourceFetchError('SOURCE_INVALID_RESPONSE');}
 }
+async function searchWiki(terms:string,transport:typeof fetch):Promise<WikiSearchHit[]>{
+ const result=await wiki({action:'query',list:'search',srsearch:terms,srnamespace:'0',srlimit:'5',srprop:''},transport);
+ return result.query?.search||[];
+}
+async function wikiPage(pageid:number,transport:typeof fetch):Promise<WikiPage|undefined>{
+ return (await wiki({action:'parse',pageid:String(pageid),prop:'text|revid',variant:'zh-hans'},transport)).parse;
+}
+function phrases(text:string,size:number){
+ const results=new Set<string>();
+ for(const phrase of simplified(text).match(/\p{Script=Han}+/gu)||[]){
+  const chars=Array.from(phrase);
+  for(let i=0;i+size<=chars.length;i++)results.add(chars.slice(i,i+size).join(''));
+ }
+ return [...results];
+}
+// 旧候选只有现代标题与简介。只有同一段原文同时支持两者，才从命中的小节提取节选。
+async function findCandidatePassage(book:string,title:string,description:string,transport:typeof fetch):Promise<OriginalSource|null>{
+ const storyTitle=normalize(title),context=phrases(description,3).filter(phrase=>!storyTitle.includes(phrase));
+ if(storyTitle.length<4||!context.length)return null;
+ const bookKey=normalize(book),sameEdition=(pageTitle:string)=>normalize(pageTitle.split('/')[0])===bookKey;
+ const hits=(await searchWiki(`${traditional(title)} prefix:${traditional(book)}/`,transport)).filter(hit=>sameEdition(hit.title)).slice(0,2);
+ let source:OriginalSource|null=null;
+ for(const {pageid} of hits){
+  const page=await wikiPage(pageid,transport);
+  if(!page||!sameEdition(page.title))continue;
+  let section='',actions:string[]=[];
+  for(const block of originalBlocks(page.text)){
+   if(/^h/.test(block.tag)){
+    section=headingKey(block.text);
+    actions=/^\p{Script=Han}{2,8}$/u.test(section)&&storyTitle.includes(section)?phrases(storyTitle.split(section).join(' '),2):[];
+    continue;
+   }
+   if(!actions.length||block.text.length<30)continue;
+   const text=simplified(block.text).slice(0,24000);
+   if(!actions.some(action=>text.includes(action)&&context.some(clue=>!clue.includes(action)&&text.includes(clue))))continue;
+   if(source)return null;
+   const sourceTitle=simplified(page.title).replaceAll('/',' · ')+' · '+section;
+   const url=page.revid?'https://zh.wikisource.org/w/index.php?'+new URLSearchParams({title:page.title,oldid:String(page.revid)})
+    :'https://zh.wikisource.org/zh-hans/'+encodeURIComponent(page.title).replaceAll('%2F','/');
+   source={title:sourceTitle,text,url,kind:'passage',provider:'维基文库',retrievedAt:new Date().toISOString()};
+  }
+ }
+ return source;
+}
 export async function lookupOriginal(selection:Selection,plan:SourceHint,transport:typeof fetch=fetch):Promise<SourceResult>{
  const searchUrl=sourceSearchUrl(selection,plan),known=verifiedPassage(selection,plan);
  if(known)return {source:known,message:'',searchUrl};
- const {book,chapter}=sourceQuery(selection,plan);
+ const query=sourceQuery(selection,plan),{book,chapter,section}=query;
  if(!book||!chapter||book.length>60||/https?:/.test(book))return {source:null,message:'暂未找到可核对的原文，可以通过出处检索继续查找。',searchUrl};
- const make=(parsed:{title:string;text:string;revid?:number})=>{
-  const text=extract(parsed.title,parsed.text,book,chapter);if(text.length<30)return null;
-  return {title:simplified(parsed.title).replaceAll('/',' · '),text:simplified(text),url:'https://zh.wikisource.org/zh-hans/'+encodeURIComponent(parsed.title).replaceAll('%2F','/'),kind:'chapter' as const,provider:'维基文库',retrievedAt:new Date().toISOString()};
+ const candidateTitle=selection.bookId==='other'&&!/^https?:/i.test(selection.customBook?.trim()||'')?selection.storyTitle?.trim():undefined;
+ const description=typeof plan.candidateDescription==='string'?plan.candidateDescription.trim():undefined;
+ const titleOnly=!!candidateTitle&&!section&&headingKey(chapter)===headingKey(candidateTitle);
+ const make=(parsed:WikiPage):OriginalSource|null=>{
+  const text=extract(parsed.title,parsed.text,book,chapter,section);if(text.length<30)return null;
+  const title=[simplified(parsed.title).replaceAll('/',' · '),section].filter(Boolean).join(' · ');
+  return {title,text:simplified(text),url:'https://zh.wikisource.org/zh-hans/'+encodeURIComponent(parsed.title).replaceAll('%2F','/'),kind:'chapter',provider:'维基文库',retrievedAt:new Date().toISOString()};
  };
  try{
   const direct=await wiki({action:'parse',page:traditional(`${book}/${chapter}`),prop:'text|revid',variant:'zh-hans',redirects:'1'},transport);
   let source=direct.parse?make(direct.parse):null;
+  // 只有故事名的候选优先在书内找正文，避免先读取别的版本的同名条目。
+  if(!source&&titleOnly&&candidateTitle&&description)source=await findCandidatePassage(book,candidateTitle,description,transport);
   if(!source){
-   const result=await wiki({action:'query',list:'search',srsearch:`${book} ${chapter}`,srnamespace:'0',srlimit:'5',srprop:''},transport);
-   const candidates=(result.query?.search||[]).filter((p:{title:string})=>belongs(p.title,book)).slice(0,2);
-   for(const candidate of candidates){const parsed=await wiki({action:'parse',pageid:String(candidate.pageid),prop:'text|revid',variant:'zh-hans'},transport);source=parsed.parse?make(parsed.parse):null;if(source)break;}
+   const candidates=(await searchWiki(searchTerms(query),transport)).filter(p=>belongs(p.title,book)).slice(0,2);
+   for(const {pageid} of candidates){const page=await wikiPage(pageid,transport);source=page?make(page):null;if(source)break;}
   }
+  if(!source&&!titleOnly&&candidateTitle&&description)source=await findCandidatePassage(book,candidateTitle,description,transport);
   return {source,message:source?'':'暂未找到与这篇故事对应的原典章节，可以通过出处检索继续查找。',searchUrl};
  }catch(error){
   const failure:SourceFailure=error instanceof SourceFetchError?{code:error.code,...(error.status?{status:error.status}:{})}:{code:error instanceof Error&&/timeout|abort/i.test(error.name)?'SOURCE_TIMEOUT':'SOURCE_NETWORK_ERROR'};

@@ -26,7 +26,7 @@ import {referenceImageKey} from '../lib/reader-image-assets.ts';
 import {readableImage,readableLandscapeImage} from './reader-image-health.ts';
 import {intakeSearch} from '../lib/reader-intake.ts';
 import type {IntakeSearch} from '../lib/reader-intake.ts';
-import {suggestionBatchSchema,freshSuggestions,maxSuggestionBatches} from '../lib/reader-suggestions.ts';
+import {suggestionBatchSchema,freshSuggestions,maxSuggestionBatches,modelSuggestionBatchLimit} from '../lib/reader-suggestions.ts';
 import type {SuggestionBatch,SuggestionProgress} from '../lib/reader-suggestions.ts';
 import {readerMaxFrames} from '../lib/reader-limits.ts';
 import {productionViewerLeaseMs} from '../lib/reader-production.ts';
@@ -1024,7 +1024,8 @@ export class ReaderProductionCoordinator implements ReaderProduction{
      .bind(JSON.stringify(next),JSON.stringify(original),JSON.stringify([batch]),JSON.stringify({batch:0,index:0}),JSON.stringify({...search,state:'idle',error:null}),new Date(this.clock()).toISOString(),row.id,row.user_id,round).run();
     return updated.meta.changes?{batches:1}:{obsolete:true};
    }
-   const result=await provider.suggestions(selection,titles,undefined,{signal:active.controller.signal,drain:true,maxStories:1,cycleId:search.cycleId,onProgress:progress=>{active.progress=progress;}},sources);
+   const maxStories=selection.bookId==='other'?modelSuggestionBatchLimit:1;
+   const result=await provider.suggestions(selection,titles,undefined,{signal:active.controller.signal,drain:true,maxStories,cycleId:search.cycleId,onProgress:progress=>{active.progress=progress;}},sources);
    const batch=freshSuggestions(suggestionBatchSchema.parse(result),titles,sources);
    const append=intake.batches.length<maxSuggestionBatches;
    // 旧版本写入的索引候选不再使用，本轮完成时一并清除。

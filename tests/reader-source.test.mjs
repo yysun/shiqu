@@ -71,6 +71,60 @@ test('search fallback requires the same book and a matching chapter heading',asy
  const result=await lookupOriginal(selected,p,async()=>json(++n===1?{error:{code:'missingtitle'}}:n===2?{query:{search:[{title:'阅微草堂笔记/画皮',pageid:1},{title:'聊齋志異/卷一',pageid:2}]}}:{parse:{title:'聊齋志異/卷一',text:'<h2>別篇</h2><p>这是别篇，不能作为画皮原文显示。</p><h2>畫皮</h2><p>太原王生，早行，遇一女郎，抱襆獨奔，甚艱於步。急走趁之，乃二八姝麗。</p><h2>下一篇</h2><p>下一篇不能混入显示。</p>'}}));
  assert.equal(n,3);assert.match(result.source.text,/太原王生/);assert.doesNotMatch(result.source.text,/别篇|下一篇/);
 });
+test('a volume and section citation requires both matches and retains the section’s nested text',async()=>{
+ const selected={...selection,bookId:'other',customBook:'宋史',storyTitle:'地方政事'},p={sourceReference:'《宋史》卷三百一十六#吳奎'};
+ assert.deepEqual(sourceQuery(selected,p),{book:'宋史',chapter:'卷316',section:'吴奎'});
+ const first='这一段是本篇开头，为后面的人物行动提供足够的原文背景。',last='这一段在子标题下，仍然属于当前人物的传记，不应丢失。';
+ const html=`<h2>吳奎</h2><p>${first}</p><h3>附记</h3><p>${last}</p><h2>趙抃</h2><p>另一人传记的正文应当排除在已核范围之外。</p>`;
+ const fetchVolume=(title,text)=>async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('action')==='query')return json({query:{search:[]}});
+  assert.equal(params.get('page'),'宋史/卷316');return json({parse:{title,text}});
+ };
+ const result=await lookupOriginal(selected,p,fetchVolume('宋史/卷316',html));
+ assert.equal(result.source.title,'宋史 · 卷316 · 吴奎');assert.equal(result.source.text,`${first}\n\n${last}`);
+ const wrongVolume=await lookupOriginal(selected,p,fetchVolume('宋史/卷317',html));assert.equal(wrongVolume.source,null);
+ const missingSection=await lookupOriginal(selected,p,fetchVolume('宋史/卷316',html.replace('吳奎','包拯')));assert.equal(missingSection.source,null);
+});
+test('a modern title can locate a passage using its section name and two textual clues in the selected book',async()=>{
+ const selected={...selection,bookId:'other',customBook:'宋史',storyTitle:'曹彬称疾止杀'};
+ const hint={sourceReference:'《宋史》曹彬称疾止杀',candidateDescription:'金陵即将攻克，主帅曹彬却忽然称病，前来问疾的诸将听到了一个意外的治病条件。'};
+ const passage='城垂克，彬忽称疾不视事，诸将皆来问疾。彬命诸将立誓，诸将由此许诺。';
+ const wrong='入朝时亦称疾不视事，群臣未能立即议定，因此留待次日奏报。';
+ const volume=`<h2>曹彬</h2><p>${wrong}</p><p>${passage}</p><h2>潘美</h2><p>${passage}</p>`;
+ const query=[];
+ const pages=async(url)=>{
+  const params=new URL(url).searchParams;
+  if(params.get('page'))return json({error:{code:'missingtitle'}});
+  if(params.get('action')==='query'){
+   query.push(params.get('srsearch'));
+   const scoped=params.get('srsearch').endsWith('prefix:宋史/');
+   return json({query:{search:scoped?[{title:'宋史演義/012',pageid:1},{title:'宋史 (四庫全書本)/卷258',pageid:2},{title:'宋史/卷258',pageid:3}]:[]}});
+  }
+  assert.equal(params.get('pageid'),'3');
+  return json({parse:{title:'宋史/卷258',revid:123,text:volume}});
+ };
+ for(const sourceReference of [hint.sourceReference,'《宋史》卷258#曹彬传']){
+  const result=await lookupOriginal(selected,{...hint,sourceReference},pages);
+  assert.equal(result.source?.text,passage);assert.equal(result.source.kind,'passage');assert.match(result.source.url,/oldid=123/);
+ }
+ assert.equal(query.filter(terms=>terms.endsWith('prefix:宋史/')).length,2);
+});
+test('a candidate fallback rejects missing or ambiguous evidence even inside a matching section',async()=>{
+ const selected={...selection,bookId:'other',customBook:'一本古籍',storyTitle:'沈公焚券'};
+ const hint={sourceReference:'《一本古籍》沈公焚券',candidateDescription:'沈公得知乡人受灾，焚券免去旧债。'};
+ const event='沈公知乡人受灾，因命人当众焚券，百姓得以安居，这一段足以核对原文事件。';
+ const match=async paragraphs=>lookupOriginal(selected,hint,async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('page'))return json({error:{code:'missingtitle'}});
+  if(params.get('action')==='query')return json({query:{search:[{title:'一本古籍/卷一',pageid:1}]}});
+  return json({parse:{title:'一本古籍/卷一',text:`<h2>沈公</h2>${paragraphs.map(text=>`<p>${text}</p>`).join('')}`}});
+ });
+ assert.equal((await match([event])).source?.text,event);
+ assert.equal((await match([event.replace('焚券','发粮')])).source,null);
+ assert.equal((await match([event.replace('乡人受灾','县库损毁')])).source,null);
+ assert.equal((await match([event,event.replace('当众','在场')])).source,null);
+});
 test('unavailable or mismatched source stays explicit and never becomes invented original text',async()=>{
  const selected={...selection,bookId:'zhuangzi'},p={sourceReference:'《庄子·齐物论》',pages:[]};
  const wrong=await lookupOriginal(selected,p,async(url)=>json(new URL(url).searchParams.get('action')==='parse'?{parse:{title:'三国演义/齐物论',text:'<p>这是一段错误的书籍内容，绝对不能作为所选书籍的原文展示给读者。</p>'}}:{query:{search:[]}}));

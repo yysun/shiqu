@@ -8,19 +8,24 @@ import {withLocalBooks} from '../server/local-generation.ts';
 const candidate=title=>({stories:[{title,description:'来自原书的完整故事。'}],note:''});
 const create=async f=>{const saved=await f.json('sessions','POST',{requestId:crypto.randomUUID(),intake:true,selection:{...selection,storyTitle:undefined,length:'auto',narrativeDetail:'balanced'}});await f.startDiscovery(saved.id);return saved.id;};
 const choose=async(f,id,generation)=>(f.json(`sessions/${id}/setup`,'POST',{requestId:crypto.randomUUID(),generation:generation??(await f.read(id)).intake.generation,action:'choose',batch:0,index:0}));
-test('Codex, Gemini and OpenAI custom-book adapters receive a one-story request and bound the returned batch',async()=>{
- const stories=[{title:'第一篇',description:'完整故事。',artRecommendation:{artStyle:'ink-pencil',reason:'符合故事。'}},{title:'第二篇',description:'另一篇。',artRecommendation:{artStyle:'ink-pencil',reason:'符合故事。'}}];
+test('Codex, Gemini and OpenAI custom-book adapters request usable citations and keep up to five stories',async()=>{
+ const stories=Array.from({length:6},(_,index)=>({title:`第 ${index+1} 篇`,description:'独立故事。',sourceLabel:`《测试古籍》卷${index+1}`,artRecommendation:{artStyle:'ink-pencil',reason:'符合故事。'}}));
  for(const name of ['codex','gemini','openai']){
-  let payload;
-  const runner={status:async()=>({configured:true}),run:async job=>{payload=JSON.parse(job.prompt);return {text:JSON.stringify({stories,note:''}),model:'fake'};}};
+  let payload,schema;
+  const runner={status:async()=>({configured:true}),run:async job=>{payload=JSON.parse(job.prompt);schema=job.schema;return {text:JSON.stringify({stories,note:''}),model:'fake'};}};
   const transport=async(_url,options)=>{
    const body=JSON.parse(options.body);payload=JSON.parse(name==='openai'?body.input[0].content:body.contents[0].parts[0].text);
+   schema=name==='openai'?body.text.format.schema:body.generationConfig.responseFormat.text.schema;
    return Response.json(name==='openai'?{status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({stories,note:''})}]}]}:{candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({stories,note:''})}]}}]});
   };
   const adapter=createReaderProvider({SHIQU_AI_PROVIDER:name,GEMINI_API_KEY:'test-only',OPENAI_API_KEY:'test-only'}, {},transport,runner);
   const provider=withLocalBooks(adapter,{book:async()=>null},{});
-  const result=await provider.suggestions({...selection,bookId:'other',customBook:'测试古籍'},[],undefined,{maxStories:1,signal:new AbortController().signal,onProgress:()=>{}});
-  assert.equal(payload.maxStories,1,name);assert.equal(result.stories.length,1,name);
+  for(const maxStories of [1,5]){
+   const result=await provider.suggestions({...selection,bookId:'other',customBook:'测试古籍'},[],undefined,{maxStories,signal:new AbortController().signal,onProgress:()=>{}});
+   assert.equal(payload.maxStories,maxStories,name);
+   assert.ok(schema.properties.stories.items.required.includes('sourceLabel'),name);
+   assert.deepEqual(result.stories,stories.slice(0,maxStories),name);
+  }
  }
 });
 function observe(f,id){

@@ -9,7 +9,7 @@ import {geminiGenerationTimeoutMs} from './reader-limits.ts';
 import type {Plan,Selection} from './reader-model.ts';
 import type {StoryGenerator} from './reader-engine.ts';
 import {freshSuggestions,suggestionBatchSchema} from './reader-suggestions.ts';
-import {choicesJson,suggestionSystemPrompt,imagePrompt,imageTypes,mediaType} from './reader-generation-contract.ts';
+import {choicesJson,suggestionSystemPrompt,modelSuggestionOutputTokens,imagePrompt,imageTypes,mediaType} from './reader-generation-contract.ts';
 export {imageTypes} from './reader-generation-contract.ts';
 import type {ArtStyleId} from './reader-styles.ts';
 import {saveStoryOriginal} from './reader-source-storage.ts';
@@ -137,7 +137,7 @@ export async function suggestStories(key:string,selection:Selection,config:Parti
  const run=async(report:(meta:{model?:string;usage?:unknown;acceptedCount?:number})=>void)=>{
   const {candidate,metadata}=await client(key,transport)(models.text,textRequest(models.text,
    localBook?localReadingPrompt(localBook):suggestionSystemPrompt,
-   localSuggestionPayload(book,selection.theme,excludeTitles,localBook,maxStories),localBook?.purpose==='catalog'?localCatalogOutputJson(localBook):cards?localCardsJson:scanning?localScanJson:localBook?localChoicesJson:choicesJson,url,localBook?.purpose==='catalog'?localCatalogOutputTokens(localBook.scan?.maxStories||1):cards?localCardsOutputTokens:scanning?10000:localBook?5000:2500,reasoning.suggest),'suggest',context?.signal);report(metadata);
+   localSuggestionPayload(book,selection.theme,excludeTitles,localBook,maxStories),localBook?.purpose==='catalog'?localCatalogOutputJson(localBook):cards?localCardsJson:scanning?localScanJson:localBook?localChoicesJson:choicesJson,url,localBook?.purpose==='catalog'?localCatalogOutputTokens(localBook.scan?.maxStories||1):cards?localCardsOutputTokens:scanning?10000:localBook?5000:modelSuggestionOutputTokens,reasoning.suggest),'suggest',context?.signal);report(metadata);
   if(url&&!wasRead(candidate,url))return {stories:[],note:'暂时无法读取这个链接，请提供可公开访问的原文页面，或直接输入书名。'};
   const batch=localBook?localChoices(parseText(candidate),localBook):choicesSchema.parse(parseText(candidate));
   const fresh=scanning?batch:freshSuggestions(batch,excludeTitles);report({acceptedCount:fresh.stories.length});

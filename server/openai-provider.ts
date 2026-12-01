@@ -19,7 +19,7 @@ import {localChoicesJson,localScanJson,localCardsJson,localCardsOutputTokens,loc
 import type {ThemeMatchProtocol,ThemeStory} from '../lib/reader-theme-match.ts';
 import type {DiscoveryContext} from '../lib/reader-discovery-call.ts';
 import {binaryThemeMatch,themeVerificationProtocol,themeMatchModel,themeMatchEffort} from '../lib/reader-theme-match.ts';
-import {choicesJson,suggestionSystemPrompt,imagePrompt,imageTypes,mediaType,storySource} from '../lib/reader-generation-contract.ts';
+import {choicesJson,suggestionSystemPrompt,modelSuggestionOutputTokens,imagePrompt,imageTypes,mediaType,storySource} from '../lib/reader-generation-contract.ts';
 import {artRecommendationJson,artRecommendationSchema,selectedArtRecommendationPrompt,selectedArtRecommendationPayload} from '../lib/reader-art-recommendation.ts';
 import {preparesSelectedStory,frameRecommendationOutputSchema,frameRecommendationOutputJson,frameRecommendationPrompt,frameRecommendationPayload} from '../lib/reader-frame-recommendation.ts';
 import {saveStoryOriginal} from '../lib/reader-source-storage.ts';
@@ -135,7 +135,7 @@ function createResponsesProvider(provider:'openai'|'deepseek'|HttpTextName,varia
    const scanning=localBook?.purpose==='scan'||localBook?.purpose==='catalog';
    const cards=localBook?.purpose==='cards';reading?.signal?.throwIfAborted();
    const run=async(report:(meta:{model?:string;usage?:unknown;acceptedCount?:number})=>void)=>{
-    const result=await text(localBook?localReadingPrompt(localBook):suggestionSystemPrompt,localSuggestionPayload(book(selection),selection.theme,excluded,localBook,reading?.maxStories),localBook?.purpose==='catalog'?localCatalogOutputJson(localBook):cards?localCardsJson:scanning?localScanJson:localBook?localChoicesJson:choicesJson,reasoning.suggest,localBook?.purpose==='catalog'?localCatalogOutputTokens(localBook.scan?.maxStories||1):cards?localCardsOutputTokens:scanning?10000:localBook?5000:2500,models.text,undefined,reading?.signal);
+    const result=await text(localBook?localReadingPrompt(localBook):suggestionSystemPrompt,localSuggestionPayload(book(selection),selection.theme,excluded,localBook,reading?.maxStories),localBook?.purpose==='catalog'?localCatalogOutputJson(localBook):cards?localCardsJson:scanning?localScanJson:localBook?localChoicesJson:choicesJson,reasoning.suggest,localBook?.purpose==='catalog'?localCatalogOutputTokens(localBook.scan?.maxStories||1):cards?localCardsOutputTokens:scanning?10000:localBook?5000:modelSuggestionOutputTokens,models.text,undefined,reading?.signal);
     report(result);const batch=localBook?localChoices(result.value,localBook):suggestionBatchSchema.parse(result.value),fresh=scanning?batch:freshSuggestions(batch,excluded);report({acceptedCount:fresh.stories.length});
     return reading?.maxStories?{...fresh,stories:fresh.stories.slice(0,reading.maxStories)}:fresh;
    };
