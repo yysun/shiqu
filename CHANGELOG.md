@@ -6,8 +6,22 @@
 
 ## [Unreleased]
 
-- 生成设置新增 Claude API、DeepSeek 和 OpenAI 兼容文本服务。CLI 与桌面共用已保存的生成配置。
-- 桌面控制台及 `books install-vectors` 可按需下载预制向量，也可用本机 Ollama 按书自建索引。发现页的「查章节、找故事」直接查看随包原文和故事卡。
+## [1.0.0](https://github.com/yysun/shiqu/releases/tag/v1.0.0) - 2026-12-01
+
+### Added
+
+- 新建故事可直接粘贴单篇原文，标题和原作者可选。原文保存后进入制作确认，由读者决定何时开始制作。
+- 生成设置新增 Claude API、DeepSeek 和 OpenAI 兼容文本服务。可先完成文字审核，再为同一作品配置图片服务。桌面、浏览器和 CLI 共用已保存的生成配置。
+- 桌面和 CLI 随包提供 26 部古典原文及故事卡。桌面控制台和 `books install-vectors` 可下载匹配的预制向量，也可用本机 Ollama 按书自建索引。
+
+### Changed
+
+- 新建故事和替换选题共用按章节、情节和主题查找的入口。「其他」接受书名、公开网页或 TXT 链接。确认来源后每批最多推荐五篇，可在查看候选的同时继续寻找。自选书籍的候选可重新打开后续找。
+- 已保存的生成配置优先。macOS 和 Linux 的 CLI 首次启动默认使用 Codex 订阅，Windows 首次启动可选择生成服务。无人值守脚本可通过私有标准输入保存配置。
+
+### Upgrade notes
+
+- 作品库沿用格式 4。首次在旧版设置库保存新增文字服务时，拾趣会先备份并校验设置库，再升级它。升级和回退时请配套使用同版桌面及 CLI。[设置迁移和回退](.docs/user-guide.md#配置生成服务)
 
 ## [0.19.0](https://github.com/yysun/shiqu/releases/tag/v0.19.0) - 2026-11-28
 

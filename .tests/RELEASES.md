@@ -4,6 +4,49 @@ schema: test-manager/releases/v1
 
 # Releases
 
+## 1.0.0
+
+- Candidate: UNDEFINED
+- Decision owner: Yiyi Sun
+- Decision: UNDECIDED
+- Decided at: —
+- Sign-off record: [1.0.0 签核记录](release-1-0/SUITE.md#签核记录)
+
+### Scope
+
+| Target | Scope | Reason |
+| --- | --- | --- |
+| smoke | IN | 候选安装包上的核心使用路径 |
+| SMOKE-C010 | OUT | Windows x64 安装和包内服务纳入 REGRESSION-C005，沿用 0.19.0 的 Windows 范围 |
+| regression | IN | 候选涉及模型、CLI、原生设置、书库资源与选题流程，执行全部回归关卡 |
+| UPGRADE-C001 | IN | 验证上一正式版格式 4 的作品库仍可打开 |
+| UPGRADE-C002 | OUT | 作品库格式和迁移保持为 4 和 0028，独立设置库迁移由 CHANGES-C017 覆盖 |
+| UPGRADE-C003 | OUT | 作品库没有新增迁移，独立设置库回退由 CHANGES-C017 覆盖 |
+| CHANGES-C017 | IN | 共享设置迁移、备份、回退和 CLI 首次配置 |
+| CHANGES-C018 | IN | 新文字服务、暂不绘图和后续补图 |
+| CHANGES-C019 | IN | 随包古典数据、可选预制向量及自建 |
+| CHANGES-C020 | IN | 三种查找方式与来源核对 |
+| CHANGES-C021 | IN | 按批继续查找、暂停和恢复 |
+| CHANGES-C022 | IN | 粘贴原文后手动确认制作 |
+| STORY-LIFECYCLE-C001 | IN | 选题和来源检查变更后重验准备与确认 |
+| STORY-LIFECYCLE-C005 | IN | 共享选题表单变更后重验取消与提交 |
+| STORY-LIFECYCLE-C037 | IN | 重选时隔离旧结果并重新确认 |
+| STORY-LIFECYCLE-C038 | IN | 选题来源变化后重验确认前编辑及重新准备 |
+| STORY-LIFECYCLE-C039 | IN | 共享模型设置变更后重验在途工作不受更新影响 |
+| STORY-LIFECYCLE-C052 | IN | 新服务设置对旧作品及已保存图片配置的影响 |
+| STORY-LIFECYCLE-C075 | IN | 模型快照和底稿接口变更后重验宿主提交与队列恢复 |
+
+### Waivers
+
+| Case ID | Reason | Impact | Expiry | Decision owner |
+| --- | --- | --- | --- | --- |
+
+### Residual risk
+
+- 新增文字服务的合同和制作验证使用受控回执，实际可用模型、权限及配额随服务账户而变。
+- 旧版读取新增提供方设置需要恢复经校验的设置备份。作品库继续使用格式 4。
+- Windows 覆盖安装和包内服务，人工控制台交互沿用上一版范围。
+
 ## 0.19.0
 
 - Candidate: 786619e5b9c17e879c61871b2bd2587d3abc6b62

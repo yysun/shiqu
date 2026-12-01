@@ -611,3 +611,209 @@ CLI 和桌面能在服务在线且无在途任务时创建并校验快照。正�
 ### Evidence Required
 
 CLI 回执、两种来源的验证，以及 ZIP 的出处、署名和全幅图检查。
+
+## CHANGES-C017 — 升级共享生成设置并保留已配置服务
+
+- State: READY
+- Priority: P0
+- Type: COMPATIBILITY
+- Requirement / Risk: RS1, RS3, RS5 · `da1e361a`, `6b11535f`, `bea0961b`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 已有桌面和 CLI 用户升级后仍可读取配置，保存新文字服务时有可验证的设置回退路径。
+
+### Preconditions
+
+- 0.19.0 的 v2 设置库副本、候选桌面和 CLI、干净的隔离配置目录。
+
+### Test Data
+
+- 含现有文本和独立图片设置的合成配置，以及分别模拟全新 macOS 和 Windows CLI 的输入。
+
+### Expected Outcome
+
+- 两入口读取同一保存值；CLI 私有标准输入更新可在设置页读回。首次保存新增文字服务前留下可校验备份。在另一目录用旧版读取备份时，旧模型及图片设置仍可用。
+- 全新 macOS CLI 默认走 Codex 订阅，Windows 提示选择服务。关闭生成后再启用，已保存的服务参数仍可选用。
+
+### Negative Assertions
+
+- 测试连接只检查已保存配置。界面和 HTTP 响应不返回密钥。作品库版本和内容未改变；取消首次配置不写入部分设置。
+
+### Evidence Required
+
+- 两入口读回、平台分支与配置回退证据，备份校验摘要和脱敏截图。
+
+## CHANGES-C018 — 新文字服务与暂不绘图
+
+- State: READY
+- Priority: P0
+- Type: BUSINESS_E2E
+- Requirement / Risk: RS2, RS5 · `87aad844`, `6b11535f`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 选择新增文字服务的读者可完成文字审核，并按需为同一作品续做插图。
+
+### Preconditions
+
+- 候选应用与隔离书库，使用受控文本与绘图回执；不调用真实付费模型。
+
+### Test Data
+
+- Claude API、DeepSeek 与兼容服务的合成响应，兼容服务的本机和远程 HTTPS 配置，已保存的图片配置和一篇短篇。
+
+### Expected Outcome
+
+- 三类文字服务的结构化结果可供正式流程采用。没有图片配置时作品停在文字审核；保存图片服务并将当前模型设置应用到该版后，可继续绘图并保留已审核文字。
+- 仅本机或 CLI 可保存远程兼容地址，切换该地址时原密钥被清除。
+
+### Negative Assertions
+
+- 暂不绘图时发出的绘图请求为零；测试连接不发送正文，远程地址变更不复用旧地址的密钥。
+
+### Evidence Required
+
+- 提供方契约输出、同一作品审核与补图前后的状态、经过脱敏的请求计数及地址变更结果。
+
+## CHANGES-C019 — 随包古典书库及可选向量
+
+- State: READY
+- Priority: P1
+- Type: INTEGRATION
+- Requirement / Risk: RS5 · `11f163e7`, `aa2ad957`, `bea0961b`, `21d9a383`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 首次安装即可查阅古典原文与故事卡，需要语义查找时可选择预制向量或逐书自建。
+
+### Preconditions
+
+- 候选桌面与 npm 包、隔离设置和作品目录、本地匹配的 Ollama 嵌入模型。
+
+### Test Data
+
+- 一部随包古典、一部自建索引测试书、已锁定摘要的 `classics-v0.19.0` 向量 ZIP。
+
+### Expected Outcome
+
+- 空目录启动能按封面进入正式选材，读取原文与故事卡。桌面控制台及 `books install-vectors` 能从对应书库版本安装已验证的向量。启用后语义查找命中可核验出处的故事卡。自建入口可为另一本书建索引。
+
+### Negative Assertions
+
+- 应用包不附带预制向量。向量缺失、损坏或语料不匹配时仍能文字查找，坏包不替换可用索引。向量发布不改变 GitHub Latest 应用发布。
+
+### Evidence Required
+
+- 候选包版本、空库选材截图、下载或拒绝记录、安装摘要、可回读的命中及 GitHub Latest 状态。
+
+## CHANGES-C020 — 三种选题方式与公开资料出处核对
+
+- State: READY
+- Priority: P0
+- Type: BUSINESS_E2E
+- Requirement / Risk: RS2, RS5 · `e09231ea`, `ef6274cd`, `3d6efcdf`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 按章节、情节或主题找到故事，从原文核实候选，并可用同一入口更换一部作品的选题。
+
+### Preconditions
+
+- 候选应用和隔离书库。由受控模型返回可核实和虚构两类候选。
+
+### Test Data
+
+- 内置原文、书名和卷号、已知情节、主题、可读取的公开正文及仅目录地址。
+
+### Expected Outcome
+
+- 三种方式保留各自条件；章节显示匹配章节或故事卡。公开链接以正文为查找范围，候选能回读对应段落。重选取消后仍显示原作品，提交后才切换选题；CLI 能按章节条件查找自选来源。
+
+### Negative Assertions
+
+- 仅目录不被用作正文，检索不推荐原文无法支持的候选。选材阶段未派发分镜或绘图任务。
+
+### Evidence Required
+
+- 各方式的输入、结果和核对原文，目录拒绝、取消与提交的作品版本，以及 CLI 查询回执。
+
+## CHANGES-C021 — 按批续找、暂停和恢复候选
+
+- State: READY
+- Priority: P1
+- Type: BUSINESS_E2E
+- Requirement / Risk: RS5 · `e09231ea`, `83b2c7ef`, `ef6274cd`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 读者可查看并提交已有结果，按需续找新候选，自选书籍待选任务重开后可恢复进度。
+
+### Preconditions
+
+- 候选应用和隔离书库，受控结果含新增、重复、空批和错误。
+
+### Test Data
+
+- 一本内置书及一本自选书各一组条件；自选书保存上限的受控夹具。
+
+### Expected Outcome
+
+- 首次仅查一批，每批推荐至多五条；续找时已有结果可选择和提交。暂停、离开、提交、失败或空批后停止。自选书籍重开后能读回条件和候选，再续找；达到 40 批时可从已有候选选择或修改条件。
+
+### Negative Assertions
+
+- 重复候选不追加，迟到的响应不改变已提交的选题，重开不自动发起生成。
+
+### Evidence Required
+
+- 首批与续批的结果及调用记录，重开、上限和各停止分支的界面或受控流程证据。
+
+## CHANGES-C022 — 粘贴已有原文进入制作确认
+
+- State: READY
+- Priority: P0
+- Type: BUSINESS_E2E
+- Requirement / Risk: RS2, RS5 · `83b2c7ef`, `ef6274cd`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.0
+
+### Objective
+
+- 读者可把一篇已有原文保存为故事并核对设置，再决定是否制作。
+
+### Preconditions
+
+- 候选应用、隔离书库、受控准备服务。
+
+### Test Data
+
+- 一篇短文、可选作者与标题，以及空白和超出 12,000 字的正文。
+
+### Expected Outcome
+
+- 从新建故事进入「用已有原文」，保存后在制作确认读回原文与所填署名。可省略作者和标题。在点「开始制作」后才进入制作。
+
+### Negative Assertions
+
+- 空白或过长正文不创建作品。确认前无分镜、绘图或外部资料检索调用。
+
+### Evidence Required
+
+- 输入边界、保存后重读、制作确认及点击前后派发记录。

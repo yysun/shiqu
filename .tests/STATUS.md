@@ -4,11 +4,12 @@ This file is derived. Regenerate it with `test-manager.mjs status --write`.
 
 <!-- TEST-MANAGER:STATUS:START -->
 
-- Generated at: 2026-11-28T20:28:24.066Z
-- Suites: 7
-- Cases: 109 total / 98 ready / 3 draft / 8 retired
-- Current results: 75 pass / 0 fail / 0 blocked / 0 skipped / 0 invalid / 26 not run
+- Generated at: 2026-12-01T14:32:57.618Z
+- Suites: 8
+- Cases: 115 total / 104 ready / 3 draft / 8 retired
+- Current results: 75 pass / 0 fail / 0 blocked / 0 skipped / 0 invalid / 32 not run
 - Quality gate indicator: NOT_READY
+- Release 1.0.0: UNKNOWN on no candidate · decision UNDECIDED
 - Release 0.19.0: PASS on 786619e5b9c17e879c61871b2bd2587d3abc6b62 · decision GO
 - Release 0.18.0: PASS on 73d6a18149c351155945d302c2aad2e981de7117 · decision GO
 
