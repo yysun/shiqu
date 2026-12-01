@@ -34,3 +34,4 @@ Append one immutable row per run. A retest receives a new Run ID.
 | 20261201T144454Z-REGRESSION-C003-R7 | REGRESSION-C003 | macOS arm64 / Node 24.22.1 | 59f9e4b4 | 安全、启动与 loopback 隔离夹具 | FAIL | evidence/20261201-59f9e4b4/assurance-port.md | 测试启动时临时端口已占用 | 2026-12-01T14:44:54.512Z | Codex |
 | 20261201T144455Z-REGRESSION-C002-R6 | REGRESSION-C002 | macOS arm64 / Node 24.22.1 | 59f9e4b4 | 全量回归隔离夹具 | PASS | evidence/20261201-59f9e4b4/full.md | — | 2026-12-01T14:44:55.543Z | Codex |
 | 20261201T144828Z-REGRESSION-C003-R8 | REGRESSION-C003 | macOS arm64 / Node 24.22.1 / Rust 1.93.0 | 59f9e4b4 | 安全、启动、loopback 和原生隔离夹具 | PASS | evidence/20261201-59f9e4b4/assurance.md | — | 2026-12-01T14:48:28.941Z | Codex |
+| 20261201T153848Z-REGRESSION-C005-R6 | REGRESSION-C005 | GitHub Actions / macOS arm64、Windows x64 | 59f9e4b4 | 手动候选构件及包内隔离冒烟 | PASS | evidence/20261201-59f9e4b4/desktop-builds.md | — | 2026-12-01T15:38:48.967Z | GitHub Actions / Codex 核对 |

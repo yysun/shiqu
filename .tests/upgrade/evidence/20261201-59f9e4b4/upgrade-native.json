@@ -1,0 +1,217 @@
+{
+  "checkedAt": "2026-12-01T16:06:27.036131+00:00",
+  "scope": "native-desktop-upgrade",
+  "shelf": [
+    {
+      "id": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "title": "庄周梦蝶",
+      "version": 1,
+      "parent": null,
+      "phase": "completed",
+      "control": "active",
+      "page": 2,
+      "ready": 3,
+      "pictures": [
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        }
+      ]
+    },
+    {
+      "id": "c768b8b9-af45-4116-846c-8dd0171d0d3d",
+      "title": "庄周梦蝶",
+      "version": 2,
+      "parent": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "phase": "completed",
+      "control": "active",
+      "page": 2,
+      "ready": 3,
+      "pictures": [
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "type": "image/png",
+          "bytes": 11349
+        }
+      ]
+    },
+    {
+      "id": "255b0913-f24a-49d0-8e6d-3184f316b706",
+      "title": null,
+      "version": 1,
+      "parent": null,
+      "phase": "production",
+      "control": "paused",
+      "page": 0,
+      "ready": 0,
+      "pictures": []
+    }
+  ],
+  "jobs": [
+    {
+      "id": "07eff992d43b4a215e1d8259d037ac57fc74f7967038757291a7430df3d293b2",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "ending",
+      "attempts": 1
+    },
+    {
+      "id": "28bb6e6417c71782582598d40090c22a9a86b09e5da95888d48386a28e6562f5",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareBrief",
+      "attempts": 1
+    },
+    {
+      "id": "5432bb0466382fe9f61b2a799c0ee5a525a0ee41e6286723f3949fe95f7cf9c0",
+      "story": "255b0913-f24a-49d0-8e6d-3184f316b706",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "verifySource",
+      "attempts": 1
+    },
+    {
+      "id": "58331e2863d407a1b2197c41ee7deb6ca5d42ad69a5d16d7cc14b190e301b6d0",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "63790081025cef4b727a9a4beb82449db9ba202f550fb3d88fd141595ec6e60c",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "storyboard",
+      "attempts": 1
+    },
+    {
+      "id": "6d222f3fb86ab1214be5d0a0e09a4e2cbd4b3dd121536492d1086122b766a6fe",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "7f8d8dd47d233e8370251cd4e19f20a1d71d2baffd876bbd20ad4f0cc3c9a4a1",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareBrief",
+      "attempts": 1
+    },
+    {
+      "id": "7fa4abfcb6b7be9c047c73ef9a986e70e6a64a6cd1e5aa377df55835e3113a16",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    },
+    {
+      "id": "ab373a3d954862129f7d2ff3af0a3c9e592cd8a632ced83a11bb87421b518ea9",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "verifySource",
+      "attempts": 1
+    },
+    {
+      "id": "adddc71472aa3508c95757458fcc2fbbc02ba1e1ff27a3097a395863d7998cb0",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "c733a7da873963f25d477bb809afe9d96e4e6330e6e43b2265b64826cd8ff686",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    },
+    {
+      "id": "cf914486049922c133c408abed3f0d7b1dd980a511a4436d851e66c0fcc02725",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "e5c92e36df57c0d0618cd370364cf496c532e657038ce189be204b0eef35d6c0",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "ea1a704a43aad1876798a6461be1225b2ee5d43a6712e68d5183bcc3b48f0d77",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "verifySource",
+      "attempts": 1
+    },
+    {
+      "id": "ef02dd17b3401b22a729b73dda886540cc048980c80fd8ac845e43cad1b1bc10",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "storyboard",
+      "attempts": 1
+    },
+    {
+      "id": "f6f07f3c21f16b73097411dc9beb354be7a0b368a44a6aaec704cb6c48cb1621",
+      "story": "503b33a7-6a8d-47e6-b277-8ed180015948",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "f757e32cef87ba7ac9bb2193a9843b8b939f5773c4728ad1dd12729966af6652",
+      "story": "60fb7e6b-cd33-469d-ad21-06a8daaebf77",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "ending",
+      "attempts": 1
+    },
+    {
+      "id": "f8799f9104cd665d5d83506045a811c3a63879b679fa0b7f396fc2349d619e59",
+      "story": "c768b8b9-af45-4116-846c-8dd0171d0d3d",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    }
+  ]
+}

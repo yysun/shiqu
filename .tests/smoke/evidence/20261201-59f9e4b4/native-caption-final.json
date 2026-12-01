@@ -1,0 +1,141 @@
+{
+  "checkedAt": "2026-12-01T16:01:43.585886+00:00",
+  "scope": "native-smoke-library",
+  "shelf": [
+    {
+      "id": "8c510f44-796c-494c-b85e-2216e2de9e49",
+      "title": "朝三暮四",
+      "version": 2,
+      "parent": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "phase": "completed",
+      "control": "active",
+      "page": 2,
+      "ready": 5,
+      "pictures": [
+        {
+          "sha256": "056555f39cd3acb735544f233b4c986d9c2b93b4bdfdf6e680d2577f449b5dd9",
+          "type": "image/png",
+          "bytes": 3959304
+        },
+        {
+          "sha256": "b97684c232df01e10269a703a5433bd9adf5015aea202297b8ae2dee2280c3f2",
+          "type": "image/png",
+          "bytes": 4023416
+        },
+        {
+          "sha256": "46584325f92225738c5b3a1c8957110935b1b2d80c87a78d54c02adc463ac0e1",
+          "type": "image/png",
+          "bytes": 3748913
+        },
+        {
+          "sha256": "d423db645fdc42744b37878bc02eea8f6523c72d9f65465cb8e0395213c6a4cb",
+          "type": "image/png",
+          "bytes": 3892174
+        },
+        {
+          "sha256": "1dc2149c019629b5b196fe9930f7dba28739519d257691653e8ba774a51579b6",
+          "type": "image/png",
+          "bytes": 3665353
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "0ff1285b8395b6d76664b296ab0c73ef960fd05b51d4d0349fb2a164763ef8f1",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareBrief",
+      "attempts": 1
+    },
+    {
+      "id": "22b0fc8c2b6a2a60a834a029e378e85c291587adb84b7323f3ebf6b2209b20c8",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "22c6498fddb0d5fe439523a2395c20878cf4f38bd1e880da624b0bb3dbff798d",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "22f83155b9ca75cac866be3bb4fe1aea76f3df56015333ea78182379b8e0d81e",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareSuggestions",
+      "attempts": 1
+    },
+    {
+      "id": "33776bd45531c610bb0fc8d4f71ad92b63c5bab9c11587db1f772cce09f3865f",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    },
+    {
+      "id": "554c477a8f87a8a27f31ae03f7d55a18fef9b55357f79920a2061c4823553f3d",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "6738cfc60507685aec090dbeb857c72da1e5f5db7964cf12b882be33cd9e1871",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "storyboard",
+      "attempts": 1
+    },
+    {
+      "id": "784df4f29c8ba9bbd55c79bbb87d77ccd81cecc8c1c1c403cfd6d63474643e53",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "a47a828eed23639e9ec1291e8197dc8e256b0de4ff7f732dc9a9ee103ca7430e",
+      "story": "8c510f44-796c-494c-b85e-2216e2de9e49",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    },
+    {
+      "id": "c6c18095ee803bf675912c2593a115a2fd3467edf82d267c3685a893dd9ecd04",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "e65bada3b3cd2d72a2235a79131d2720d22a9e4e9d89f873194098680d793ede",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "frameCheck",
+      "attempts": 1
+    },
+    {
+      "id": "fafc2f2d6df50bc7d2d522a07858932a4f6fb497bbc01428a9c0803a64f59121",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "ending",
+      "attempts": 1
+    }
+  ]
+}

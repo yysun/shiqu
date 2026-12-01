@@ -1,0 +1,68 @@
+{
+  "time": "2026-12-01T15:42:55.242827+00:00",
+  "stories": [
+    [
+      "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "paused",
+      0
+    ]
+  ],
+  "jobs": [
+    {
+      "id": "0ff1285b8395b6d76664b296ab0c73ef960fd05b51d4d0349fb2a164763ef8f1",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareBrief",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "22f83155b9ca75cac866be3bb4fe1aea76f3df56015333ea78182379b8e0d81e",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareSuggestions",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "33776bd45531c610bb0fc8d4f71ad92b63c5bab9c11587db1f772cce09f3865f",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "6738cfc60507685aec090dbeb857c72da1e5f5db7964cf12b882be33cd9e1871",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "storyboard",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "784df4f29c8ba9bbd55c79bbb87d77ccd81cecc8c1c1c403cfd6d63474643e53",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "e65bada3b3cd2d72a2235a79131d2720d22a9e4e9d89f873194098680d793ede",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "frameCheck",
+      "target": null,
+      "attempts": 1
+    },
+    {
+      "id": "fafc2f2d6df50bc7d2d522a07858932a4f6fb497bbc01428a9c0803a64f59121",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "ending",
+      "target": null,
+      "attempts": 1
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "checkedAt": "2026-12-01T15:43:31.734788+00:00",
+  "scope": "native-smoke-library",
+  "shelf": [
+    {
+      "id": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "title": "朝三暮四",
+      "version": 1,
+      "parent": null,
+      "phase": "production",
+      "control": "paused",
+      "page": 0,
+      "ready": 1,
+      "pictures": [
+        {
+          "sha256": "056555f39cd3acb735544f233b4c986d9c2b93b4bdfdf6e680d2577f449b5dd9",
+          "type": "image/png",
+          "bytes": 3959304
+        },
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "0ff1285b8395b6d76664b296ab0c73ef960fd05b51d4d0349fb2a164763ef8f1",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareBrief",
+      "attempts": 1
+    },
+    {
+      "id": "22f83155b9ca75cac866be3bb4fe1aea76f3df56015333ea78182379b8e0d81e",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "prepareSuggestions",
+      "attempts": 1
+    },
+    {
+      "id": "33776bd45531c610bb0fc8d4f71ad92b63c5bab9c11587db1f772cce09f3865f",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "review",
+      "attempts": 1
+    },
+    {
+      "id": "6738cfc60507685aec090dbeb857c72da1e5f5db7964cf12b882be33cd9e1871",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "storyboard",
+      "attempts": 1
+    },
+    {
+      "id": "784df4f29c8ba9bbd55c79bbb87d77ccd81cecc8c1c1c403cfd6d63474643e53",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag-draw",
+      "state": "succeeded",
+      "call": "draw",
+      "attempts": 1
+    },
+    {
+      "id": "e65bada3b3cd2d72a2235a79131d2720d22a9e4e9d89f873194098680d793ede",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "frameCheck",
+      "attempts": 1
+    },
+    {
+      "id": "fafc2f2d6df50bc7d2d522a07858932a4f6fb497bbc01428a9c0803a64f59121",
+      "story": "5d7a942f-d0be-4980-8293-1837c6d26512",
+      "kind": "dag",
+      "state": "succeeded",
+      "call": "ending",
+      "attempts": 1
+    }
+  ]
+}

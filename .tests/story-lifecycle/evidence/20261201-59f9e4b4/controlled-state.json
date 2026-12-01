@@ -1,0 +1,102 @@
+[
+  {
+    "id": "826d0ef0-4623-4570-90ea-557d0cd0a2c1",
+    "selectedTitle": "狙公给猴子分橡果",
+    "phase": "completed",
+    "intake": "confirmed",
+    "version": 1,
+    "imagePaths": [
+      "/api/reader/media/826d0ef0-4623-4570-90ea-557d0cd0a2c1/artifacts/0-04303f8b054240a4439cb3969433e149786ee23678938ac98f9cd1bbabf4782f.png",
+      "/api/reader/media/826d0ef0-4623-4570-90ea-557d0cd0a2c1/artifacts/1-957b61dc8114bf7b0c9fb30fb4498863e6f23add090b3cbcaa7132dd6bff0e2f.png",
+      "/api/reader/media/826d0ef0-4623-4570-90ea-557d0cd0a2c1/artifacts/2-d24243eaa6abeda423e429dc02babe515aa38982691e6ad8f92431bd88401483.png"
+    ],
+    "sourceTitle": "《庄子·齊物論》 · 第29–30段",
+    "manuscript": null,
+    "jobs": [
+      [
+        "dag",
+        "succeeded",
+        6
+      ],
+      [
+        "dag-draw",
+        "succeeded",
+        3
+      ]
+    ]
+  },
+  {
+    "id": "e2abbff3-6ec3-49af-876d-a2e272244fb6",
+    "selectedTitle": "罔两见影子时坐时起、行止不定",
+    "phase": "completed",
+    "intake": "confirmed",
+    "version": 2,
+    "imagePaths": [
+      "/api/reader/media/e2abbff3-6ec3-49af-876d-a2e272244fb6/artifacts/0-3afa4440af6a71339e53408e9fc90340813525a56539c73100f6adb5eee02f81.png",
+      "/api/reader/media/e2abbff3-6ec3-49af-876d-a2e272244fb6/artifacts/1-751207a1cd52c9622aff3bffc7916a2f56c606af2d542bad7a098499edc77b8e.png",
+      "/api/reader/media/e2abbff3-6ec3-49af-876d-a2e272244fb6/artifacts/2-9689b9e49b4cf5846a2aeebdddb099b9a7df1f618c52e62ad6698f162b6ab7ea.png"
+    ],
+    "sourceTitle": "《庄子·齊物論》 · 第68–69段",
+    "manuscript": null,
+    "jobs": [
+      [
+        "dag",
+        "succeeded",
+        6
+      ],
+      [
+        "dag-draw",
+        "succeeded",
+        3
+      ]
+    ]
+  },
+  {
+    "id": "ee446a85-1bf5-4c5e-8fcc-14cff0ee9f5f",
+    "selectedTitle": "还船",
+    "phase": "completed",
+    "intake": "confirmed",
+    "version": 1,
+    "imagePaths": [
+      "/api/reader/media/ee446a85-1bf5-4c5e-8fcc-14cff0ee9f5f/artifacts/0-aee0bdd1d2228377b2422ff95390b3707c0881517fe01d92b0ddc7fe773e964a.png",
+      "/api/reader/media/ee446a85-1bf5-4c5e-8fcc-14cff0ee9f5f/artifacts/1-b3136fa5f79580c90d3143534795a20bc99f9b6c1b5a451960c4546b57735e59.png",
+      "/api/reader/media/ee446a85-1bf5-4c5e-8fcc-14cff0ee9f5f/artifacts/2-ea4988b3cedecf890d688f5db29c1b75f7eb65f0e6bf8f149e373ec2a8fd9bb8.png"
+    ],
+    "sourceTitle": "还船",
+    "manuscript": {
+      "kind": "original",
+      "author": "测试作者"
+    },
+    "jobs": [
+      [
+        "dag",
+        "succeeded",
+        6
+      ],
+      [
+        "dag-draw",
+        "succeeded",
+        3
+      ]
+    ]
+  },
+  {
+    "id": "9bbbfef7-953d-4965-ada4-276827cc8a3a",
+    "selectedTitle": "未命名故事",
+    "phase": "confirmation",
+    "intake": "confirming",
+    "version": 1,
+    "imagePaths": [],
+    "sourceTitle": "未命名故事",
+    "manuscript": {
+      "kind": "original"
+    },
+    "jobs": [
+      [
+        "dag",
+        "succeeded",
+        1
+      ]
+    ]
+  }
+]

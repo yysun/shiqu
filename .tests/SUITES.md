@@ -6,7 +6,7 @@ This registry is derived from suite state. Regenerate it with `test-manager.mjs 
 
 | Suite | Title | Risk | State | Owner | Cases | Current result |
 | ----- | ----- | ---- | ----- | ----- | ----: | -------------- |
-| changes | 版本改动 | MEDIUM | ACTIVE | Yiyi Sun | 22 | PARTIAL |
+| changes | 版本改动 | MEDIUM | ACTIVE | Yiyi Sun | 22 | PASS |
 | regression | 自动回归关卡 | HIGH | ACTIVE | Yiyi Sun | 5 | PASS |
 | release-0-18 | 0.18 签核 | MEDIUM | ACTIVE | Yiyi Sun | 0 | NOT_RUN |
 | release-0-19 | 0.19 签核 | HIGH | ACTIVE | Yiyi Sun | 0 | NOT_RUN |
