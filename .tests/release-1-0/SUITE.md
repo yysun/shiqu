@@ -40,6 +40,7 @@ planned_end: UNPLANNED
 | 结论 | 签发 |
 | 决定人 | Yiyi Sun |
 | 日期 | 2026-12-01 |
+| 标签 | [`v1.0.0`](https://github.com/yysun/shiqu/releases/tag/v1.0.0) |
 
 ## 签核范围
 
@@ -51,4 +52,4 @@ planned_end: UNPLANNED
 
 ## 证据
 
-测试结果绑定通过 Main CI 的候选提交。安装包须保留工作流链接和两个文件的 SHA-256。发布后核对公开安装包、校验和和 npm 发布结果。
+测试结果绑定通过 Main CI 的候选提交。[发布后核对](evidence/20261201-v1.0.0/published.md)记录公开安装包的 SHA-256 和 npm 发布结果。
