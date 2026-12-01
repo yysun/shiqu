@@ -53,7 +53,7 @@ test('a blocked address update does not reject a saved story or invite another c
   requests.push(body.requestId);return f.json(path.slice('reader/'.length),method,body);
  });
  globalThis.history.replaceState=()=>{throw new DOMException('History navigation unavailable','SecurityError');};
- const saved=await h.api.start({...selection,storyTitle:undefined,length:'auto'},true);
+ const saved=await h.api.start({selection:{...selection,storyTitle:undefined,length:'auto'},intake:true});
  assert.equal(requests.length,1);
  assert.deepEqual(h.readSessions().map(s=>s.id),[saved.id]);
  assert.deepEqual((await f.json('sessions')).map(s=>s.id),[saved.id]);
@@ -68,9 +68,9 @@ test('a lost creation response retries the same saved story even when address up
   return saved;
  });
  globalThis.history.replaceState=()=>{throw new DOMException('History navigation unavailable','SecurityError');};
- const input={...selection,storyTitle:undefined,length:'auto'};
- await assert.rejects(h.api.start(input,true),/Lost response/);
- const saved=await h.api.start(input,true);
+ const input={selection:{...selection,storyTitle:undefined,length:'auto'},intake:true};
+ await assert.rejects(h.api.start(input),/Lost response/);
+ const saved=await h.api.start(input);
  assert.equal(requests.length,2);assert.equal(requests[0],requests[1]);
  assert.deepEqual((await f.json('sessions')).map(s=>s.id),[saved.id]);
 });
@@ -95,7 +95,7 @@ test('renaming updates the shelf and active story without replaying reading prog
 test('separate successful creation actions can still create independent stories',async t=>{
  const requests=[];
  const h=await harness(t,async(_path,_method,body)=>{requests.push(body.requestId);return {...root,id:body.requestId};});
- await h.api.start(selection,true);await h.api.start(selection,true);
+ await h.api.start({selection,intake:true});await h.api.start({selection,intake:true});
  assert.equal(new Set(requests).size,2);assert.equal(h.readSessions().length,2);
 });
 

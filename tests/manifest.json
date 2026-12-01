@@ -4124,6 +4124,7 @@
       "pr": "affected",
       "gates": [],
       "covers": [
+        "client/ui/useStoryGeneration.ts",
         "lib/reader-shelf.ts",
         "tests/fixtures/gemini-evidence.mjs",
         "tests/fixtures/images.mjs",
