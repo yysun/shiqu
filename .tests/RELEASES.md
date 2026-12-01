@@ -8,8 +8,8 @@ schema: test-manager/releases/v1
 
 - Candidate: 59f9e4b4fc64933c46367ff82f4636fac3fff923
 - Decision owner: Yiyi Sun
-- Decision: UNDECIDED
-- Decided at: —
+- Decision: GO
+- Decided at: 2026-12-01T16:10:05Z
 - Sign-off record: [1.0.0 签核记录](release-1-0/SUITE.md#签核记录)
 
 ### Scope
