@@ -13,4 +13,9 @@
 
 ## npm
 
-npm 工作流成功。Trusted Publishing 于 `2026-12-01T16:14:06Z` 接收 `@apprun/shiqu@1.0.0`，回执显示包仍在处理中。CI 构件的包名、版本和 SHA-1 `a20241f518501c40c1c414b950da329276b96303` 与回执一致。公共 Registry 的下载和 `latest` 尚待核对。[npm 发布工作流](https://github.com/yysun/shiqu/actions/runs/46688140941) · [签署的构建来源](https://search.sigstore.dev/?logIndex=4203301414)
+npm 工作流成功。Trusted Publishing 于 `2026-12-01T16:14:06Z` 接收 `@apprun/shiqu@1.0.0`。于 `16:31:50Z` 确认公共索引中可查询该版本，且 `latest` 已指向 `1.0.0`。索引中的包名、版本和两个摘要均与通过冒烟的 CI 构件一致。[npm 发布工作流](https://github.com/yysun/shiqu/actions/runs/46688140941) · [公共 Registry 元数据](https://registry.npmjs.org/@apprun%2Fshiqu/1.0.0) · [签署的构建来源](https://search.sigstore.dev/?logIndex=4203301414)
+
+- SHA-1 `a20241f518501c40c1c414b950da329276b96303`
+- SHA-512 完整性 `sha512-yqw/FT0s5X5mBrODXSgZZWiAJ0m27PTJeoRwzOtTZh9UYXGx6uSxXUJ2Rt90FJfN+WbWcUAmTUlJvo6qJue7Aw==`
+
+索引更新后，下载地址短暂返回 HTTP 404。于 `16:37:04Z` 从公共 Registry 下载成功，与工作流发布构件逐字节一致。于 `16:37:21Z` 用独立缓存运行 `npm pack` 再次下载成功，文件与直接下载一致，`npm view @apprun/shiqu@latest version` 返回 `1.0.0`。
