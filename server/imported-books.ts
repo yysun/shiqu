@@ -78,7 +78,7 @@ async function writeAtomic(file:string,bytes:Uint8Array){
 }
 async function writeJson(file:string,value:unknown){await writeAtomic(file,new TextEncoder().encode(JSON.stringify(value,null,2)+'\n'));}
 function formatError(error:unknown){return error instanceof Error?error.message:'导入书不可用。';}
-function importFetchFailure(error:BookImportFetchError){
+export function importFetchFailure(error:BookImportFetchError){
  const labels:Record<string,string>={URL_INVALID:'地址格式无效',PRIVATE_ADDRESS:'目标不是公网地址',DNS_FAILED:'域名解析失败',HTTP_STATUS:'网页返回非成功状态',CONTENT_TYPE:'网页内容类型不受支持',REDIRECT_LIMIT:'重定向次数超过上限',REDIRECT_INVALID:'重定向地址无效',SIZE_LIMIT:'单个网页超过 12 MB 上限',BOOK_SIZE_LIMIT:'全部来源合计超过 64 MiB 上限',SOURCE_COUNT_LIMIT:'来源数量超过 100 个上限',TOTAL_TIMEOUT:'整次网页抓取超过 5 分钟上限',PAGE_TIMEOUT:'单页网页抓取超过 30 秒上限',EMPTY_RESPONSE:'网页没有返回内容',FETCH_FAILED:'网页连接失败',CANCELLED:'网页抓取已取消'};
  let url=error.url;try{const parsed=new URL(error.url);url=`${parsed.origin}${parsed.pathname}`;}catch{url=url.slice(0,240);}
  const status=['SIZE_LIMIT','BOOK_SIZE_LIMIT','SOURCE_COUNT_LIMIT'].includes(error.message)?413:error.message.includes('TIMEOUT')?408:400;

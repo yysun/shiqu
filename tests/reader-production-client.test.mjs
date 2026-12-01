@@ -17,18 +17,20 @@ test('a completed story observes an explicit preparation refresh until it saves 
   assert.deepEqual(observed,[refreshed,terminal]);
  }
 });
-test('LAN HTTP without crypto.randomUUID still automatically requests the next story with a valid UUID',async()=>{
+test('an open candidate list waits for opt-in, then LAN HTTP can request the next batch with a valid UUID',async()=>{
  const descriptor=Object.getOwnPropertyDescriptor(crypto,'randomUUID');Object.defineProperty(crypto,'randomUUID',{value:undefined,configurable:true});
  try{
-  let active=true,requestId;
+  let active=true,continues=false,polls=0,requestId;
   const session={...base,generationMode:'background',generationControl:'active',intake:{phase:'choosing',generation:0,search:{state:'idle'},batches:[{stories:[{title:'第一篇'}]}]}};
-  assert.equal(await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,isActive:()=>active,onSession:()=>{},sleep:async()=>{active=false;},request:async(path,_method,data)=>{if(path.endsWith('/setup'))requestId=data.requestId;return session;}}),'');
+  assert.equal(await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,continueChoices:()=>continues,isActive:()=>active,onSession:()=>{},sleep:async()=>{
+   if(++polls===1){assert.equal(requestId,undefined);continues=true;}else active=false;
+  },request:async(path,_method,data)=>{if(path.endsWith('/setup'))requestId=data.requestId;return session;}}),'');
   assert.match(requestId,/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/);
  }finally{if(descriptor)Object.defineProperty(crypto,'randomUUID',descriptor);else delete crypto.randomUUID;}
 });
 test('automatic discovery stops on an uncertain POST response and releases its viewer without repeating it',async()=>{
  const calls=[],session={...base,generationMode:'background',generationControl:'active',intake:{phase:'choosing',generation:0,search:{state:'idle'},batches:[{stories:[{title:'第一篇'}]}]}};
- const result=await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,isActive:()=>true,onSession:()=>{},sleep:async()=>{},request:async(path,method,data)=>{
+ const result=await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,continueChoices:()=>true,isActive:()=>true,onSession:()=>{},sleep:async()=>{},request:async(path,method,data)=>{
   calls.push({path,method,data});if(path.endsWith('/setup'))throw Error('lost response');return session;
  }});
  assert.equal(result,'lost response');assert.equal(calls.filter(c=>c.path.endsWith('/setup')).length,1);assert.equal(calls.at(-1).method,'DELETE');assert.equal(calls.find(c=>c.path.endsWith('/setup')).data.automatic,true);
@@ -37,7 +39,7 @@ test('empty, failed, paused, capped and selected pickers never automatically req
  const intake={phase:'choosing',generation:0,search:{state:'idle'},batches:[{stories:[{title:'一篇'}]}]};
  for(const fields of [{intake:{...intake,batches:[{stories:[]}]}},{intake:{...intake,search:{state:'failed'}}},{generationControl:'paused'},{intake:{...intake,batches:Array.from({length:40},()=>({stories:[{title:'一篇'}]}))}},{intake:{...intake,selected:{batch:0,index:0}}}]){
   let active=true;const calls=[];
-  await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,isActive:()=>active,onSession:()=>{},sleep:async()=>{active=false;},request:async(path,method)=>{calls.push(path);return {...base,generationMode:'background',generationControl:'active',intake,...fields};}});
+  await observeStoryGeneration({sessionId:'story',focus:{viewerId:'viewer',page:()=>0},watchChoices:true,continueChoices:()=>true,isActive:()=>active,onSession:()=>{},sleep:async()=>{active=false;},request:async(path,method)=>{calls.push(path);return {...base,generationMode:'background',generationControl:'active',intake,...fields};}});
   assert.ok(calls.every(path=>!path.endsWith('/setup')),JSON.stringify(fields));
  }
 });

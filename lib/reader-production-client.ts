@@ -1,4 +1,4 @@
-// 阅读器续期打开状态以提升本篇绘图优先级。候选查找仍由打开的选择界面授权。
+// 阅读器续期打开状态以提升绘图优先级。首批之后须在当前候选界面开启连续查找。
 import type {SessionView} from './reader-model.ts';
 import type {RecoveryRequest} from './reader-recovery.ts';
 import {maxSuggestionBatches} from './reader-suggestions.ts';
@@ -8,9 +8,9 @@ import {preparationRefreshFault,recoveryFaultId} from './production-lifecycle.ts
 export function observeOnlyGeneration(session:SessionView){
  return session.state==='failed'||session.state==='completed'||session.generationMode==='background'||!!session.generationControl&&session.generationControl!=='active';
 }
-type Observation={sessionId:string;request:(path:string,method?:string,data?:unknown)=>Promise<SessionView>;isActive:()=>boolean;onSession:(session:SessionView)=>void;focus?:{viewerId:string;page:()=>number};watchChoices?:boolean;sleep?:(ms:number)=>Promise<void>;now?:()=>number};
+type Observation={sessionId:string;request:(path:string,method?:string,data?:unknown)=>Promise<SessionView>;isActive:()=>boolean;onSession:(session:SessionView)=>void;focus?:{viewerId:string;page:()=>number};watchChoices?:boolean;continueChoices?:(session:SessionView)=>boolean;sleep?:(ms:number)=>Promise<void>;now?:()=>number};
 // Inspecting a saved failure or paused story never renews demand or retries paid work.
-export async function observeStoryGeneration({sessionId,request,isActive,onSession,focus,watchChoices=false,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),now=Date.now}:Observation){
+export async function observeStoryGeneration({sessionId,request,isActive,onSession,focus,watchChoices=false,continueChoices,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),now=Date.now}:Observation){
  const path='reader/sessions/'+sessionId;
  let failures=0,focusAt=-Infinity,focused=false,posting:Promise<unknown>|null=null,waiting=false;
  try{
@@ -33,7 +33,7 @@ export async function observeStoryGeneration({sessionId,request,isActive,onSessi
       posting=request(path+'/production','POST',{viewerId:focus.viewerId,page,retry:false}).catch(()=>{}).finally(()=>{posting=null;});
      }
     }
-    if(focus&&watchChoices&&isActive()&&intake&&!intake.selected&&intake.phase==='choosing'&&intake.search.state==='idle'&&intake.batches.length<maxSuggestionBatches&&intake.batches.at(-1)?.stories.length&&session.generationControl==='active'&&session.state!=='failed'){
+    if(focus&&watchChoices&&isActive()&&continueChoices?.(session)&&intake&&!intake.selected&&intake.phase==='choosing'&&intake.search.state==='idle'&&intake.batches.length<maxSuggestionBatches&&intake.batches.at(-1)?.stories.length&&session.generationControl==='active'&&session.state!=='failed'){
      // A lost response must stop here, rather than retrying a paid request under a new identity.
      try{
       const next=await request(path+'/setup','POST',{action:'more',automatic:true,requestId:randomId(),generation:intake.generation});

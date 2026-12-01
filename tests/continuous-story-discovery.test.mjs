@@ -29,10 +29,10 @@ test('Codex, Gemini and OpenAI custom-book adapters request usable citations and
  }
 });
 function observe(f,id){
- let active=true;const calls=[],seen=[];
- const promise=observeStoryGeneration({sessionId:id,focus:{viewerId:crypto.randomUUID(),page:()=>0},watchChoices:true,isActive:()=>active,onSession:s=>seen.push(s),sleep:turn,
+ let active=true,continuing=false;const calls=[],seen=[];
+ const promise=observeStoryGeneration({sessionId:id,focus:{viewerId:crypto.randomUUID(),page:()=>0},watchChoices:true,continueChoices:()=>continuing,isActive:()=>active,onSession:s=>seen.push(s),sleep:turn,
   request:async(path,method,body)=>{calls.push({path,method,body});return f.json(path.replace(/^reader\//,''),method,body);}});
- return {calls,seen,promise,stop(){active=false;}};
+ return {calls,seen,promise,continueSearch(){continuing=true;},stop(){active=false;}};
 }
 
 test('each saved story appears before the next completes; choosing fences the late result and automatic restart',async t=>{
@@ -44,6 +44,8 @@ test('each saved story appears before the next completes; choosing fences the la
  };
  const id=await create(f);await f.app.services.production.tick();assert.equal(count,0,'A shelf/background intent cannot start discovery');
  const observer=observe(f,id);t.after(async()=>{observer.stop();release?.();await observer.promise;});
+ await until(()=>observer.seen.filter(s=>s.intake.search.state==='idle'&&s.intake.batches.length===1).length>=2);
+ assert.equal(count,1,'The visible first batch awaits an explicit continuation');observer.continueSearch();
  await until(()=>release);
  const first=await f.read(id);assert.equal(first.intake.batches.length,1);assert.equal(first.intake.search.state,'searching');
  assert.ok(observer.seen.some(s=>s.intake.batches[0]?.stories[0]?.title==='庄周梦蝶'));
@@ -55,14 +57,19 @@ test('each saved story appears before the next completes; choosing fences the la
  assert.equal(count,2);assert.equal(f.control.plans.length,0);assert.equal(f.control.calls.length,0);
 });
 
-test('leaving stops continuation; reopening retains stories and finds the next one; empty results stop automatically',async t=>{
+test('leaving drops the opt-in; reopening keeps candidates and another opt-in continues until an empty batch',async t=>{
  const f=await productionFixture(t);let count=0,release;
  f.generation.suggestions=async()=>{count++;if(count===2)await new Promise(resolve=>release=resolve);return count<4?candidate('故事'+count):{stories:[],note:'已查完。'};};
  const id=await create(f),observer=observe(f,id);t.after(async()=>{observer.stop();release?.();await observer.promise;});
- await until(()=>release);observer.stop();await observer.promise;await f.app.services.production.tick();release();await f.app.services.production.queue.settle();
+ await until(()=>observer.seen.some(s=>s.intake.batches.length===1&&s.intake.search.state==='idle'));
+ observer.continueSearch();await until(()=>release);
+ observer.stop();await observer.promise;await f.app.services.production.tick();release();await f.app.services.production.queue.settle();
  await f.app.services.production.tick();assert.equal(count,2);
  const saved=await f.read(id);assert.ok(saved.intake.batches[0].stories.length);
  const reopened=observe(f,id);t.after(async()=>{reopened.stop();await reopened.promise;});
+ await until(()=>reopened.seen.filter(s=>s.intake.search.state==='idle').length>=2);
+ assert.equal(reopened.calls.filter(call=>call.path.endsWith('/setup')).length,0);
+ reopened.continueSearch();
  await until(async()=>(await f.read(id)).intake.batches.at(-1)?.stories.length===0);
  const ended=await f.read(id);assert.equal(ended.intake.search.state,'idle');assert.equal(ended.intake.batches.flatMap(b=>b.stories).length,3);
  for(let n=0;n<5;n++)await turn();assert.equal(count,4,'Empty results do not spin');

@@ -13,6 +13,39 @@ import {emptyPublication} from '../lib/story-publication.ts';
 import {zipMetadataStory} from '../lib/reader-zip-content.ts';
 import {assertStoryWebp} from '../lib/story-webp-metadata.ts';
 
+test('browser manuscripts save the submitted source and stop at preparation confirmation',async t=>{
+ const f=await setup(t);
+ const initialBooks=await f.json('books/imported');
+ assert.equal((await f.request('manuscripts/preview','POST',{url:'不是网址'})).status,400);
+ assert.equal((await f.request('manuscripts/preview','POST',{url:'https://example.invalid/fiction'},{origin:'https://example.invalid'})).status,403);
+ assert.deepEqual(await f.json('library/shelf'),[]);
+ const text='庄周在柳下睡着，梦见自己化为蝴蝶。\n\n醒来之后，他记得梦里的自在。';
+ const originals=[
+  {kind:'original',title:'纸灯梦',text,author:'测试作者'},
+  {kind:'web',title:'梦蝶小记',text,url:'https://example.invalid/fiction',license:'公版'},
+ ];
+ f.app.startGeneration();
+ for(const original of originals){
+  const id=randomUUID(),body={requestId:id,original};
+  const created=await f.json('sessions','POST',body);
+  assert.equal(created.id,id);
+  assert.equal(created.generationControl,'active');
+  assert.ok(created.intake.selected);
+  await until(async()=>(await f.read(id)).intake.phase==='confirming');
+  const {source}=await f.json(`sessions/${id}/source`);
+  assert.equal(source.text,text);
+  assert.equal(source.url,original.url??'');
+  assert.equal(source.manuscript.author,original.author);
+  assert.equal(source.manuscript.license,original.license);
+  assert.equal((await f.json('sessions','POST',body)).id,id);
+  assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,text);
+ }
+ assert.equal(f.control.recommendations.length,originals.length);
+ assert.equal(f.control.calls.length,0);
+ assert.deepEqual(f.control.dagCalls,[]);
+ assert.deepEqual(await f.json('books/imported'),initialBooks);
+});
+
 test('standalone web and original manuscripts complete through host CLI and retain provenance in the public ZIP',async t=>{
  const f=await setup(t);
  f.app.startGeneration();
@@ -34,8 +67,7 @@ test('standalone web and original manuscripts complete through host CLI and reta
   conditions:{bookId,theme:'原典故事',productionPrompt:''}}),/请提交 original/);
  const unchanged=await f.cli(['stories','get',ordinary.id]);
  assert.deepEqual([unchanged.selection,unchanged.intake],[ordinary.selection,ordinary.intake]);
- const webRequest=new Request('http://localhost/api/reader/sessions',{method:'POST',body:JSON.stringify({requestId:randomUUID(),original})});
- assert.equal((await f.app.handle(webRequest)).status,403);
+ assert.equal((await f.request('sessions','POST',{requestId:randomUUID(),original},{origin:'https://example.invalid'})).status,403);
 
  const image=path.join(f.root,'standalone-portrait.png');
  await writeFile(image,createCanvas(54,96).toBuffer('image/png'));

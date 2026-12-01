@@ -37,7 +37,8 @@ import {ArrowLeft, ArrowRight, Maximize2, Bookmark, BookOpen, Check, ChevronLeft
 import {randomId, request} from './shared';
 import type {Story} from '@/lib/content';
 import type {GeneratedStory,Selection,SessionView} from '@/lib/reader-model';
-import {readerBooks,isImportedBookId,selectionBookTitle,type ReaderBook} from '@/lib/reader-books';
+import type {Manuscript} from '@/lib/reader-source-types';
+import {readerBooks,isImportedBookId,isManuscriptBookId,selectionBookTitle,type ReaderBook} from '@/lib/reader-books';
 import BookImport from './BookImport';
 import {useStoryGeneration} from './useStoryGeneration';
 const isGenerated=(s:Story|null):s is GeneratedStory=>!!s&&'generated'in s&&s.generated===true;
@@ -175,6 +176,7 @@ export default function Reader(){
  const [workflowTarget,setWorkflowTarget]=useState<string|null>(null),[workflowError,setWorkflowError]=useState('');
  const [script,setScript]=useState(false);
  const [discoveryTarget,setDiscoveryTarget]=useState<string|null>(null);
+ const discoveryContinuation=useRef<number|null>(null);
  const [reselectTarget,setReselectTarget]=useState<string|null>(null);
  const [imageIssues,setImageIssues]=useState<Record<string,string>>({}),[imageReloads,setImageReloads]=useState<Record<string,number>>({});
  const [reviewHistoryId,setReviewHistoryId]=useState<string|null>(null);
@@ -263,7 +265,8 @@ export default function Reader(){
  }
  // 从书架直达设置时只打开制作流程，留在书架并保留阅读位置。
  const workflowOrigin=useRef<'reader'|'shelf'|null>(null);
- const gen=useStoryGeneration(page,{onStory:(s,p,b)=>{if(workflowOrigin.current==='shelf'||deleted.current.has(s.id))return;setStory(old=>keepSnapshot(old,s));if(p!==undefined){setPage(p);setSaved(!!b);}},onProgress:acceptServerProgress},!loading&&tab==='shelf'&&!story&&!opening&&!configure&&!favoriteBusy&&!deleting&&!restoring&&!shelfRefreshing);
+ const gen=useStoryGeneration(page,{onStory:(s,p,b)=>{if(workflowOrigin.current==='shelf'||deleted.current.has(s.id))return;setStory(old=>keepSnapshot(old,s));if(p!==undefined){setPage(p);setSaved(!!b);}},onProgress:acceptServerProgress,
+  continueChoices:s=>configure&&s.id===discoveryTarget&&s.intake?.generation===discoveryContinuation.current},!loading&&tab==='shelf'&&!story&&!opening&&!configure&&!favoriteBusy&&!deleting&&!restoring&&!shelfRefreshing);
  // Keep the same panel open when the first image arrives underneath it.
  useEffect(()=>{if(gen.active&&!story&&!configure&&!workflowTarget)setWorkflowTarget(gen.active.id);},[gen.active?.id,story?.id,configure,workflowTarget]);
  function openWorkflow(id:string,dock=false,fromShelf=false){
@@ -375,6 +378,10 @@ export default function Reader(){
  function closeCreate(){
   setConfigure(false);setDiscoveryTarget(null);clearRetained('discovery');
   if(discoveryTarget&&gen.active?.id===discoveryTarget&&gen.active.intake&&!gen.active.intake.selected)closeWorkflow();
+ }
+ async function closeBookImport(){
+  setImportOpen(false);
+  await request('reader/books/imported').then(({books})=>{if(Array.isArray(books))setImportedBooks(books);}).catch(()=>{});
  }
  // 离开故事设置：清除子面板标志（修订草稿保留），再关闭制作流程。
  function leaveWorkspace(){const toShell=workflowOrigin.current!=='reader'&&!!story;setScript(false);setReviewHistoryId(null);setSource(false);revision.setTab(null);setSettings(false);closeWorkflow();if(toShell)home();}
@@ -528,12 +535,13 @@ export default function Reader(){
   }catch(error){setUnavailable(error instanceof Error?error.message:'暂时无法使用已存故事。');}
   finally{setCreating(false);}
  }
- async function generate(input:Selection){
+ async function generate(input:Selection|Manuscript){
   if(creating)return;
   setCreating(true);setUnavailable('');
   try{
+   const original='kind' in input;
    if(discoveryTarget){
-    if(gen.active?.id!==discoveryTarget)throw Error('当前任务已切换，请重新打开后修改。');
+    if(original||gen.active?.id!==discoveryTarget)throw Error('当前任务已切换，请重新打开后修改。');
     const updated=await gen.setup({action:'conditions',conditions:{discovery:input.discovery,source:input.source,sourceCard:input.sourceCard,bookId:input.bookId,customBook:input.customBook,theme:input.theme,discoverySources:input.discoverySources,productionPrompt:input.productionPrompt}});
     setSelection(input);
     if(!updated?.intake?.selected){
@@ -542,7 +550,9 @@ export default function Reader(){
     }
     setConfigure(false);setDiscoveryTarget(null);clearRetained('discovery');return;
    }
-   setSelection(input);gen.leave();session.current=randomId();seen.current=new Set();setPage(0);setSaved(false);setStory(null);setEnded(false);const started=await gen.start({...input,length:'auto',narrativeDetail:input.narrativeDetail||'balanced',voice:false},true);
+   if(!original)setSelection(input);
+   gen.leave();session.current=randomId();seen.current=new Set();setPage(0);setSaved(false);setStory(null);setEnded(false);
+   const started=await gen.start(original?{original:input}:{selection:{...input,length:'auto',narrativeDetail:input.narrativeDetail||'balanced',voice:false},intake:true});
    // 与关闭新建同一次提交打开制作流程，使流程面板沿用新建面板的历史条目
    setWorkflowTarget(started.id);
    if(started.intake&&!started.intake.selected){setDiscoveryTarget(started.id);return;}
@@ -638,7 +648,7 @@ export default function Reader(){
  const shelfSessionsById=new Map(gen.sessions.map(session=>[session.id,session]));
  const allStories=gen.sessions.flatMap(s=>s.story?[s.story]:[]).filter(s=>!deletedIds.includes(s.id));
  const heroes=recentShelfHeroes(allStories,deletedIds.includes(lastReadId)?'':lastReadId,progress.filter(p=>!deletedIds.includes(p.storyId)));
- const bookName=(s:Pick<Story,'id'|'bookId'>)=>{const saved=gen.active?.id===s.id?gen.active:shelfSessionsById.get(s.id);return (s.bookId==='other'||isImportedBookId(s.bookId)?saved?.selection.customBook:'')||selectionBookTitle({bookId:s.bookId},importedBooks)||s.bookId;};
+ const bookName=(s:Pick<Story,'id'|'bookId'>)=>{const saved=gen.active?.id===s.id?gen.active:shelfSessionsById.get(s.id);return (s.bookId==='other'||isImportedBookId(s.bookId)||isManuscriptBookId(s.bookId)?saved?.selection.customBook:'')||selectionBookTitle({bookId:s.bookId},importedBooks)||s.bookId;};
  const current=story?.pages[page];
  const captionText=current?.caption||'';
  const captionKey=story?`${story.id}:${page}:${captionText}`:'';
@@ -762,6 +772,7 @@ export default function Reader(){
   </div></section>
   <section className="yu-profile-group" aria-labelledby="profile-preferences"><h2 id="profile-preferences">偏好与服务</h2><div className="yu-preferences">
    <button onClick={()=>setSettings(true)}><BookOpenText size={20}/>阅读偏好<ChevronRight size={18}/></button>
+   <button type="button" onClick={()=>setImportOpen(true)}><BookOpen size={20}/>自备书管理<ChevronRight size={18}/></button>
    <button type="button" onClick={()=>setEmbeddingOpen(true)}><Search size={20}/>嵌入模型与故事卡索引<ChevronRight size={18}/></button>
    {providerAllowed&&<button type="button" onClick={()=>setProviderOpen(n=>n+1)}><Settings2 size={20}/>生成服务与模型<ChevronRight size={18}/></button>}
   </div></section>
@@ -818,14 +829,20 @@ export default function Reader(){
  // 手机树：今天的界面与其专属面板。
  // 重开的选材任务继续使用服务器已保存的批次和候选编号。
  const savedMaterials=materialsTask?.id===discoveryTarget?materialsTask:null;
+ useEffect(()=>{if(configure&&savedMaterials?.selection.bookId==='other')gen.watchDiscovery(savedMaterials.id);},[configure,savedMaterials?.id,savedMaterials?.selection.bookId]);
  const discoveryForm=<StoryDiscoveryForm key={createSeed} retainKey="discovery" autoSearch={autoSearch} bookChosen={bookChosen} selection={selection} books={availableChoices}
   semanticIndexBooks={semanticIndexBooks} busy={creating} error={unavailable}
   savedIntake={savedMaterials?.intake} savedSelection={savedMaterials?.selection}
   savedSearchPaused={!!savedMaterials?.generationControl&&savedMaterials.generationControl!=='active'}
-  savedSearchControlBusy={!!savedMaterials&&gen.controlBusy===savedMaterials.id}
-  onSavedSearchControl={savedMaterials?action=>gen.control(savedMaterials.id,action):undefined}
+  savedSearchControlBusy={!!savedMaterials&&(gen.setupBusy||gen.controlBusy===savedMaterials.id)}
+  savedSearchError={savedMaterials?gen.error:undefined}
+  onSavedSearchContinuation={generation=>{discoveryContinuation.current=generation;}}
+  onSavedSearchControl={savedMaterials?async action=>{
+   if(action==='more')await gen.setup({action});else await gen.control(savedMaterials.id,action,true);
+  }:undefined}
   onBookChange={bookId=>setSelection(old=>({...old,bookId,storyTitle:undefined,source:undefined,sourceCard:undefined,discoverySources:undefined}))}
-  onSubmit={generate} onImportBook={()=>{setConfigure(false);setImportOpen(true);}} onSavedChoice={savedMaterials?chooseSavedStory:undefined}/>;
+  onSubmit={generate} onSubmitOriginal={discoveryTarget?undefined:generate}
+  onSavedChoice={savedMaterials?chooseSavedStory:undefined}/>;
  const configureSheet=configure&&<Sheet title="这一篇，想怎样读？" busy={creating} onClose={closeCreate}>{discoveryForm}</Sheet>;
  const sourceSheet=source&&(story||gen.active)&&<Sheet title="故事从哪里来" onClose={()=>setSource(false)}>{story?<><StorySource key={story.id} story={story} book={bookName(story)}/><StoryPublicationDetails story={story}/></>:<StorySource key={gen.active!.id} sessionId={gen.active!.id} book={bookName({id:gen.active!.id,bookId:gen.active!.selection.bookId})}/>}</Sheet>;
  const sceneSheet=sceneList&&story&&<Sheet title="分镜列表" onClose={()=>setSceneList(false)}><StorySceneList story={story} page={page} onSelect={index=>{goToPage(index);setSceneList(false);}}/></Sheet>;
@@ -836,7 +853,7 @@ export default function Reader(){
  {revision.tab&&<Sheet title={revision.tab==='review'?'修改审核意见':'修改故事'} busy={revision.busy} onClose={cancelRevision}><StoryRevisionEditor editor={revision} reviewIssues={revisionSession?.reviewIssues} onCancel={cancelRevision}/></Sheet>}
  </>;
  const embeddingSheet=embeddingOpen&&<Sheet title="嵌入模型与故事卡索引" onClose={()=>setEmbeddingOpen(false)}><StoryEmbeddingSettings/></Sheet>;
- const importSheet=importOpen&&<Sheet title="导入自备书" onClose={()=>setImportOpen(false)}><BookImport onClose={()=>setImportOpen(false)} onComplete={id=>{setImportOpen(false);request('reader/books/imported').then(({books})=>{if(Array.isArray(books))setImportedBooks(books);}).catch(()=>{}).finally(()=>choose(id));}}/></Sheet>;
+ const importSheet=importOpen&&<Sheet title="自备书管理" onClose={closeBookImport}><BookImport onClose={closeBookImport} onComplete={id=>{void closeBookImport().then(()=>choose(id));}}/></Sheet>;
  const openingStory=opening&&<p className="yu-inline-status" role="status">正在打开故事…</p>;
  const phoneTree=<>
  {story?readerMain:<>

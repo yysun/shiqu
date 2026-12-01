@@ -31,7 +31,7 @@ import {checkedRevision,revisionChangesSchema,reviewSuggestionSchema,type Review
 import {intakeActionSchema} from './reader-intake.ts';
 import {recoveryRequestSchema,reviewOverrideSchema} from './reader-recovery.ts';
 import {bookContents} from '../server/local-book-contents.ts';
-import {createIntake,createManuscriptIntake,changeIntake} from '../server/reader-intake.ts';
+import {createIntake,createManuscriptIntake,changeIntake,previewManuscriptUrl} from '../server/reader-intake.ts';
 import {forkRevision,previewDagRevision,revisionCoverMaxBytes,revisionSnapshot} from '../server/reader-revisions.ts';
 import {prepareReviewSuggestion} from '../server/dag-revisions.ts';
 import {executeWork} from '../server/dag-executor.ts';
@@ -39,7 +39,7 @@ import {openReselection,commitReselection,cancelReselection} from '../server/rea
 import {replacementChoiceSchema} from './reader-reselection.ts';
 import {summarizeShelfSession,type ShelfChanges} from './reader-shelf.ts';
 import {isManuscriptBookId,readerBooks} from './reader-books.ts';
-import {manuscriptSchema} from './reader-source-types.ts';
+import {manuscriptSchema,manuscriptWebUrlSchema} from './reader-source-types.ts';
 import {localSourceSchema} from './reader-local-contract.ts';
 import {themeStoryId} from '../server/story-theme-matching.ts';
 import {ImportedBookCards} from '../server/imported-book-cards.ts';
@@ -150,6 +150,12 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
   if(path.join('/')==='books/imported'&&req.method==='GET'){
    if(!services.localBooks)throw new ReaderError(503,'本地书库暂不可用');
    return json({books:await services.localBooks.imported.list()});
+  }
+  if(path.join('/')==='manuscripts/preview'&&req.method==='POST'){
+   const input=z.object({url:manuscriptWebUrlSchema}).strict().safeParse(await body(req,8192));
+   if(!input.success)throw new ReaderError(400,'请输入有效的公开网页或 TXT 地址。');
+   const abort=new AbortController();
+   return json(await track(previewManuscriptUrl(input.data.url,AbortSignal.any([req.signal,abort.signal])),()=>abort.abort()));
   }
   if(path.join('/')==='books/imports'&&req.method==='POST'){
    if(!services.localBooks)throw new ReaderError(503,'本地书库暂不可用');
@@ -362,11 +368,11 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
    if(req.method==='POST'){
     const input=await body(req,32768);
     if(input&&typeof input==='object'&&'original' in input){
-     if(!cli)throw new ReaderError(403,'请通过拾趣 CLI 从独立底稿新建故事。');
      const parsed=manuscriptCreateSchema.safeParse(input);
      if(!parsed.success)throw new ReaderError(400,'底稿或制作设置无效：'+parsed.error.issues[0].message);
      const {requestId,original,settings}=parsed.data;
-     const row=await saveStory(requestId,requestId,()=>createManuscriptIntake(repo,requestId,uid,original,settings));
+     if(!cli&&!await requestRecorded(requestId))await requireProvider();
+     const row=await saveStory(requestId,requestId,()=>createManuscriptIntake(repo,requestId,uid,original,settings,audience));
      return json(await sessionView(row),201);
     }
     const b=z.object({requestId:uuid,selection:selectionSchema.omit({displayTitle:true}),intake:z.boolean().optional()}).parse(input);

@@ -181,14 +181,15 @@ export class ReaderRepository{
   if(!result.meta.changes)throw new ReaderError(409,'故事正在更新，请稍后再保存原文。');
   return this.get(row.id,row.user_id);
  }
- async create(id:string,uid:string,selection:Selection,document:Document=emptyDocument(),beforeInsert?:(db:SyncStatements)=>void){
+ async create(id:string,uid:string,selection:Selection,document:Document=emptyDocument(),{beforeInsert,initialControl}:{beforeInsert?:(db:SyncStatements)=>void;initialControl?:'active'|'paused'}={}){
  const manuscriptHash=document.original?.manuscript?document.intake?.creationHash:undefined;
  const normalized=selectionSchema.parse(selection),creationHash=createHash('sha256').update(JSON.stringify([normalized,!!document.intake,document.reselection||null,...(document.copiedFrom?[document.copiedFrom]:[]),...(manuscriptHash?[manuscriptHash]:[])])).digest('hex');
  const command=await this.db.prepare('SELECT request_id FROM reader_commands WHERE owner_id=? AND request_id=?').bind(uid,id).first();if(command)throw new ReaderError(409,'此创建编号已用于其他操作。');
  const now=new Date().toISOString(),content=await storePromptRecords(this.db,{...document,creationHash});
  // Read defaults inside the insert: retries cannot change a story's original attribution snapshot.
  const insert=`INSERT INTO stories(id,user_id,selection,document,generation_control,page,saved,created_at,updated_at) VALUES(?,?,?,COALESCE((SELECT json_set(?,'$.publication',json(publication)) FROM reader_publication_defaults WHERE owner_id=?),?),?,0,0,?,?) ON CONFLICT(id) DO NOTHING`;
- const values=(saved:string)=>[id,uid,JSON.stringify(selection),saved,uid,saved,document.copiedFrom||manuscriptHash?'paused':'active',now,now];
+ const control=initialControl??(document.copiedFrom||manuscriptHash?'paused':'active');
+ const values=(saved:string)=>[id,uid,JSON.stringify(selection),saved,uid,saved,control,now,now];
  if(this.db.transaction){
   this.db.transaction(db=>{
    if(db.get('SELECT id FROM stories WHERE id=?',id))return;

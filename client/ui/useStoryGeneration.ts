@@ -12,9 +12,10 @@ import type {IntakeCommand} from '@/lib/reader-intake';
 import {latestStoryVersions} from '@/lib/reader-versions';
 import {keepSnapshot,shareRows} from '@/lib/reader-snapshots';
 import type {GeneratedStory,Selection,SessionView,ProductionAction} from '@/lib/reader-model';
+import type {Manuscript} from '@/lib/reader-source-types';
 import {summarizeShelfSession,type ShelfSession,type ShelfChanges} from '@/lib/reader-shelf';
 import type {RecoveryRequest,ReviewOverride} from '@/lib/reader-recovery';
-type Callbacks={onStory:(story:GeneratedStory,initialPage?:number,saved?:boolean)=>void;onProgress:(rows:{storyId:string;page:number;saved:number;updatedAt?:string|null}[],fromShelf?:boolean)=>void};
+type Callbacks={onStory:(story:GeneratedStory,initialPage?:number,saved?:boolean)=>void;onProgress:(rows:{storyId:string;page:number;saved:number;updatedAt?:string|null}[],fromShelf?:boolean)=>void;continueChoices?:(session:SessionView)=>boolean};
 function readableStory(session:SessionView){
  const {story}=session;
  return story&&(session.redrawPage||story.pages[0]?.image)?story:null;
@@ -49,12 +50,12 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
   setSessions(librarySessions.current);
  }
  useEffect(()=>{live.current=true;request('reader/status').then(s=>{if(live.current)setConnected(s.configured);}).catch(()=>{});startupLibrary.current??=request('reader/library/shelf');refreshLibrary(startupLibrary.current).catch(()=>{}).finally(()=>{if(live.current)setLibraryLoading(false);});return()=>{live.current=false;libraryRead.current++;resumeRead.current++;id.current='';};},[]);
- async function start(selection:Selection,intake=false){
+ async function start(input:{selection:Selection;intake?:boolean}|{original:Manuscript}){
   passive.current=false;
-  const signature=JSON.stringify([selection,intake]);
+  const signature=JSON.stringify(input);
   if(creation.current?.signature!==signature)creation.current={signature,id:randomId()};
   const requestId=creation.current.id;
-  const s:SessionView=await request('reader/sessions','POST',{requestId,selection,...(intake?{intake:true}:{})});
+  const s:SessionView=await request('reader/sessions','POST',{requestId,...input});
   creation.current=null;generationMode.current=observeOnlyGeneration(s)?'observe':'generate';retryRequested.current=false;id.current=s.id;retries.current=new Map();
   setBusy(!observeOnlyGeneration(s));setError('');setActive(s);collect(s,true);
   // The task is saved. A blocked URL update must not report failure and invite a duplicate submission.
@@ -97,11 +98,20 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
  const [setupBusy,setSetupBusy]=useState(false);
  async function setup(command:IntakeCommand){
   if(!active?.intake||setupLock.current)return;
+  // 继续查找时保留在用的查看租约，避免新一批刚派发就失去查看者。
+  const watching=command.action==='more'&&!passive.current&&generationMode.current==='observe'?pending.current:null;
   passive.current=false;
   const sessionId=active.id,signature=JSON.stringify([sessionId,command]);
   if(setupRequest.current?.signature!==signature)setupRequest.current={signature,body:{...command,requestId:randomId(),generation:active.intake.generation}};
   setupLock.current=true;setSetupBusy(true);
-  try{const s:SessionView=await request(`reader/sessions/${sessionId}/setup`,'POST',setupRequest.current.body);setupRequest.current=null;if(id.current===sessionId){generationMode.current=observeOnlyGeneration(s)?'observe':'generate';setActive(s);collect(s);setError('');setWake(v=>v+1);}return s;}
+  try{
+   const s:SessionView=await request(`reader/sessions/${sessionId}/setup`,'POST',setupRequest.current.body);setupRequest.current=null;
+   if(id.current===sessionId){
+    generationMode.current=observeOnlyGeneration(s)?'observe':'generate';setActive(s);collect(s);setError('');
+    if(!watching||pending.current!==watching||generationMode.current!=='observe')setWake(v=>v+1);
+   }
+   return s;
+  }
   catch(error){
    // A rejected body stays rejected. Only a lost response may repeat it, so start again from what is saved now.
    if((error as {status?:number}).status!==undefined){
@@ -131,7 +141,7 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
    throw error;
   }
  }
- async function control(sessionId:string,action:ProductionAction){
+ async function control(sessionId:string,action:ProductionAction,reportFailure=false){
   if(controlLock.current)return;controlLock.current=true;setControlBusy(sessionId);setControlError('');
   const signature=JSON.stringify([sessionId,action]);if(controlRequest.current?.signature!==signature)controlRequest.current={signature,body:{requestId:randomId(),action}};
   try{
@@ -142,7 +152,7 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
     generationMode.current=observeOnlyGeneration(s)?'observe':'generate';
     retryRequested.current=false;setActive(s);setError(s.state==='failed'?s.error||'生成失败，请重试继续。':'');setWake(v=>v+1);
    }
-  }catch(error){if((error as {status?:number}).status!==undefined)controlRequest.current=null;setControlError(error instanceof Error?error.message:'制作控制暂未保存，请重试。');}
+  }catch(error){if((error as {status?:number}).status!==undefined)controlRequest.current=null;setControlError(error instanceof Error?error.message:'制作控制暂未保存，请重试。');if(reportFailure)throw error;}
   finally{controlLock.current=false;setControlBusy('');}
  }
  async function drawAnyway(sessionId:string,faultId:string,ending?:ReviewOverride['ending']){
@@ -158,6 +168,10 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
   finally{controlLock.current=false;setControlBusy('');}
  }
  function leave(){resumeRead.current++;id.current='';setActive(null);setBusy(false);setError('');}
+ function watchDiscovery(sessionId:string){
+  // 打开选材页可继续已经提交的查找；页面仍需明确开启后续批次。
+  if(id.current===sessionId&&passive.current){passive.current=false;setWake(v=>v+1);}
+ }
  function remove(sessionId:string){libraryChanges.current++;removed.current.add(sessionId);if(id.current===sessionId)leave();librarySessions.current=librarySessions.current.filter(s=>s.id!==sessionId);setSessions(librarySessions.current);}
  function publishShelf(rows:ShelfSession[],updated:ShelfSession[]){
   for(const row of updated)removed.current.delete(row.id);
@@ -231,12 +245,12 @@ export function useStoryGeneration(page:number,callbacks:Callbacks,watchShelf=fa
      if(inspecting&&!passive.current&&!observeOnlyGeneration(s)){generationMode.current='generate';setWake(v=>v+1);}
     }
    };
-   const operation=inspecting?observeStoryGeneration({sessionId,request,isActive,onSession,focus:passive.current?undefined:{viewerId:randomId(),page:()=>currentPage.current},watchChoices:!passive.current}):runQueuedStoryGeneration({sessionId,viewerId:randomId(),page:()=>currentPage.current,request,retries:retries.current,initialRetry,initialRecovery:initialRetry?recoveryCommand.current||undefined:undefined,isActive,onSession});
+   const operation=inspecting?observeStoryGeneration({sessionId,request,isActive,onSession,focus:passive.current?undefined:{viewerId:randomId(),page:()=>currentPage.current},watchChoices:!passive.current,continueChoices:s=>cb.current.continueChoices?.(s)??false}):runQueuedStoryGeneration({sessionId,viewerId:randomId(),page:()=>currentPage.current,request,retries:retries.current,initialRetry,initialRecovery:initialRetry?recoveryCommand.current||undefined:undefined,isActive,onSession});
    pending.current=operation;
    try{const message=await operation;if(!cancelled&&id.current===sessionId)setError(message);}
    finally{if(pending.current===operation)pending.current=null;if(!cancelled&&id.current===sessionId)setBusy(false);}
   }
   run();return()=>{cancelled=true;};
  },[active?.id,wake]);
- return {adopt,checkImage,setup,setupBusy,sessions,active,busy,error,connected,libraryLoading,libraryRefreshing,libraryError,start,resume,retrySession,renameTitle,savePublication,leave,remove,refreshLibrary,retryStep,control,drawAnyway,controlBusy,controlError};
+ return {adopt,checkImage,setup,setupBusy,sessions,active,busy,error,connected,libraryLoading,libraryRefreshing,libraryError,start,resume,retrySession,renameTitle,savePublication,leave,remove,refreshLibrary,retryStep,control,drawAnyway,controlBusy,controlError,watchDiscovery};
 }

@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {conflictSession,request,randomId} from './shared';
 import Sheet from './StorySheet';
-import StoryDiscoveryForm from './StoryDiscoveryForm';
+import StoryDiscoveryForm,{type SavedSearchAction} from './StoryDiscoveryForm';
 import StoryFlowAction from './StoryFlowAction';
 import type {Selection,SessionView} from '@/lib/reader-model';
 import type {IntakeCommand} from '@/lib/reader-intake';
@@ -17,9 +17,10 @@ type Props={parentId:string;books:{id:string;title:string}[];semanticIndexBooks?
 
 export default function StoryReselection({parentId,books,semanticIndexBooks,onSubmitted,onCancelled}:Props){
  const [draft,setDraft]=useState<SessionView|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [searchError,setSearchError]=useState(''),[searchWake,setSearchWake]=useState(0);
  const openId=useRef(randomId()),closed=useRef(false),lock=useRef(false);
  const setup=useRef<Setup|null>(null),replacement=useRef<ReplacementChoice|null>(null);
- const control=useRef<{requestId:string;action:'pause'|'resume'}|null>(null);
+ const control=useRef<{requestId:string;action:SavedSearchAction;generation?:number}|null>(null),continuation=useRef<number|null>(null);
  async function open(){
   setLoading(true);setError('');
   try{const s:SessionView=await request(`reader/sessions/${parentId}/reselection`,'POST',{requestId:openId.current});if(!closed.current){if(s.reselection)setDraft(s);else{closed.current=true;onSubmitted(s);}}}
@@ -33,14 +34,15 @@ export default function StoryReselection({parentId,books,semanticIndexBooks,onSu
   let cancelled=false;
   void observeStoryGeneration({sessionId:discoveryId,request,isActive:()=>!cancelled&&!closed.current,onSession:s=>{
    if(!lock.current)setDraft(current=>(s.intake?.generation??0)>=(current?.intake?.generation??0)?s:current);
-  },focus:{viewerId:randomId(),page:()=>0},watchChoices:true}).then(message=>{if(!cancelled&&!closed.current&&message)setError(message);});
+  },focus:{viewerId:randomId(),page:()=>0},watchChoices:true,continueChoices:s=>!lock.current&&s.intake?.generation===continuation.current})
+   .then(message=>{if(!cancelled&&!closed.current&&message)setSearchError(message);});
   return()=>{cancelled=true;};
- },[discoveryId]);
- async function save(action:()=>Promise<void>){
+ },[discoveryId,searchWake]);
+ async function save(action:()=>Promise<void>,reportFailure=false){
   if(lock.current||closed.current)return;
   lock.current=true;setBusy(true);setError('');
   try{await action();}
-  catch(e){setError(e instanceof Error?e.message:'替换未完成，请重试。');}
+  catch(e){if(reportFailure)throw e;setError(e instanceof Error?e.message:'替换未完成，请重试。');}
   finally{lock.current=false;setBusy(false);}
  }
  async function replace(id:string,generation:number,batch:number,index:number){
@@ -78,13 +80,15 @@ export default function StoryReselection({parentId,books,semanticIndexBooks,onSu
    }else setup.current=null;
   });
  }
- async function controlSearch(action:'pause'|'resume'){
+ async function controlSearch(action:SavedSearchAction){
   if(!draft)return;
   await save(async()=>{
-   if(control.current?.action!==action)control.current={requestId:randomId(),action};
-   const saved:SessionView=await request(`reader/sessions/${draft.id}/production-control`,'POST',control.current);
+   const generation=action==='more'?draft.intake?.generation:undefined;
+   if(control.current?.action!==action||control.current.generation!==generation)control.current={requestId:randomId(),action,generation};
+   const saved:SessionView=await request(`reader/sessions/${draft.id}/${action==='more'?'setup':'production-control'}`,'POST',control.current);
    control.current=null;setDraft(saved);
-  });
+   if(searchError){setSearchError('');setSearchWake(value=>value+1);}
+  },true);
  }
  async function cancel(){
   if(lock.current||loading)return;lock.current=true;setBusy(true);setError('');
@@ -104,7 +108,8 @@ export default function StoryReselection({parentId,books,semanticIndexBooks,onSu
   {loading?<p role="status">正在打开选题…</p>:draft&&intake?<StoryDiscoveryForm bookChosen selection={draft.selection}
    books={books} semanticIndexBooks={semanticIndexBooks} busy={busy} error="" onSubmit={submit} submitLabel="选择并替换"
    savedSelection={discoveryId?draft.selection:undefined} savedIntake={discoveryId?intake:undefined}
-   savedSearchPaused={draft.generationControl!=='active'} onSavedSearchControl={controlSearch}
+   savedSearchPaused={draft.generationControl!=='active'} savedSearchError={searchError} onSavedSearchControl={controlSearch}
+   onSavedSearchContinuation={generation=>{continuation.current=generation;}}
    onSavedChoice={(batch,index)=>save(()=>replace(draft.id,intake.generation,batch,index))}/>
    :<StoryFlowAction onClick={()=>void open()}>重新打开选题</StoryFlowAction>}
   {error&&<p role="alert">{error}</p>}

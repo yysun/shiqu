@@ -23,8 +23,11 @@ import {invalidateStoryBrief,storyBriefVerified} from '../lib/reader-story-brief
 import {commandReceipt,recordNoop} from './reader-commands.ts';
 import {authorizeSetup,type SetupState} from '../lib/production-lifecycle.ts';
 import {isImportedBookId,isManuscriptBookId,manuscriptBookId} from '../lib/reader-books.ts';
-import type {Manuscript,OriginalSource} from '../lib/reader-source-types.ts';
+import {manuscriptTextLimit,manuscriptWebUrlSchema,type Manuscript,type ManuscriptPreview,type OriginalSource} from '../lib/reader-source-types.ts';
 import {preparationOriginal} from '../lib/reader-preparation.ts';
+import {BookImportFetchError,fetchImportUrl,importPageTimeoutMs} from './book-import-fetch.ts';
+import {BookImportParseError,decodeImportedText,htmlBlocks} from './book-import-parse.ts';
+import {importFetchFailure} from './imported-books.ts';
 const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const currentStory=`NOT ${supersededSql()} AND NOT EXISTS(SELECT 1 FROM library_deletions WHERE story_id=stories.id AND user_id=stories.user_id)`;
 async function intakeSelection(input:Selection,books?:LocalBooks){
@@ -50,7 +53,7 @@ async function intakeSelection(input:Selection,books?:LocalBooks){
  return {selection,choice};
 }
 // 直接选中的原文和已有简介可以在制作建议生成前显示。
-type SourceChoice={original:OriginalSource;entry:{title:string;excerpt:string;source?:OriginalSource['localSource']};manualArt?:boolean};
+type SourceChoice={original:OriginalSource;entry:{title:string;excerpt:string;source?:OriginalSource['localSource']};manualArt?:boolean;startActive?:boolean};
 function selectSourceCard(doc:Document,choice:SourceChoice,round:number){
  doc.original=choice.original;
  Object.assign(doc.intake!,{phase:'preparing',search:{round,state:'idle'},selected:{batch:0,index:0},
@@ -64,13 +67,31 @@ export async function createIntake(repo:ReaderRepository,id:string,uid:string,in
  const {selection,choice}=await intakeSelection(input,books);
  return saveIntake(repo,id,uid,selection,choice,replacement);
 }
-export async function createManuscriptIntake(repo:ReaderRepository,id:string,uid:string,source:Manuscript,settings:Partial<Selection>={}){
+// 网页读取只返回可核对的正文和实际出处，由用户提交后才保存故事。
+export async function previewManuscriptUrl(url:string,signal:AbortSignal):Promise<ManuscriptPreview>{
+ try{
+  const page=await fetchImportUrl(url,{signal,deadline:Date.now()+importPageTimeoutMs});
+  if(!manuscriptWebUrlSchema.safeParse(page.url).success)throw new ReaderError(400,'读取到的网页地址不适合作为出处，请使用原文的公开链接。');
+  if(page.contentType==='application/epub+zip')throw new ReaderError(400,'这里支持公开网页和 TXT。EPUB 可通过「导入这本书」使用。');
+  const decoded=decodeImportedText(page.bytes).text;
+  const blocks=page.contentType==='text/html'?htmlBlocks(decoded):null;
+  const text=blocks?blocks.map(block=>block.text).join('\n\n'):decoded;
+  if(!text.trim()||text.includes('\0'))throw new ReaderError(422,'网页中没有可读取的正文，请粘贴所需原文。');
+  if(text.length>manuscriptTextLimit)throw new ReaderError(413,'网页正文超过 12,000 字，请粘贴要制作的段落。');
+  return {title:blocks?.find(block=>block.heading)?.text.slice(0,100).toWellFormed()||'',text,url:page.url};
+ }catch(error){
+  if(error instanceof BookImportFetchError)throw importFetchFailure(error);
+  if(error instanceof BookImportParseError)throw new ReaderError(422,'网页文字无法解码，请粘贴所需原文。');
+  throw error;
+ }
+}
+export async function createManuscriptIntake(repo:ReaderRepository,id:string,uid:string,source:Manuscript,settings:Partial<Selection>={},audience:'cli'|'reader'='cli'){
  const selection=selectionSchema.parse({theme:'原典故事',...settings,bookId:manuscriptBookId(id),customBook:source.title,storyTitle:source.title,
   length:'auto',narrativeDetail:settings.narrativeDetail||'balanced'});
  const original:OriginalSource={title:source.title,text:source.text,url:source.kind==='web'?source.url:'',kind:'passage',
-  provider:source.kind==='web'?'网络底稿':'原创底稿',retrievedAt:new Date().toISOString(),
+  provider:source.kind==='web'?'网络底稿':audience==='reader'?'自备原文':'原创底稿',retrievedAt:new Date().toISOString(),
   manuscript:{kind:source.kind,author:source.author,...(source.kind==='web'?{license:source.license}:{})}};
- return saveIntake(repo,id,uid,selection,{original,entry:{title:source.title,excerpt:'故事梗概准备中'},manualArt:settings.artStyle!==undefined});
+ return saveIntake(repo,id,uid,selection,{original,entry:{title:source.title,excerpt:'故事梗概准备中'},manualArt:settings.artStyle!==undefined,startActive:audience==='reader'});
 }
 async function saveIntake(repo:ReaderRepository,id:string,uid:string,selection:Selection,choice:SourceChoice|null,replacement?:ReplacementIntake){
  const edited=requirementEdits({...selection,productionPrompt:normalizeProductionPrompt(selection.productionPrompt,selection.theme)});
@@ -83,7 +104,7 @@ async function saveIntake(repo:ReaderRepository,id:string,uid:string,selection:S
  if(original?.manuscript)doc.original=preparationOriginal(doc,selection,original);
  if(selection.artStylePrompt||choice?.manualArt||replacement)doc.intake!.manualArt=true;
  if(replacement)doc.reselection=replacement.draft;
- const row=await repo.create(id,uid,selection,doc,replacement?.beforeInsert);
+ const row=await repo.create(id,uid,selection,doc,{beforeInsert:replacement?.beforeInsert,initialControl:choice?.startActive?'active':undefined});
  if((decodeDocument(row)).intake?.creationHash!==creationHash)throw new ReaderError(409,'此创建编号已用于其他内容，请重新创建。');
  return row;
 }
