@@ -27,6 +27,7 @@
 .yu-discovery-book-row h2.yu-discovery-heading{margin:0;min-width:0;overflow-wrap:anywhere}
 .yu-discovery-book-row .story-flow-link{flex-shrink:0;font-size:13px}
 .yu-options[hidden]{display:none}
+.yu-options:not([hidden])+.yu-discovery-external{margin-block-start:16px}
 .yu-discovery-book-actions{display:flex;gap:8px}
 /* 用细线标记当前检索方式，和选书、选主题的按钮区分。 */
 .yu-discovery-mode-row {
