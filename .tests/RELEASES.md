@@ -6,7 +6,7 @@ schema: test-manager/releases/v1
 
 ## 1.0.0
 
-- Candidate: UNDEFINED
+- Candidate: 59f9e4b4fc64933c46367ff82f4636fac3fff923
 - Decision owner: Yiyi Sun
 - Decision: UNDECIDED
 - Decided at: —
@@ -43,7 +43,7 @@ schema: test-manager/releases/v1
 
 ### Residual risk
 
-- 新增文字服务的合同和制作验证使用受控回执，实际可用模型、权限及配额随服务账户而变。
+- 新增文字服务的契约和制作验证使用受控回执，实际可用模型、权限及配额随服务账户而变。
 - 旧版读取新增提供方设置需要恢复经校验的设置备份。作品库继续使用格式 4。
 - Windows 覆盖安装和包内服务，人工控制台交互沿用上一版范围。
 
