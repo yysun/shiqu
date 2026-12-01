@@ -1,7 +1,7 @@
 // Share simplified/traditional search normalization while keeping full source bodies on the server.
 import {Converter} from 'opencc-js';
 import type {LocalSourceReference} from './reader-local-contract.ts';
-export type BookContentEntry={kind:'chapter'|'story';id:string;title:string;chapter:string;excerpt:string;source?:LocalSourceReference;unavailable?:string};
+export type BookContentEntry={kind:'chapter'|'story';id:string;title:string;chapter:string;excerpt:string;source?:LocalSourceReference;sourceLabel?:string;unavailable?:string};
 export type BookContents={bookId:string;title:string;entries:BookContentEntry[];total?:number};
 
 const simplified=Converter({from:'t',to:'cn'});

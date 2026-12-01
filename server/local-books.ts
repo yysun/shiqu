@@ -43,7 +43,11 @@ export function originalBody(raw:string,provider:string){
  }else text=text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'').replace(/^#{1,6}\s+/gm,'').replace(/\\([()[\]{}*_`])/g,'$1');
  return text.replace(/\r\n/g,'\n').trim();
 }
-export function localBookId(selection:Selection){if(isImportedBookId(selection.bookId))return selection.bookId;return aliases[simplifiedLabel((selection.bookId==='other'?selection.customBook||'':selection.bookId).replace(/[《》]/g,'').trim())];}
+export function localBookId(selection:Selection){
+ if(isImportedBookId(selection.bookId))return selection.bookId;
+ if(selection.bookId==='other'&&selection.discovery?.mode==='auto'&&selection.discovery.chapter)return undefined;
+ return aliases[simplifiedLabel((selection.bookId==='other'?selection.customBook||'':selection.bookId).replace(/[《》]/g,'').trim())];
+}
 export function parseLocalSections(id:string,text:string):LocalSection[]{
  if(id!=='zhuangzi'&&id!=='shishuo')return parseAdditionalSections(id,text);
  const shishuo=id==='shishuo';

@@ -22,6 +22,7 @@ import {ReaderError} from '../lib/reader-model.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compatibleClassicsVectors} from './classics-paths.ts';
 import {desktopLibraryPaths} from './library-directory.ts';
+import {fetchImportUrl} from './book-import-fetch.ts';
 
 type Variables=Record<string,string|undefined>;
 // 属性读取绑定当前实例，生产 capture 则返回固定代际；退出和错误处理不再访问设置库。
@@ -49,11 +50,12 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
  // 模型与检索请求共用的停服信号：强停时中止进行中的请求，不等其返回。
  const shutdown=new AbortController(),baseTransport=options.transport||fetch;
  const transport:typeof fetch=(input,init)=>baseTransport(input,{...init,signal:init?.signal?AbortSignal.any([init.signal,shutdown.signal]):shutdown.signal});
+ const fetchPage:typeof fetchImportUrl=(url,options)=>fetchImportUrl(url,{...options,signal:options?.signal?AbortSignal.any([options.signal,shutdown.signal]):shutdown.signal});
  const media=new LibraryMedia(path.join(options.dataDirectory,'media'),local.database);
  const vectors=compatibleClassicsVectors(options.root,options.classicsSettings??desktopLibraryPaths({variables:{...process.env,...options.variables}}).settings);
  const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,vectors);
  const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory);
- const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch);
+ const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch,transport,fetchPage);
  const generation=options.generation||(options.providerVariables?liveReaderProvider(options.variables||{},options.providerVariables,create):create(options.variables||{}));
  const imageWorkers=configuredImageWorkers(options.variables?.SHIQU_IMAGE_WORKERS);
  let retainedLegacyArt:Set<string>|undefined;
@@ -63,7 +65,7 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
  const textProvider=options.generation?undefined:liveReaderProvider(textVariables(),textVariables,create);
  const snapshots:SnapshotService|undefined=options.generation?undefined:{
   current:()=>{const variables=liveVariables();return variables.SHIQU_AI_PROVIDER==='readonly'?undefined:currentSnapshot(variables);},
-  provider:snapshot=>{const result=providerForSnapshot(snapshot,options.snapshotVariables?options.snapshotVariables(snapshot):liveVariables(),media,transport);return result.available?withLocalBooks(result.provider,localBooks,media,cache,storySearch):null;},
+  provider:snapshot=>{const result=providerForSnapshot(snapshot,options.snapshotVariables?options.snapshotVariables(snapshot):liveVariables(),media,transport);return result.available?withLocalBooks(result.provider,localBooks,media,cache,storySearch,transport,fetchPage):null;},
  };
  const production=options.exportOnly?undefined:new ReaderProductionCoordinator(local.database,generation,media,{imageWorkers,textProvider,...(snapshots?{snapshots}:{}),...options.production});
  if(!options.providerVariables&&options.variables?.SHIQU_AI_PROVIDER==='readonly'&&options.production?.autoStart!==false)production?.stop();

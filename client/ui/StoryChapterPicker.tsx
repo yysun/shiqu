@@ -17,6 +17,7 @@ type Props={
  kind?:'chapter'|'story';
  query?:string;
  onQueryChange?:(query:string)=>void;
+ hideFilter?:boolean;
  sectionId?:string;
  resultEntries?:BookContentEntry[];
  onChapterDirectory?:(directory:ChapterDirectory)=>void;
@@ -34,7 +35,7 @@ async function listEntries(bookId:string,kind:NonNullable<Props['kind']>,query:s
  return await request(book+'/contents?'+params.toString()) as BookContents;
 }
 
-export default function StoryChapterPicker({bookId,sources,disabled,onSelect,kind='chapter',query:externalQuery,onQueryChange,sectionId,resultEntries,onChapterDirectory,label,selectedEntryId}:Props){
+export default function StoryChapterPicker({bookId,sources,disabled,onSelect,kind='chapter',query:externalQuery,onQueryChange,hideFilter=false,sectionId,resultEntries,onChapterDirectory,label,selectedEntryId}:Props){
  const [loadedEntries,setEntries]=useState<BookContentEntry[]|null>(null),[total,setTotal]=useState<number|null>(null),[error,setError]=useState(''),[internalQuery,setInternalQuery]=useState(''),[retry,setRetry]=useState(0),[loadingMore,setLoadingMore]=useState(false);
  const [chapterDirectory,setChapterDirectory]=useState<ChapterDirectory|null>(null);
  const [original,setOriginal]=useState<{title:string;text:string}|null>(null),[openingSource,setOpeningSource]=useState(''),[sourceError,setSourceError]=useState('');
@@ -98,13 +99,13 @@ export default function StoryChapterPicker({bookId,sources,disabled,onSelect,kin
  return <>
   {sectionId&&chapterDirectory&&<h2 className="yu-discovery-heading">{label}</h2>}
   <section className="yu-source-picker" aria-label={label||noun+'列表'}>
-  {!resultEntries&&(!sectionId||chapterDirectory)&&<label className="yu-custom-input">关键词筛选<input type="search" maxLength={200} value={query} disabled={disabled} placeholder={story?'如：道士 种梨（空格分隔）':'如：黄忠 定军山（空格分隔）'} onChange={e=>(onQueryChange??setInternalQuery)(e.target.value)}/></label>}
+  {!hideFilter&&!resultEntries&&(!sectionId||chapterDirectory)&&<label className="yu-custom-input">关键词筛选<input type="search" maxLength={200} value={query} disabled={disabled} placeholder={story?'如：道士 种梨（空格分隔）':'如：黄忠 定军山（空格分隔）'} onChange={e=>(onQueryChange??setInternalQuery)(e.target.value)}/></label>}
   {error?<div role="alert"><p>{error}</p><StoryFlowAction disabled={disabled} onClick={()=>setRetry(n=>n+1)}>重试加载目录</StoryFlowAction></div>:!entries?<p role="status">{query.trim()?'正在筛选':'正在加载'}{noun}…</p>:<>
    <p className="yu-candidate-count" role="status">{entries.length?(story?`共 ${total??entries.length} 则`:`${entries.length} 章`):story&&!query.trim()?sectionId?'本章暂无故事卡。':'暂无可选故事。':`没有匹配的${noun}。`}{sources.length>0&&` · 已选 ${sources.length} 项`}</p>
    <div className="yu-source-entries" ref={listRef}>{entries.map((entry,index)=>{
     const selectedEntry=isSelected(entry),locked=disabled||selectedEntryId===undefined&&(!entry.source||sources.length>=24&&!selectedEntry);
     const inputId=group+'-'+index;
-    return <div key={entry.id} className={'yu-source-chapter'+(story?' yu-source-story':'')+(selectedEntry?' selected':'')}><input id={inputId} type="checkbox" aria-label={entry.title} checked={selectedEntry} disabled={locked} onChange={()=>onSelect(entry)}/><label className="yu-source-chapter-title" htmlFor={inputId}>{entry.title}{story&&!!entry.excerpt&&!!storyCardExcerpt(entry.title,entry.excerpt)&&<small>{storyCardExcerpt(entry.title,entry.excerpt)}</small>}</label><StoryFlowAction disabled={!entry.source||openingSource===entry.id} onClick={()=>void viewOriginal(entry)}>{openingSource===entry.id?'打开中…':'查看原文'}</StoryFlowAction></div>;
+    return <div key={entry.id} className={'yu-source-chapter'+(story?' yu-source-story':'')+(selectedEntry?' selected':'')}><input id={inputId} type="checkbox" aria-label={entry.title} checked={selectedEntry} disabled={locked} onChange={()=>onSelect(entry)}/><label className="yu-source-chapter-title" htmlFor={inputId}>{entry.title}{story&&!!entry.excerpt&&!!storyCardExcerpt(entry.title,entry.excerpt)&&<small>{storyCardExcerpt(entry.title,entry.excerpt)}</small>}{entry.sourceLabel&&<small>{entry.sourceLabel}</small>}</label>{(!entry.sourceLabel||entry.source)&&<StoryFlowAction disabled={!entry.source||openingSource===entry.id} onClick={()=>void viewOriginal(entry)}>{openingSource===entry.id?'打开中…':'查看原文'}</StoryFlowAction>}</div>;
    })}{!resultEntries&&story&&entries.length<(total??0)&&<div className="yu-source-page-sentinel" ref={loadMoreRef} aria-hidden="true"/>}{loadingMore&&<p role="status">正在加载下一批故事…</p>}</div>
    {originalError}
   </>}

@@ -377,7 +377,8 @@ return async function readerApi(req:Request,path:string[],cli=false):Promise<Res
     }
     const b=z.object({requestId:uuid,selection:selectionSchema.omit({displayTitle:true}),intake:z.boolean().optional()}).parse(input);
     if(isManuscriptBookId(b.selection.bookId))throw new ReaderError(400,'创建独立底稿故事时请提交 original。');
-    if((b.selection.discoverySources||b.selection.discovery?.mode==='title')&&b.intake!==true)throw new ReaderError(400,'章节或标题提取必须通过选题流程创建。');
+    const discovery=b.selection.discovery;
+    if((b.selection.discoverySources||discovery?.mode==='title'||discovery?.mode==='auto'&&(discovery.chapter||discovery.readLink))&&b.intake!==true)throw new ReaderError(400,'章节、标题或链接选篇必须通过选题流程创建。');
     if(!await requestRecorded(b.requestId))await requireProvider();
     const row=await saveStory(b.requestId,b.requestId,()=>b.intake?createIntake(repo,b.requestId,uid,b.selection,services.localBooks):repo.create(b.requestId,uid,b.selection));
     return json(await sessionView(row),201);

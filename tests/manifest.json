@@ -998,6 +998,7 @@
         "server/generation.ts",
         "server/local-generation.ts",
         "server/openai-provider.ts",
+        "server/reader-web-source.ts",
         "tests/fixtures/gemini-evidence.mjs",
         "tests/fixtures/images.mjs",
         "tests/fixtures/production.mjs",
@@ -3270,7 +3271,9 @@
       "gates": [],
       "covers": [
         "lib/reader-source-storage.ts",
-        "lib/reader-source.ts"
+        "lib/reader-source.ts",
+        "server/book-import-parse.ts",
+        "server/reader-web-source.ts"
       ]
     },
     {

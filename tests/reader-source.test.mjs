@@ -3,9 +3,96 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {lookupOriginal,sourceQuery,originalBlocks,verifiedPassage} from '../lib/reader-source.ts';
 import {saveStoryOriginal} from '../lib/reader-source-storage.ts';
+import {readLinkedStorySource} from '../server/reader-web-source.ts';
 const selection={bookId:'shishuo',storyTitle:'曹娥碑',theme:'聪明与糊涂',length:10,voice:false};
 const plan={sourceReference:'《世说新语·捷悟》第1则（曹娥碑条）',pages:[{caption:'曹操与杨修一同走到曹娥碑前。'}]};
 const json=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
+
+test('linked chapter extraction uses real headings, retains nested text, and rejects directory-only or oversized input',async()=>{
+ const link='https://example.org/read',received='https://example.org/book',first='乡人听说山上无雨，约定先去察看水井，再回村报告所见。',nested='第二天井已干涸，乡人商量换一条山路寻找水源。',other='另一章记载的是另外一位旅人返乡，和去山中寻找水源无关。';
+ const sample=`<h1>乡间记事</h1><h2>第一章 问雨</h2><p>${first}</p><h3>翌日</h3><p>${nested}</p><h2>第二章</h2><p>${other}</p>`;
+ const page=(source=sample,contentType='text/html',url=received)=>async(target,{signal})=>{
+  assert.equal(target,link);signal?.throwIfAborted();return {url,contentType,bytes:new TextEncoder().encode(source),fetchedAt:'2026-12-01T00:00:00.000Z'};
+ };
+ const result=await readLinkedStorySource(link,'第一章 问雨',undefined,page());
+ assert.equal(result.source?.url,received);assert.match(result.source.text,new RegExp(nested,'u'));assert.doesNotMatch(result.source.text,/旅人返乡/u);
+ assert.equal((await readLinkedStorySource(link,'问雨',undefined,page())).source?.title,'第一章 问雨');
+ assert.equal((await readLinkedStorySource(link,'第一章 翌日',undefined,page())).source?.text,nested);
+ assert.match((await readLinkedStorySource(link,undefined,undefined,page())).source?.text,/旅人返乡/u);
+ assert.match((await readLinkedStorySource(link,'第四章',undefined,page())).message,/没有找到/u);
+ const ambiguous=await readLinkedStorySource(link,'第一章',undefined,page(`${sample}<h2>第一章</h2><p>${first}</p>`));
+ assert.equal(ambiguous.source,null);assert.match(ambiguous.message,/多个同名/u);
+ const text=await readLinkedStorySource(link,'第一章',undefined,page(`第一章 问雨\n${first}\n第二章\n${other}`,'text/plain'));
+ assert.equal(text.source?.text,first);
+ const wikiText=sample.replace('<h1>乡间记事</h1>','<header><h1>宋史/卷316</h1></header>');
+ const wiki=await readLinkedStorySource(link,'卷316 问雨',undefined,page(wikiText,'text/html','https://zh.wikisource.org/wiki/宋史/卷316'));
+ assert.match(wiki.source?.text,/无雨/u);assert.doesNotMatch(wiki.source.text,/旅人返乡/u);
+ const wrongWiki=await readLinkedStorySource(link,'卷316',undefined,page(wikiText.replace('宋史/卷316','宋史/卷317'),'text/html','https://zh.wikisource.org/w/index.php?title=宋史/卷316&oldid=999'));
+ assert.equal(wrongWiki.source,null);
+ const links=await readLinkedStorySource(link,undefined,undefined,page('<h1>所有篇目</h1><ul><li><a href="/1">'+first+other+'</a></li></ul>'));
+ assert.equal(links.source,null);assert.match(links.message,/正文不足/u);
+ const long=await readLinkedStorySource(link,undefined,undefined,page(`<p>${'资料'.repeat(12001)}</p>`));
+ assert.equal(long.source,null);assert.match(long.message,/太长/u);
+});
+
+test('external chapter lookup accepts an exact volume or section, and never accepts the known story outside the chosen scope',async()=>{
+ const head='包拯出知天长县，有人割牛舌后又告发牛主私杀牛，包拯当面问出真情。',child='这段附录接着交代了本节人物转任的事，与前文同属包拯一节。',other='吴奎另有传记，这一段原文与前一节的主人公和所作所为均无关系。';
+ const html=`<h2>包拯</h2><p>${head}</p><h3>附录</h3><p>${child}</p><h2>吳奎</h2><p>${other}</p>`;
+ const target=chapter=>({...selection,bookId:'other',customBook:'《宋史》',storyTitle:'包拯断牛舌案',discovery:{mode:'auto',chapter}});
+ const hint={sourceReference:'《宋史》卷316#包拯',candidateDescription:'牛主来诉，包拯断案。'};
+ const transport=(title='宋史/卷316',text=html)=>async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('page')==='宋史/卷316')return json({parse:{title,text,revid:316}});
+  if(params.get('action')==='query'){
+   assert.match(params.get('srsearch'),/prefix:宋史\/$/u);
+   return json({query:{search:[{title,pageid:1}]}});
+  }
+  return params.get('pageid')==='1'?json({parse:{title,text,revid:316}}):json({error:{code:'missingtitle'}});
+ };
+ for(const [chapter,body] of [['卷316',`${head}\n\n${child}\n\n${other}`],['卷316 包拯',`${head}\n\n${child}`],['卷316·包拯',`${head}\n\n${child}`],['包拯',`${head}\n\n${child}`]]){
+  const result=await lookupOriginal(target(chapter),hint,transport());
+  assert.equal(result.source?.text,body,chapter);assert.match(result.source.url,/oldid=316/u);
+ }
+ for(const [title,text] of [['宋史/卷319',html],['宋史演义/卷316',html],['宋史 (异本)/卷316',html],['宋史/卷316',html.replace('包拯</h2>','别名</h2>')]]){
+  const result=await lookupOriginal(target('卷316#包拯'),hint,transport(title,text));
+  assert.equal(result.source,null,title);
+ }
+ const long=await lookupOriginal(target('卷316'),hint,transport('宋史/卷316',`<p>${'正文'.repeat(12001)}</p>`));
+ assert.equal(long.source,null);assert.match(long.message,/太长.*小节/u);
+ const named=await lookupOriginal({...target('归乡记'),customBook:'未入库古籍'},hint,async()=>json({parse:{title:'未入庫古籍/歸鄉記',text:`<p>${head}</p>`}}));
+ assert.equal(named.source?.text,head);
+ const distinctTitle=await lookupOriginal({...target('紀事（上）'),customBook:'未入库古籍'},hint,async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('action')==='query')return json({query:{search:[]}});
+  assert.match(params.get('page'),/紀事\(上\)$/u);
+  return json({parse:{title:'未入庫古籍/紀事',text:`<p>${head}</p>`}});
+ });
+ assert.equal(distinctTitle.source,null);
+ const appendix=await lookupOriginal({...target('归乡记'),customBook:'未入库古籍'},hint,async url=>json(new URL(url).searchParams.get('action')==='query'?{query:{search:[]}}:{parse:{title:'未入庫古籍/歸鄉記/附錄',text:`<p>${head}</p>`}}));
+ assert.equal(appendix.source,null);
+ const duplicate=await lookupOriginal(target('卷316 包拯'),hint,transport('宋史/卷316',html+`<h2>包拯</h2><p>${head}</p>`));
+ assert.equal(duplicate.source,null);assert.match(duplicate.message,/同名/u);
+ const third=await lookupOriginal(target('包拯'),hint,async url=>{
+  const params=new URL(url).searchParams;
+  if(params.get('page'))return json({parse:{title:'宋史/卷316',text:html}});
+  if(params.get('action')==='query')return json({query:{search:[316,317,318].map(pageid=>({pageid,title:'宋史/卷'+pageid}))}});
+  const alias=params.get('pageid');return json({parse:{title:'宋史/卷'+alias,text:alias==='317'?`<h2>吴奎</h2><p>${other}</p>`:html}});
+ });
+ assert.equal(third.source,null);assert.match(third.message,/同名/u);
+});
+
+test('chapter source lookup fences a legacy original cache and observes search cancellation',async()=>{
+ const saved=new Map(),assets={async get(key){return saved.get(key)},async put(key,data){saved.set(key,new Blob([data]));}};
+ const selected={...selection,bookId:'other',customBook:'宋史',storyTitle:'包拯断牛舌案'},hint={sourceReference:'《宋史》卷316#包拯'};
+ assert.ok((await saveStoryOriginal(assets,selected,hint,'same-story',async()=>assert.fail('cached passage should be available'))).source);
+ const scoped={...selected,discovery:{mode:'auto',chapter:'卷317 包拯'}};
+ const missing=await saveStoryOriginal(assets,scoped,hint,'same-story',async url=>json(new URL(url).searchParams.get('action')==='query'?{query:{search:[]}}:{error:{code:'missingtitle'}}));
+ assert.equal(missing.source,null);assert.equal(saved.size,1);
+ const abort=new AbortController(),reason=new Error('停止查找');
+ await assert.rejects(lookupOriginal(scoped,hint,async(_url,{signal})=>{
+  abort.abort(reason);signal.throwIfAborted();
+ },abort.signal),error=>error===reason);
+});
 test('numbered citations resolve to the edition chapter title instead of prose page names',()=>{
  for(const [bookId,reference,chapter] of [
   ['西游记','《西游记》第一回 灵根育孕源流出 心性修持大道生','第001回'],

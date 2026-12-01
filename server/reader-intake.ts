@@ -32,6 +32,11 @@ const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).d
 const currentStory=`NOT ${supersededSql()} AND NOT EXISTS(SELECT 1 FROM library_deletions WHERE story_id=stories.id AND user_id=stories.user_id)`;
 async function intakeSelection(input:Selection,books?:LocalBooks){
  if(isManuscriptBookId(input.bookId))throw new ReaderError(400,'创建独立底稿故事时请提交 original。');
+ if(input.discovery?.mode==='auto'&&(input.discovery.chapter||input.discovery.readLink)){
+  const {chapter,readLink,combine,plot}=input.discovery,book=input.customBook?.trim()||'';
+  if(input.bookId!=='other'||input.source||input.discoverySources||combine||chapter&&plot)throw new ReaderError(400,'请选用书名或链接及一种查找方式。');
+  if((readLink||/^https?:/iu.test(book))&&!manuscriptWebUrlSchema.safeParse(book).success)throw new ReaderError(400,'请输入有效的公开网页链接。');
+ }
  if(input.discovery?.mode==='title'){
   if(input.source)throw new ReaderError(400,'请填写目标标题并选择章节范围，不要同时直接选择另一篇故事。');
   if(!books||!await books.book(input))throw new ReaderError(400,'按标题提取需要可核对原文的本地书籍，请选择书库中的书。');
@@ -183,8 +188,9 @@ export async function changeIntake(repo:ReaderRepository,id:string,uid:string,ac
  }
  if(action.action==='search'){
   if(action.title&&!localBookId(selection))throw new ReaderError(400,'按标题提取需要可核对原文的本地书籍。');
-  const themeInput=selection.discovery?.mode==='auto'?selection.discovery.themeInput:undefined;
-  const discovery=action.title?{mode:'title' as const,title:action.title}:{mode:'auto' as const,themeInput},search=intakeSearch(intake);
+  const previous=selection.discovery?.mode==='auto'?selection.discovery:undefined;
+  const discovery=action.title?{mode:'title' as const,title:action.title}:selection.bookId==='other'&&previous?previous:{mode:'auto' as const,themeInput:previous?.themeInput};
+  const search=intakeSearch(intake);
   if(search.state==='searching'&&JSON.stringify(selection.discovery)===JSON.stringify(discovery)){
    await recordNoop(repo.db,uid,id,action.requestId,'setup',fingerprint);return row;
   }

@@ -31,7 +31,8 @@ export async function executeWork(generator:StoryGenerator,story:DagStory,item:W
   if(!original){
    const candidate=selection.bookId==='other'?preparationCandidate(doc):undefined;
    const sourceReference=candidate?.sourceLabel?.trim()||`《${bookLabel(selection)}》${selection.storyTitle||''}`;
-   const result=await generator.original(selection,{sourceReference,...(candidate?{candidateDescription:candidate.description}:{})},id);
+   const scope=selection.discovery?.mode==='auto'&&(selection.discovery.chapter||selection.discovery.readLink);
+   const result=await generator.original(selection,{sourceReference,...(candidate?{candidateDescription:candidate.description}:{}),...(scope&&candidate?.sourceFingerprint?{sourceFingerprint:candidate.sourceFingerprint}:{})},id);
    if(!result.source)throw new ReaderError(503,'原文未能核对，暂时无法'+(preparationPending(doc)?'准备故事摘要。':'开始制作。')+result.message);
    original=result.source;
   }

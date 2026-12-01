@@ -23,17 +23,22 @@ export function decodeImportedText(bytes:Uint8Array,encoding?:string){
  candidates.sort((a,b)=>b.ratio-a.ratio);return {text:candidates[0].text,encoding:candidates[0].name};
 }
 
-type HtmlBlock={text:string;heading?:boolean};
-export function htmlBlocks(html:string):HtmlBlock[]{
- const stack:{tag:string;skip:boolean}[]=[],blocks:HtmlBlock[]=[];let current:{text:string;heading:boolean;tag:string}|undefined,skipDepth=0;
- const flush=()=>{const text=current?.text.replace(/\s+/gu,' ').trim();if(text)blocks.push({text, ...(current!.heading?{heading:true}:{})});current=undefined;};
+type HtmlBlock={text:string;heading?:boolean;headingLevel?:number};
+export function htmlBlocks(html:string,forStorySearch=false):HtmlBlock[]{
+ const stack:{tag:string;skip:boolean;link:boolean}[]=[],blocks:HtmlBlock[]=[];let current:{text:string;level:number;tag:string;body:boolean}|undefined,skipDepth=0;
+ const flush=()=>{
+  const text=current?.text.replace(/\s+/gu,' ').trim();
+  if(text&&current&&(!forStorySearch||current.level||current.body))blocks.push({text,...(current.level?{heading:true,...(forStorySearch?{headingLevel:current.level}:{})}:{})});
+  current=undefined;
+ };
  const parser=new Parser({onopentag(tag){
-  const parent=stack.at(-1),skip=!!parent?.skip||['script','style','nav','header','footer','aside','noscript'].includes(tag);
-  stack.push({tag,skip});if(skip)skipDepth++;
-  if(!skip&&['p','li','blockquote','div','h1','h2','h3','br'].includes(tag)){
-   if(!skipDepth){if(tag==='br'){if(current)current.text+=' ';}else{flush();current={text:'',heading:/^h[1-3]$/.test(tag),tag};}}
+  const parent=stack.at(-1),skip=!!parent?.skip||['script','style','nav','footer','aside','noscript'].includes(tag)||tag==='header'&&!forStorySearch;
+  stack.push({tag,skip,link:tag==='a'||!!parent?.link});if(skip)skipDepth++;
+  const level=(forStorySearch?/^h[1-6]$/:/^h[1-3]$/).test(tag)?Number(tag[1]):0;
+  if(!skip&&(level||['p','li','blockquote','div','br'].includes(tag))){
+   if(!skipDepth){if(tag==='br'){if(current)current.text+=' ';}else{flush();current={text:'',level,tag,body:false};}}
   }
- },ontext(text){if(!skipDepth&&current)current.text+=text;},onclosetag(tag){
+ },ontext(text){if(!skipDepth&&current){current.text+=text;if(forStorySearch&&!stack.at(-1)?.link&&/[^\s\p{P}]/u.test(text))current.body=true;}},onclosetag(tag){
   const index=stack.findLastIndex(item=>item.tag===tag);if(index<0)return;
   for(const item of stack.splice(index).reverse()){if(item.skip)skipDepth=Math.max(0,skipDepth-1);if(item.tag===tag&&current?.tag===tag)flush();}
  }},{decodeEntities:true,xmlMode:false});

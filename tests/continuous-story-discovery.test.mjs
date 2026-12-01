@@ -5,6 +5,7 @@ import {productionFixture,until,selection,turn} from './fixtures/production.mjs'
 import {observeStoryGeneration} from '../lib/reader-production-client.ts';
 import {createReaderProvider} from '../server/generation.ts';
 import {withLocalBooks} from '../server/local-generation.ts';
+import {saveStoryOriginal} from '../lib/reader-source-storage.ts';
 const candidate=title=>({stories:[{title,description:'来自原书的完整故事。'}],note:''});
 const create=async f=>{const saved=await f.json('sessions','POST',{requestId:crypto.randomUUID(),intake:true,selection:{...selection,storyTitle:undefined,length:'auto',narrativeDetail:'balanced'}});await f.startDiscovery(saved.id);return saved.id;};
 const choose=async(f,id,generation)=>(f.json(`sessions/${id}/setup`,'POST',{requestId:crypto.randomUUID(),generation:generation??(await f.read(id)).intake.generation,action:'choose',batch:0,index:0}));
@@ -26,7 +27,105 @@ test('Codex, Gemini and OpenAI custom-book adapters request usable citations and
    assert.ok(schema.properties.stories.items.required.includes('sourceLabel'),name);
    assert.deepEqual(result.stories,stories.slice(0,maxStories),name);
   }
+  await provider.suggestions({...selection,bookId:'other',customBook:'测试古籍',theme:'县官让失主杀牛',discovery:{mode:'auto',plot:true,themeInput:'custom'}},[]);
+  assert.equal(payload.theme,'匹配这则故事情节：县官让失主杀牛',name);
  }
+});
+
+test('chapter discovery and preparation use only the selected chapter, including an Other title known to the built-in library',async t=>{
+ const f=await productionFixture(t),calls=[],lookups=[];
+ const story='包拯断牛舌案',passage='有人割牛舌，牛主告到天长县。包拯让牛主归去宰牛，并问告发者为什么割牛舌。那人服罪。',monkey='那座山上有块仙石，仙石迸裂，生出一只石猴。石猴后来同群猴探入水帘洞。';
+ const wiki=async(url,{signal})=>{
+  signal.throwIfAborted();
+  const params=new URL(url).searchParams,page=params.get('page');lookups.push(page);
+  if(params.get('action')==='query')return Response.json({query:{search:[]}});
+  if(page==='宋史/卷316')return Response.json({parse:{title:page,revid:316,text:`<h2>包拯</h2><p>${passage}</p><h2>吴奎</h2><p>吴奎在另一节有自己的任官事迹，不能混入本节。</p>`}});
+  if(page==='西遊記/第001回')return Response.json({parse:{title:page,revid:1,text:`<p>${monkey}</p>`}});
+  return Response.json({error:{code:'missingtitle'}});
+ };
+ const generator=f.generation.generator.bind(f.generation);
+ const wrapped=withLocalBooks({...f.generation,generator:()=>({...generator(),original:(selected,hint,id)=>saveStoryOriginal(f.media,selected,hint,id,wiki)}),
+  suggestions:async(selected,excluded,chapter)=>{
+   assert.ok(chapter);calls.push({selected,excluded,chapter});
+   const title=selected.customBook==='宋史'?story:'石猴出世';
+   const source={sectionId:'chapter',edition:chapter.edition,firstUnit:'p1',lastUnit:'p1'};
+   return {stories:[{title,description:'本节可独立改编的完整事件。',source,sourceLabel:'《别书》别卷'},
+    {title:'越界的段落',description:'其尾段没有出现在本次输入。',source:{...source,lastUnit:'p99'}}],note:''};
+  }},f.app.services.localBooks,f.media,undefined,undefined,wiki);
+ f.generation.suggestions=wrapped.suggestions;f.generation.generator=wrapped.generator;
+ const newSearch=async(customBook,chapter)=>{
+  const created=await f.json('sessions','POST',{requestId:crypto.randomUUID(),intake:true,
+   selection:{...selection,bookId:'other',customBook,storyTitle:undefined,theme:'原典故事',discovery:{mode:'auto',chapter}}});
+  await f.demand(created.id);await until(async()=>(await f.read(created.id)).intake.search.state==='idle');
+  return f.read(created.id);
+ };
+ const first=await newSearch('宋史','卷316 包拯');
+ assert.deepEqual(first.selection.discovery,{mode:'auto',chapter:'卷316 包拯'});
+ const [accepted]=first.intake.batches[0].stories;
+ assert.equal(first.intake.batches[0].stories.length,1);assert.match(accepted.sourceFingerprint,/^[a-f0-9]{64}$/u);
+ assert.equal(accepted.title,story);assert.equal(accepted.sourceLabel,'《宋史》卷316#包拯');assert.equal(accepted.source,undefined);
+ assert.match(calls[0].chapter.text,/牛舌/u);assert.doesNotMatch(calls[0].chapter.text,/吴奎/u);
+ await choose(f,first.id);await until(async()=>(await f.read(first.id)).intake.phase==='confirming');
+ assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,passage);
+ assert.equal(lookups.filter(page=>page==='宋史/卷316').length,2);
+
+ const alias=await newSearch('西游记','第一回');
+ assert.equal(alias.intake.batches[0].stories[0].title,'石猴出世');
+ await choose(f,alias.id);await until(async()=>(await f.read(alias.id)).intake.phase==='confirming');
+ assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,monkey);
+
+ const missing=await newSearch('宋史','卷317 包拯');
+ assert.deepEqual(missing.intake.batches[0].stories,[]);assert.match(missing.intake.batches[0].note,/未核对/u);
+ assert.equal(calls.length,2);
+});
+
+test('one public-link field supports chapter, plot and theme before using the same source in preparation',async t=>{
+ const f=await productionFixture(t),inputs=[],pages=[];
+ const link='https://example.org/original',url='https://example.org/book/1',rain='乡人听说山上无雨，约定先去察看水井，再回村报告所见，并安排寻找新水源。',departure='另一章说明旅人返乡后发生的事，与山里寻水的故事没有关系。';
+ let resolved=url;
+ const html=`<h1>乡间记事</h1><h2>第一章 问雨</h2><p>${rain}</p><h2>第二章</h2><p>${departure}</p>`;
+ const fetchPage=async(page,{signal})=>{
+  signal?.throwIfAborted();assert.equal(page,link);pages.push(page);
+  return {url:resolved,contentType:'text/html',bytes:new TextEncoder().encode(html),fetchedAt:'2026-12-01T00:00:00.000Z'};
+ };
+ const wrapped=withLocalBooks({...f.generation,suggestions:async(selected,exclude,scope)=>{
+  inputs.push({selected,exclude,scope});
+  return {stories:[{title:'山里问雨',description:'乡人商量寻找新的水源。',...(scope?{source:{edition:scope.edition,sectionId:'chapter',firstUnit:'p1',lastUnit:'p1'}}:{sourceLabel:'旧来源'})}],note:''};
+ }},f.app.services.localBooks,f.media,undefined,undefined,async()=>assert.fail('link must use the public page reader'),fetchPage);
+ f.generation.suggestions=wrapped.suggestions;f.generation.generator=wrapped.generator;
+ const open=async(theme,discovery)=>{
+  const {id}=await f.json('sessions','POST',{requestId:crypto.randomUUID(),intake:true,selection:{...selection,bookId:'other',customBook:link,theme,discovery}});
+  await f.demand(id);await until(async()=>(await f.read(id)).intake.search.state==='idle');return f.read(id);
+ };
+ const chapter=await open('原典故事',{mode:'auto',readLink:true,chapter:'第一章'});
+ assert.equal(chapter.intake.batches[0].stories[0].sourceLabel,'第一章 问雨');
+ assert.doesNotMatch(inputs[0].scope.text,/旅人返乡/u);
+ await choose(f,chapter.id);await until(async()=>(await f.read(chapter.id)).intake.phase==='confirming');
+ assert.equal(f.control.recommendations.at(-1).verifiedOriginal.url,url);
+ assert.equal(f.control.recommendations.at(-1).verifiedOriginal.text,rain);
+ await open('村里去问是否有雨',{mode:'auto',readLink:true,plot:true,themeInput:'custom'});
+ await open('人情冷暖',{mode:'auto',readLink:true,themeInput:'preset'});
+ assert.equal(inputs[1].selected.theme,'匹配这则故事情节：村里去问是否有雨');
+ assert.match(inputs[2].selected.theme,/人情的厚薄/u);
+ assert.match(inputs[1].scope.text,/旅人返乡/u);assert.match(inputs[2].scope.text,/旅人返乡/u);
+ assert.equal(inputs[1].selected.customBook,'网页原文 · 乡间记事');
+ const missing=await open('原典故事',{mode:'auto',readLink:true,chapter:'第三章'});
+ assert.deepEqual(missing.intake.batches[0].stories,[]);assert.match(missing.intake.batches[0].note,/没有找到对应章节/u);
+ const legacy=await open('人情冷暖',{mode:'auto',themeInput:'preset'});
+ assert.equal(legacy.intake.batches[0].stories[0].sourceLabel,'旧来源');
+ assert.equal(inputs.at(-1).scope,undefined);assert.equal(inputs.at(-1).selected.customBook,link);
+ assert.equal(pages.length,5);
+ const changed=await open('原典故事',{mode:'auto',readLink:true,chapter:'第一章'});
+ const restarted=await f.json(`sessions/${changed.id}/setup`,'POST',{requestId:crypto.randomUUID(),generation:changed.intake.generation,action:'search',title:''});
+ assert.deepEqual(restarted.selection.discovery,changed.selection.discovery);
+ await until(async()=>(await f.read(changed.id)).intake.search.state==='idle');
+ const priorRecommendations=f.control.recommendations.length;
+ resolved='https://example.org/book/2';
+ await choose(f,changed.id);await until(async()=>(await f.read(changed.id)).state==='failed');
+ assert.match((await f.read(changed.id)).error,/原文地址或正文已变化/u);
+ assert.equal(f.control.recommendations.length,priorRecommendations);
+ const invalid=await f.request('sessions','POST',{requestId:crypto.randomUUID(),intake:false,selection:changed.selection});
+ assert.equal(invalid.status,400);
 });
 function observe(f,id){
  let active=true,continuing=false;const calls=[],seen=[];

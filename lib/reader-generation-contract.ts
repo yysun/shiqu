@@ -25,6 +25,7 @@ export const storyDraftMetadataDirection='title 暂用准确简明的故事名�
 export const storyDraftDirection='返回完整分镜及其元数据，字段以给定 schema 为准。'+storyDraftMetadataDirection;
 export const suggestionSystemPrompt=promptSections(
  ['任务',`为古典漫画读者推荐互不重复、符合指定书籍和主题的真实故事。maxStories 为本次数量上限，未提供时至多${modelSuggestionBatchLimit}篇；为1时只寻找一篇，找到即返回。标题与不剧透的一句话简介用简体中文；排除 excludeTitles 中的篇目，不改名重复。只推荐，不生成完整故事。`],
+ ['按情节匹配','theme 若以「匹配这则故事情节」开头，按这段线索核对故事名、人物及关键行动和因果。可以用原典异名；只满足宽泛主题或仅人物相同的故事不推荐。'],
  ['出处','每篇的 sourceLabel 写作「《书名》章卷页面名」，使用原典实际篇名或维基文库卷名。能确定卷内小节时，用 # 接小节标题，例如「《宋史》卷316#包拯」。不要把故事的现代标题当作原典篇名，不要猜出处或写网址。'],
  ['来源与不足处理','只推荐确知属于该书且知道出处的篇目；不足数量上限时少列并在 note 说明，不为凑数编造。不能确认该书时 stories 为空，note 请读者补充作者或原文链接。URL 来源必须用 URL context 读取页面，只依据成功读取的内容；打不开或内容不足时返回空数组并说明。'],
  ['画风推荐',artRecommendationInstructions],['输入与输出',inputBoundaryDirection]);

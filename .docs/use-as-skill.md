@@ -199,6 +199,12 @@ $shiqu 查询《庄子》的本地章节，只从“齐物论”中选择一个�
 由我确认故事后，再讨论画风与制作要求。
 ```
 
+自选书籍也可以限定章卷。给 `stories create` 的选材 JSON 可用下面的结构。若使用公开原文链接，将 `customBook` 换成该链接，并在 `discovery` 中加 `"readLink": true`。
+
+```json
+{"bookId":"other","customBook":"宋史","theme":"原典故事","discovery":{"mode":"auto","chapter":"卷316 包拯"}}
+```
+
 ## 明确制作与验收要求
 
 ```text

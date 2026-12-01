@@ -1,19 +1,11 @@
 /* 选材操作靠近所属表单，继续按钮与前置条件放在同一组。 */
 .yu-discovery-submit{margin-top:24px}
 .yu-discovery-external .yu-custom-input,.yu-discovery-original .yu-custom-input{margin:0}
-.yu-discovery-external-note{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;color:#586655}
-.yu-discovery-external-note p{font-size:12px}
-.yu-discovery-external-actions{display:flex;flex:none;gap:12px;margin-left:auto}
-.yu-discovery-heading.yu-discovery-theme-heading{margin-top:12px}
 .yu-discovery-original{display:flex;min-height:0;flex-direction:column}
 .yu-discovery-original .yu-discovery-fields{display:grid;align-content:start;gap:14px}
-.yu-discovery-url-row{display:flex;align-items:flex-end;gap:12px}
-.yu-discovery-url-row label{flex:1;min-width:0}
-.yu-discovery-url-row>a{flex:none}
 .yu-discovery-original textarea{display:block;box-sizing:border-box;width:100%;min-height:128px;margin-top:8px;padding:12px;border:1px solid #cdd6c4;border-radius:10px;background:#fffdf5;color:#304c37;font:inherit;font-size:15px;line-height:1.6;resize:vertical}
 .yu-discovery-original :is(input,textarea):focus-visible{outline:2px solid #648363;outline-offset:1px}
 .yu-discovery-original-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.yu-discovery-error{margin:8px 0 0;font-size:12px;line-height:1.5;color:#803f2c;overflow-wrap:anywhere}
 /* 只滚动字段和候选区，在右侧给滚动条留出空间，避免遮住操作链接。 */
 :is(.yu-sheet,.yu-create-form):has(.yu-discovery-next){display:flex;flex-direction:column;overflow:hidden}
 :is(.yu-sheet,.yu-create-form):has(.yu-discovery-next) .yu-discovery-fields{min-height:0;overflow:auto;padding:2px;margin:-2px;padding-inline-end:12px;margin-inline-end:-12px}
@@ -35,6 +27,7 @@
 .yu-discovery-book-row h2.yu-discovery-heading{margin:0;min-width:0;overflow-wrap:anywhere}
 .yu-discovery-book-row .story-flow-link{flex-shrink:0;font-size:13px}
 .yu-options[hidden]{display:none}
+.yu-discovery-book-actions{display:flex;gap:8px}
 /* 用细线标记当前检索方式，和选书、选主题的按钮区分。 */
 .yu-discovery-mode-row {
  display:grid;

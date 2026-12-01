@@ -36,7 +36,7 @@ const rules=[
  [/^server\/(?:generation|provider-runtime|paid-dispatch)\.ts$/,['providers','discovery','preparation','review','production','media']],
  [/^server\/(?:codex-runner|claude-runner|openai-provider|http-text-provider)\.ts$/,['providers']],
  [/^server\/(?:production-queue|production-attempts|production-products|production-product-reuse|reader-commands|reader-production|reader-reselection|reader-revisions|reader-input-migration|story-summary-migration|prompt-record-migration)\.ts$/,['production','storage']],
- [/^server\/reader-intake\.ts$/,['preparation','discovery']],
+ [/^server\/reader-(?:intake|web-source)\.ts$/,['preparation','discovery']],
  [/^server\/(?:reader-image-health|story-export|book-image-reference)\.ts$/,['media','review']],
  [/^server\/reader-copy\.ts$/,['reader','production']],
  [/^server\/landscape-print\.ts$/,['production','reader','storage','media']],

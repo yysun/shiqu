@@ -29,4 +29,4 @@ export type SourceFailure={code:'SOURCE_HTTP_ERROR'|'SOURCE_INVALID_RESPONSE'|'S
 export type SourceResult={source:OriginalSource|null;message:string;searchUrl:string;failure?:SourceFailure};
 
 // 准备阶段可以用已选候选的简介辅助核对出处。
-export type SourceHint={sourceReference:string;candidateDescription?:string;adaptationNote?:string;pages?:{caption:string}[]};
+export type SourceHint={sourceReference:string;candidateDescription?:string;sourceFingerprint?:string;adaptationNote?:string;pages?:{caption:string}[]};
