@@ -22,10 +22,10 @@
  font-weight:700;
  line-height:1.35;
 }
-/* 书单收起后标题行显示所选书籍，“更换／收起”链接靠右。 */
-.yu-discovery-book-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 0 8px}
-.yu-discovery-book-row h2.yu-discovery-heading{margin:0;min-width:0;overflow-wrap:anywhere}
-.yu-discovery-book-row .story-flow-link{flex-shrink:0;font-size:13px}
+/* 收起后显示所选书籍或主题，“更换／收起”链接靠右。 */
+.yu-discovery-summary-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 0 8px}
+.yu-discovery-summary-row h2.yu-discovery-heading{margin:0;min-width:0;overflow-wrap:anywhere}
+.yu-discovery-summary-row .story-flow-link{flex-shrink:0;font-size:13px}
 .yu-options[hidden]{display:none}
 .yu-options:not([hidden])+.yu-discovery-external{margin-block-start:16px}
 .yu-discovery-book-actions{display:flex;gap:8px}

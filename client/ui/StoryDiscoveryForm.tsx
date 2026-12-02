@@ -1,6 +1,7 @@
 // 新建故事可从书籍选材，也可提交单篇原文。提交只带当前方式的内容。
 // 首次按主题只查一批。读者开启连续查找后依次追加，候选仍可勾选。
 // 选定书籍后书单收起为“从《书名》出发 · 更换”；沿用默认书籍时（bookChosen 为假）书单保持展开。
+// 预设主题选中即收起，自定义主题发起查找后收起。展开和收起不重置候选。
 // 提交不可用时，在按钮上方说明还缺哪一步。
 import {useEffect,useId,useRef,useState} from 'react';
 import {ArrowRight} from 'lucide-react';
@@ -91,6 +92,16 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
  const [customTheme,setCustomTheme]=useRetainedState(part('custom-theme'),initialPreset?'':initialTheme);
  const [showCustom,setShowCustom]=useRetainedState(part('show-custom-theme'),!initialPreset&&(!!initialTheme||selection.theme==='其他'));
  const theme=showCustom?customTheme.trim():preset||'';
+ const [themeOptions,setThemeOptions]=useRetainedState<'choose'|'expanded'|'collapsed'>(part('theme-options'),initialTheme?'collapsed':'choose');
+ const themesExpanded=themeOptions!=='collapsed'||!theme;
+ const themeListId=useId(),themeList=useRef<HTMLDivElement>(null),themeRow=useRef<HTMLDivElement>(null);
+ const focusTheme=useRef(false);
+ useEffect(()=>{
+  if(!focusTheme.current)return;
+  focusTheme.current=false;
+  if(themesExpanded)themeList.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]:not(:disabled)')?.focus();
+  else themeRow.current?.querySelector<HTMLAnchorElement>('a')?.focus();
+ },[themesExpanded]);
  const formScope=JSON.stringify([bookId,customBook,active,sources,preset,customTheme,showCustom,chapterQuery,storyQuery]);
  const [opened]=useRetainedState(part('opened'),formScope);
  const [savedChoice,setSavedChoice]=useRetainedState<string|null>(part('saved-choice'),null);
@@ -149,6 +160,12 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
  function toggleBooks(){
   nextFocus.current=booksOpen?'summary':'list';setBooksOpen(!booksOpen);
  }
+ function toggleThemes(){
+  focusTheme.current=true;setThemeOptions(themesExpanded?'collapsed':'expanded');
+ }
+ function collapseTheme(){
+  if(themesExpanded){focusTheme.current=true;setThemeOptions('collapsed');}
+ }
  function changeBook(next:string){
   nextFocus.current=next==='other'?'input':'summary';setBooksOpen(false);
   if(next===bookId)return;
@@ -184,6 +201,7 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
   const controller=new AbortController();
   search.current=controller;
   if(plot&&!previous)setStories([]);
+  if(active==='theme'&&themeInput==='custom'&&!previous)collapseTheme();
   setAttemptedKey(key);setSearchError('');setSearchProgress('正在查找故事…');
   try{
    const selection={...input(topic),discovery:{mode:'auto',vectorFirst:true,themeInput,...(plot?{plot:true}:{})}};
@@ -229,7 +247,8 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
   const same=!showCustom&&preset===value;
   if(!same)resetSearch();
   setPreset(value);setShowCustom(false);
-  if(local)void extract(value,'preset');
+  collapseTheme();
+  if(local&&(!same||!results))void extract(value,'preset');
  }
  function cancelSearch(){
   const controller=search.current;
@@ -267,6 +286,7 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
   if(submitBlocked)return;
   if(searching)cancelSearch();
   setSavedChoice(null);
+  if(!local&&active==='theme'&&showCustom)setThemeOptions('collapsed');
   const searched=active==='theme'||plot&&(!local||extracted);
   const discovery:Selection['discovery']=!local?{mode:'auto',...(readLink?{readLink:true}:{}),...(active==='chapter'?{chapter:chapterQuery.trim()}:plot?{plot:true,themeInput:'custom'}:{themeInput})}
    :searched?{mode:'auto',themeInput:readingInput,...(!directSource?{combine:true}:{})}:directSource?undefined:{mode:'auto',combine:true};
@@ -281,7 +301,7 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
   {busy?'正在保存任务…':local||savedSearch?submitLabel:'查找故事'}<ArrowRight size={19} aria-hidden="true"/>
  </button>;
  const attempted=attemptedKey===searchKey||!!results,searchRunning=local?searching:savedRunning;
- const searchAction=(local?attempted||(plot?!!readingQuery:showCustom):!!savedSearch)?<div className="yu-discovery-extract-actions">
+ const searchAction=(local?attempted||(plot?!!readingQuery:!!theme||showCustom):!!savedSearch)?<div className="yu-discovery-extract-actions">
   {local?results&&<h2 className="yu-discovery-heading">查找结果</h2>:!!savedResults.length&&<h2 className="yu-discovery-heading">已保存的候选</h2>}
   <StoryFlowAction disabled={busy||!!savedSearchControlBusy||(local?!readingQuery||readingQuery.length>100:!onSavedSearchControl||savedLimit&&!savedRunning)}
    onClick={local?()=>searching?cancelSearch():extract(readingQuery,readingInput,attempted):toggleSavedSearch}>
@@ -296,7 +316,7 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
  return <>
   <span hidden data-dirty={dirty?'true':undefined}/>
   {inputOriginal?<>
-   <div className="yu-discovery-book-row yu-discovery-original-heading">
+   <div className="yu-discovery-summary-row yu-discovery-original-heading">
     <h2 className="yu-discovery-heading" ref={originalHeading} tabIndex={-1}>用已有原文</h2>
     <StoryFlowAction disabled={busy} onClick={()=>{nextFocus.current=storySource;setStorySource('book');}}>返回</StoryFlowAction>
    </div>
@@ -304,7 +324,7 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
     onSubmit={source=>{lastSubmission.current=storySource;return onSubmitOriginal(source);}}/>
   </>:<>
   <div className="yu-discovery-fields">
-  <div className="yu-discovery-book-row" ref={bookRow}>
+  <div className="yu-discovery-summary-row" ref={bookRow}>
    <h2 className="yu-discovery-heading">{booksOpen?'从哪本书出发':local?`从《${books.find(book=>book.id===bookId)?.title??bookId}》出发`:'从其他书籍出发'}</h2>
    <StoryFlowAction disabled={blocked} aria-expanded={booksOpen} aria-controls={bookListId} onClick={toggleBooks}>{booksOpen?'收起':'更换'}</StoryFlowAction>
   </div>
@@ -342,18 +362,25 @@ export default function StoryDiscoveryForm({bookChosen=false,selection,books,sem
    placeholder={local?'例如：道士种梨，或道士当街种出梨树':'例如：包拯断牛舌案，或县官让失主把牛杀了'}
    onChange={event=>{setStoryQuery(event.target.value);resetSearch();}}/></label>}
   {active==='theme'&&<>
-   <div className="yu-options" role="group" aria-label="故事主题">
-    {availablePresets.map(value=><button key={value} type="button" disabled={blocked||!local&&!customBook.trim()}
-     aria-pressed={!showCustom&&preset===value} className={!showCustom&&preset===value?'selected':''}
-     onClick={()=>selectPreset(value)}>
-     {value}
-    </button>)}
-    <button type="button" disabled={blocked} aria-pressed={showCustom} className={showCustom?'selected':''}
-     onClick={()=>{if(showCustom)return;setShowCustom(true);resetSearch();}}>其他</button>
+   {theme&&themeOptions!=='choose'&&<div className="yu-discovery-summary-row" ref={themeRow}>
+    <h2 className="yu-discovery-heading">{themesExpanded?'故事主题':`主题：${theme}`}</h2>
+    <StoryFlowAction aria-expanded={themesExpanded} aria-controls={themeListId}
+     aria-label={`${themesExpanded?'收起':'更换'}主题：${theme}`} onClick={toggleThemes}>{themesExpanded?'收起':'更换'}</StoryFlowAction>
+   </div>}
+   <div id={themeListId} ref={themeList} hidden={!themesExpanded}>
+    <div className="yu-options" role="group" aria-label="故事主题">
+     {availablePresets.map(value=><button key={value} type="button" disabled={blocked||!local&&!customBook.trim()}
+      aria-pressed={!showCustom&&preset===value} className={!showCustom&&preset===value?'selected':''}
+      onClick={()=>selectPreset(value)}>
+      {value}
+     </button>)}
+     <button type="button" disabled={blocked} aria-pressed={showCustom} className={showCustom?'selected':''}
+      onClick={()=>{if(showCustom)return;setShowCustom(true);setThemeOptions('choose');resetSearch();}}>其他</button>
+    </div>
+    {showCustom&&<label className="yu-custom-input">自定义主题或情节<input disabled={blocked} maxLength={100} value={customTheme}
+     placeholder="例如：求雨的故事，或道士当街种出梨树"
+     onChange={event=>{setCustomTheme(event.target.value);resetSearch();}}/></label>}
    </div>
-   {showCustom&&<label className="yu-custom-input">自定义主题或情节<input disabled={blocked} maxLength={100} value={customTheme}
-    placeholder="例如：求雨的故事，或道士当街种出梨树"
-    onChange={event=>{setCustomTheme(event.target.value);resetSearch();}}/></label>}
   </>}
    {(local&&active!=='chapter'||!local&&savedSearch)&&<div className="yu-discovery-extract">
     {searchAction}
