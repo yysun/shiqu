@@ -82,7 +82,7 @@ export const reviewSystemPrompt=promptSections(
  ['人名与称呼一致性','对照原文、标题、梗概、人物设定和各幅配文与画面提示，核对姓名、字、号、别名及身份称呼分别指谁。旁白以一个清楚的称呼为主。不同称呼首次切换且容易被误认成两个人时，在读者首次需要辨认的配文里简短交代关系，如“沈复，字三白”。保留符合人物关系的对白称呼、清楚的代称及原文有意延后的身份揭示。不猜补别名，不把同姓或同称谓的人合并。若称呼跳换或指代错人导致读者误解，锚定首个受影响的画幅，写明哪两个称呼有冲突及最小改法。只需澄清或统一配文时，用category=caption、requiresReplan=false，保留正确的画面提示。'],
  ['主事件与末尾核对',storyEndingReviewDirection],
  ['删合检验',storyPacingReviewDirection],
- ['主题与摘要审核',storyReviewDirection],
+ ['主题与摘要审核',storyReviewDirection+'已有 chosenStory 时，editorialContext.theme 只用于核对已选原文中有据的主题表达。仅有选题检索词与已选原文不一致时，不报告分镜问题，也不要求换原文或重编；审核仍须执行读者确认的 productionPrompt 和 acceptanceCriteria。'],
  ['原文覆盖与节奏核对',editorialAuditDirection],
  ['问题判定','配文独立连读应让普通成年读者无需古文注释即可理解；不靠prompt、人物设定或摘要里的解释补正文缺失。按共同标准判断事实、语义、动作、构图、递进、连续性与artDirection，只有可指出的错误、阅读障碍或实质表达损失才报告。合理压缩、有效停顿及同等成立的编辑偏好不触发修订，不因超过目标字数而机械报错。'],
  ['场景与空间','对照原文、配文和相邻画面描述，判断缺少哪处可见的环境线索或空间关系会造成具体误读，例如读不出人物为何停在门外，或从何处撤离。只修承担该信息的画幅，并写明幅号、误读和最小修法。如果只需调整画面，用category=composition、requiresReplan=false，让修订保留配文和其他画幅。能完成任务的近景、留白与沿用布局可以通过。'],

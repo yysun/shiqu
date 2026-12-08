@@ -217,7 +217,9 @@ test('invalid Codex JSON and non-image results never reach storage or another pr
   if(mode==='image')await assert.rejects(generator.image(plan,0,'story',''),/INVALID_IMAGE/);else await assert.rejects(generator.textCall('plan','指令',{},{type:'object',properties:{},additionalProperties:false},4096));
   assert.equal(store.values.size,0);
  }
- assert.doesNotMatch(safeCodexError(new Error('secret-token-and-prompt')),/secret-token|prompt/);
+ const message=safeCodexError(new Error('secret-token-and-prompt'));
+ assert.match(message,/未通过格式或内容校验/);
+ assert.doesNotMatch(message,/secret-token|prompt|额度|登录/);
 });
 test('REST reports Codex readiness without a Gemini key and routes production text calls through the selected provider',async t=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'shiqu provider rest '));t.after(()=>rm(root,{recursive:true,force:true}));await cp('drizzle',path.join(root,'drizzle'),{recursive:true});await mkdir(path.join(root,'docker'));await cp('docker/seed.sql',path.join(root,'docker/seed.sql'));

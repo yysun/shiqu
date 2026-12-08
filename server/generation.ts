@@ -62,6 +62,7 @@ function codexMessage(code:string){
  if(code==='UNSUPPORTED_PLATFORM')return 'Codex 订阅模式目前支持 macOS 和 Linux；Windows 请使用 OpenAI API、Gemini 或只读模式。';
  if(code==='CLI_UNAVAILABLE')return '未找到 Codex CLI。请安装 Codex，或在桌面控制台保存 Codex 路径。';
  if(code==='TIMEOUT')return 'Codex 生成等待超时，已保留前面的内容。可稍后重试。';
+ if(code==='INVALID_OUTPUT')return 'Codex 返回的结果未通过格式或内容校验。已保留前面的内容。';
  if(code==='UNSAFE_CONFIGURATION')return 'Codex 的工具隔离配置不可用，请使用支持的 Codex 版本并检查设置。';
  if(code==='IMAGE_UNAVAILABLE'||code==='INVALID_IMAGE')return 'Codex 未返回有效图片。请检查订阅额度与图片生成权限后重试。';
  if(code==='INVALID_LANDSCAPE_RATIO')return 'Codex 未返回 3∶2 横版图片，已保存的画面可继续使用。请重试这一幅。';

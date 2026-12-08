@@ -116,6 +116,29 @@ test('scenario 52: review discards judgements and issues outside the allowlist',
  contains(calls[0].text,'可见的环境线索或空间关系会造成具体误读','用category=composition、requiresReplan=false','近景、留白与沿用布局可以通过');
 });
 
+test('full review keeps the selected source and requirements when the search theme has no verified brief',async()=>{
+ const theme='墨子止楚攻宋';
+ const storyBrief={summary:'管仲与鲍叔牙相知。',matchReason:'按已选原文讲述两人的交往。',verified:false};
+ const frames=[{id:'f1',caption:CAPTION,prompt:VISUAL}];
+ const {calls,gen}=recorder((_schema,payload)=>({
+  issues:[],titleReview:{title:'管鲍之交',reason:'准确'},
+  storyIssues:payload.editorialContext.mode==='theme'&&!payload.storyBrief?.matchReason?[{page:1,category:'source',problem:'检索词和选定的原文不符',instruction:'改选原文',requiresReplan:true}]:[],
+  acceptanceResults:[{criterion:1,status:'passed',pages:[1],evidence:'配文交代两人的交往'}],
+ }));
+ const input={source:{...source,theme,original:{...original,storyBrief}},brief:storyBrief.summary,frames,productionPrompt:REQ,
+  acceptancePrompt:'交代两人的交往',allowed:{pages:[1],narrative:true}};
+ const result=await gen.review(input);
+ assert.deepEqual(calls[0].payload.editorialContext,{mode:'source'});
+ assert.equal(calls[0].payload.chosenStory,source.chosenStory);
+ assert.equal(calls[0].payload.verifiedOriginal.text,original.text);
+ without(calls[0].text,theme);
+ contains(calls[0].text,REQ,input.acceptancePrompt);
+ assert.equal(result.value.judgements.at(-1).outcome,'pass');
+ await gen.review({...input,source:{...input.source,original:{...original,storyBrief:{...storyBrief,verified:true}}}});
+ assert.deepEqual(calls[1].payload.editorialContext,{mode:'theme',theme});
+ assert.equal(calls[1].payload.storyBrief.matchReason,storyBrief.matchReason);
+});
+
 test('scenario 57: drawing and landscape prompts carry no caption or production requirements',()=>{
  const drawn=[people[0]];
  for(const layout of ['portrait','landscape']){

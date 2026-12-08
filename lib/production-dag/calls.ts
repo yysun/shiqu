@@ -273,12 +273,14 @@ export function dagGenerator(call:Call){
    const original=input.source.original,verified=original.storyBrief;
    // 只有当前梗概仍采用核对过的原文摘要时，才沿用对应的选题依据。
    const matchReason=verified?.summary===input.brief&&storyBriefVerified(original)?verified?.matchReason:undefined;
+   // 已选原文且选题依据等待核对时，审片以已选原文及读者确认的要求为准。
+   const reviewSource=input.source.chosenStory&&verified?.verified===false?{...input.source,theme:undefined}:input.source;
    // 与正式审片相同的顺序：系统指令、本地原文约束、本次范围，再加本轮结论范围与审核意见。
    const system=instructions.slice(0,reviewSystemPrompt.length),rest=instructions.slice(reviewSystemPrompt.length);
    // 只发送本次允许结论绑定的输入与上下文（全篇叙事分镜与画面描述）；未绑定的提纲、画风、人物设定、制作要求不发送。
    const plan={...(title?{title}:{}),...(input.brief?{summary:input.brief}:{}),...(input.outline?{sourceReference:input.outline.sourceReference,adaptationNote:input.outline.adaptationNote}:{}),...(reflection?{reflection}:{}),...(input.characters?{characters:input.characters.map(c=>`${c.name}：${c.text}`).join('\n')}:{}),pages:input.frames.map(f=>({caption:f.caption,prompt:f.prompt}))};
    const result=await call('review',system+(local(input.source)?'\n'+local(input.source):'')+rest+'\n\n'+sections+(input.notes?'\n\n'+reviewNotesDirection:''),{
-    ...sourcePayload(input.source),...(input.brief?{storyBrief:{summary:input.brief,...(matchReason?{matchReason}:{})}}:{}),exactPageCount:count,
+    ...sourcePayload(reviewSource),...(input.brief?{storyBrief:{summary:input.brief,...(matchReason?{matchReason}:{})}}:{}),exactPageCount:count,
     ...(criteria.length?{acceptancePrompt,acceptanceCriteria:criteria}:{}),
     ...(input.productionPrompt!==undefined?{productionPrompt:input.productionPrompt}:{}),...(input.style?{artDirection:getArtDirection(input.style)}:{}),
     plan,...(input.frameCheck?{frameCheck:input.frameCheck}:{}),...(input.outline?{outline:withoutSummary(input.outline)}:{}),...(choosing?{reflectionCandidates:choosing}:{}),...(input.notes?{reviewNotes:input.notes}:{}),
