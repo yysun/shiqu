@@ -131,7 +131,12 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  assert.match(releaseWorkflow,/name: Desktop release/);assert.match(releaseWorkflow,/tags: \['v\*'\]/);assert.match(releaseWorkflow,/workflow_dispatch:/);assert.doesNotMatch(releaseWorkflow,/pull_request:|branches: \[main\]/);
  assert.match(job(releaseWorkflow,'checks'),/uses: \.\/\.github\/workflows\/main-ci\.yml/);
  assert.match(job(releaseWorkflow,'build'),/needs: checks/);
- assert.match(job(releaseWorkflow,'release'),/needs: build/);
+ const publish=job(releaseWorkflow,'release');
+ assert.doesNotMatch(publish,/needs:|desktop:build|cargo test|pnpm install/);
+ assert.match(publish,/actions: read/);
+ assert.match(publish,/node scripts\/desktop-candidate\.mjs verify "\$GITHUB_SHA" "\$RELEASE_TAG" release-assets/);
+ assert.ok(publish.indexOf('sha256sum --check SHA256SUMS.txt')>=0&&publish.indexOf('sha256sum --check SHA256SUMS.txt')<publish.indexOf('gh release create'));
+ assert.match(job(releaseWorkflow,'build'),/actions\/upload-artifact/);
  assert.doesNotMatch(releaseWorkflow+npmWorkflow,/build-classics|classics-release|curl[^\n]*shiqu-classics/);
  assert.match(vectorsWorkflow,/node scripts\/build-classics-package\.mjs verify verified/);
  assert.match(vectorsWorkflow,/gh api "repos\/\$GH_REPO\/releases\/assets\/\$id"/);
@@ -144,13 +149,17 @@ test('split CI and desktop release workflows keep their event gates and aggregat
   const github={event_name:event,ref};
   assert.equal(enabled(ci,'scope',github,needs),true);assert.equal(enabled(ci,'javascript',github,needs),true);assert.equal(enabled(ci,'native',github,needs),native);assert.equal(enabled(ci,'checks',github,needs),true);
  }
- for(const [event,ref,build,release] of [['pull_request','refs/pull/1/merge',false,false],['push','refs/heads/main',false,false],['push','refs/tags/v1.0.0',true,true],['workflow_dispatch','refs/heads/main',true,false]]){
-  const github={event_name:event,ref};
+ for(const [event,ref,build,release] of [['pull_request','refs/pull/1/merge',false,false],['push','refs/heads/main',false,false],['push','refs/tags/v1.0.0',false,true],['workflow_dispatch','refs/heads/main',true,false]]){
+  const github={event_name:event,ref,repository:'yysun/shiqu',event:{created:true}};
   const runNeeds=event==='push'&&ref.startsWith('refs/tags/v')?{...needs,checks:{result:'skipped'}}:needs;
   assert.equal(enabled(releaseWorkflow,'checks',github,runNeeds),event==='workflow_dispatch');
   assert.equal(enabled(releaseWorkflow,'build',github,runNeeds),build);
   assert.equal(enabled(releaseWorkflow,'release',github,runNeeds),release);
  }
+ const tag={event_name:'push',ref:'refs/tags/v1.0.2',repository:'yysun/shiqu',event:{created:true}};
+ assert.equal(enabled(releaseWorkflow,'release',{...tag,event:{created:false}}),false);
+ assert.equal(enabled(releaseWorkflow,'release',{...tag,repository:'fork/shiqu'}),false);
+ assert.equal(enabled(releaseWorkflow,'build',{event_name:'workflow_dispatch'},{checks:{result:'failure'}}),false);
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{}}}),'scope failure requests native coverage');
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{native:'true'}}}));
  const shell=job(ci,'checks').split('        run: |\n')[1].split('\n').map(line=>line.replace(/^ {10}/,'')).join('\n');

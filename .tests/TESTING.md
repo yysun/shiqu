@@ -40,8 +40,8 @@ created: "2026-11-03"
 ## 候选构建
 
 - 候选构建是一个干净提交：工作区无改动，`package.json` 已是目标版本。Build 列一律写该提交的 8 位短哈希（`git rev-parse --short=8 HEAD`）。写法不同，`status --build` 就匹配不到。
-- 安装包由 GitHub Actions 的 `desktop-release` 工作流对该提交手动运行（workflow_dispatch）产生，只上传构件，不发布。下载后核对 SHA-256，并在证据中记录该次 Actions 运行链接。
-- 推送 `v<版本>` 标签会立即构建并公开发布，所以签核必须在打标签之前完成，标签必须指向已签核的候选提交。
+- 在 main 分支对候选提交手动运行 GitHub Actions 的 `desktop-release` 工作流（workflow_dispatch），只上传构件，不发布。下载后核对 SHA-256，按 [AGENTS.md 发布步骤](../AGENTS.md#并行验收)提交 `installers.json`，保留运行链接、构件 ID、归档摘要及验收文件的大小和摘要。
+- 推送 `v<版本>` 标签会触发桌面安装包发布和独立的 npm 构建发布。打标签前须完成签核和构件复查，标签指向已签核的候选提交。桌面只发布本次验收的安装包，构件缺失或摘要不符时停止。
 - Build 带 `+ working tree` 或其他后缀的运行只算开发证据，不计入签核。
 - 候选修复后形成新提交，签核范围内的用例在新构建上重跑。旧运行保留。
 

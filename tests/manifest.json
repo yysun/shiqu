@@ -1092,6 +1092,27 @@
       "manualOnly": true
     },
     {
+      "file": "tests/desktop-candidate.test.mjs",
+      "groups": [
+        "tooling"
+      ],
+      "level": "integration",
+      "cost": "fast",
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "suite": "flows",
+      "pr": "affected",
+      "gates": [
+        "release"
+      ],
+      "covers": [
+        ".github/workflows/desktop-release.yml",
+        "scripts/desktop-candidate.mjs"
+      ]
+    },
+    {
       "file": "tests/desktop-console.test.mjs",
       "groups": [
         "desktop"

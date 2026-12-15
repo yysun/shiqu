@@ -1,4 +1,4 @@
-# v* 标签或手动运行桌面原生构建；npm 包由单独 workflow 发布。
+# 手动构建并测试桌面候选。标签只发布签核时核验过的两份安装包。
 name: Desktop release
 
 on:
@@ -18,8 +18,7 @@ jobs:
   build:
     name: Desktop / ${{ matrix.platform }} ${{ matrix.arch }}
     needs: checks
-    # 标签推送前由本地 gate 完成 JS 检查；手动构建先调用 Main CI。
-    if: ${{ !cancelled() && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.checks.result == 'skipped') || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'success')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.checks.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -39,25 +38,10 @@ jobs:
           node-version-file: .nvmrc
           architecture: ${{ matrix.arch }}
           package-manager-cache: false
-      - name: Check native architecture and release version
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Check native architecture and candidate versions
         run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import {readFileSync} from 'node:fs';
-          assert.equal(process.arch, process.env.ARCH, 'Node must match the native runner architecture');
-          if (process.env.EVENT_NAME === 'push') {
-            const tag = process.env.RELEASE_TAG;
-            assert.match(tag, /^v\d+\.\d+\.\d+$/, 'Release tags must use vX.Y.Z (no prereleases)');
-            for (const file of ['package.json', 'src-tauri/tauri.conf.json']) {
-              assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, tag.slice(1), `${file} must match ${tag}`);
-            }
-            const cargo = readFileSync('src-tauri/Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m);
-            assert.equal(cargo?.[1], tag.slice(1), `src-tauri/Cargo.toml must match ${tag}`);
-          }
-          NODE
+          test "$(node -p process.arch)" = "$ARCH"
+          node --input-type=module -e "import {releaseTag} from './scripts/desktop-candidate.mjs'; console.log(releaseTag(process.env.GITHUB_SHA))"
       - name: Enable pinned pnpm
         run: corepack enable pnpm
       - uses: dtolnay/rust-toolchain@master
@@ -71,7 +55,7 @@ jobs:
           pnpm run build
           pnpm exec vite build --config desktop/vite.config.ts
           node scripts/desktop-resources.mjs
-      # Native Rust behavior and the packaged runtime must be checked on their actual OS.
+      # 两个平台都在目标系统测试原生行为和包内运行时。
       - name: Test and package macOS desktop
         if: runner.os == 'macOS'
         run: |
@@ -80,7 +64,7 @@ jobs:
           node scripts/desktop-node.mjs
           config='{"build":{"beforeBuildCommand":""}}'
           TAURI_CONFIG="$config" cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --skip config::tests
-          # Retain the .app for smoke checks; dmg alone removes it.
+          # 同时保留 .app 供冒烟测试，单独打包 DMG 会删除它。
           pnpm run desktop:build --config "$config" --ci --no-sign --bundles app,dmg
           pnpm run desktop:smoke "src-tauri/target/release/bundle/macos/Shiqu.app/Contents/Resources/runtime"
           installers=(src-tauri/target/release/bundle/dmg/Shiqu_*.dmg)
@@ -101,7 +85,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force release-assets | Out-Null
           Invoke-Checked node @('scripts/desktop-node.mjs')
-          # Platform config is auto-merged; skip only the repeated preparation hook.
+          # 平台配置自动合并，只跳过已执行的准备步骤。
           $env:TAURI_CONFIG = '{"build":{"beforeBuildCommand":""}}'
           $configPath = Join-Path $env:RUNNER_TEMP 'shiqu-tauri-ci.json'
           $env:TAURI_CONFIG | Set-Content $configPath -Encoding utf8
@@ -111,7 +95,7 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
           $installer = $installers[0].FullName
           $destination = Join-Path $env:RUNNER_TEMP 'shiqu installed desktop'
-          # NSIS requires /D last, without quotes, even when the destination contains spaces.
+          # NSIS 要求 /D 放在最后，即使路径含空格也不加引号。
           $installed = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
           if ($installed.ExitCode -ne 0) { throw "Installer failed: $($installed.ExitCode)" }
           try {
@@ -133,28 +117,32 @@ jobs:
 
   release:
     name: Publish desktop release
-    needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: macos-15
+    if: ${{ github.repository == 'yysun/shiqu' && github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v6
         with:
-          pattern: shiqu-standard-*
-          merge-multiple: true
-          path: release-assets
-      - name: Verify all downloads and generate checksums
-        working-directory: release-assets
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify the approved candidate installers
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test -s shiqu-standard-macos-arm64.dmg
-          test -s shiqu-standard-windows-x64-setup.exe
-          shasum -a 256 shiqu-standard-macos-arm64.dmg shiqu-standard-windows-x64-setup.exe > SHA256SUMS.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/desktop-candidate.mjs verify "$GITHUB_SHA" "$RELEASE_TAG" release-assets
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
       - name: Upload all installers before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
         working-directory: release-assets
         run: |
           if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > "$RUNNER_TEMP/shiqu-release-draft"; then
