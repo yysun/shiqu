@@ -40,3 +40,7 @@ planned_end: UNPLANNED
 > Yes, waive the seven remaining smoke checks and release 1.0.1
 
 本轮按维护者要求不做真实生成，七项放行只适用于该候选，不延续到下一版本。
+
+## 公开发布
+
+[标签 v1.0.1](https://github.com/yysun/shiqu/releases/tag/v1.0.1) 指向候选 `7206d6622f8a6b18b8176cd549cab8d75ac33832`。2026-12-15 已核对 macOS arm64、Windows x64 和 npm 的公开下载。[工作流与校验值](evidence/20261215-v1.0.1/published.md)
