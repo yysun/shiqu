@@ -64,8 +64,18 @@ function matches(a:string,b:string){
  return lhs.length===rhs.length&&timingSafeEqual(lhs,rhs);
 }
 function affinity(root:string,environment:NodeJS.ProcessEnv){
- // macOS 可以向子进程补上此系统编码变量，它与 CLI 的模型及书库设置无关。
- const entries=Object.entries(withoutProviderVariables(environment)).filter(([name])=>name!=='__CF_USER_TEXT_ENCODING').sort();
+ // 只比较服务会继承的运行配置。线程、工具调用、工作目录和 Codex 的临时命令入口随会话变化。
+ const runtime=new Set([
+  'HOME','USER','LOGNAME','SHELL','USERPROFILE','APPDATA','LOCALAPPDATA','PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC',
+  'TMPDIR','TEMP','TMP','LANG','TZ','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','CODEX_HOME','CODEX_CA_CERTIFICATE','CODEX_PERMISSION_PROFILE',
+ ]);
+ const entries=Object.entries(withoutProviderVariables(environment)).filter(([name])=>
+  name!=='SHIQU_DATA_DIR'&&(runtime.has(name.toUpperCase())||/^(?:XDG_|LC_|SSL_CERT_|NODE_|DYLD_|LD_|CODEX_SANDBOX|SHIQU_)/i.test(name))
+ ).map(([name,value])=>{
+  if(name.toUpperCase()!=='PATH')return [name,value];
+  const paths=value?.split(path.delimiter).filter(part=>!/[\\/]tmp[\\/]arg0(?:-macos)?[\\/]codex-arg0[\w-]+$/.test(part));
+  return [name,paths?.join(path.delimiter)];
+ }).sort();
  return createHash('sha256').update(JSON.stringify([root,entries])).digest('hex');
 }
 
@@ -74,7 +84,18 @@ export async function startCliService(root:string,directory:string,runtime:Runti
  if(!owner||owner.pid!==process.pid)throw Error('DATA_BUSY');
  const active=new Map<string,{controller:AbortController;finished:Promise<void>}>();
  let queue=Promise.resolve(),idle:ReturnType<typeof setTimeout>|undefined,closing:Promise<void>|undefined,url='',accepting=true,promoting=false;
- let offered:ActiveCliRun|undefined;
+ // 只有首篇获准派发后才共享应用。最后一个使用者负责收尾，桌面接入后由桌面接管。
+ type SharedRun=ActiveCliRun&{users:Set<AbortSignal>;done:PromiseWithResolvers<void>;pending?:Promise<void>};
+ let shared:SharedRun|undefined;
+ const available=()=>shared&&[...shared.users].some(signal=>!signal.aborted)?shared:undefined;
+ async function leave(run:SharedRun,signal:AbortSignal){
+  run.users.delete(signal);
+  if(run.users.size)return;
+  try{
+   if(run.pending)await run.pending;
+   if(runtime.managed)await run.close();
+  }finally{shared=undefined;run.done.resolve();}
+ }
  const busyBackup=()=>new CliCommandError('BACKUP_ACTIVE_TASKS','书库有正在进行的任务，请等当前步骤保存后再备份。');
  const pause=(except?:string)=>{
   if(!accepting)return;
@@ -125,36 +146,53 @@ export async function startCliService(root:string,directory:string,runtime:Runti
   if(closing||!accepting)return new Response(encode({failure:cliFailure(new CliCommandError('SERVICE_BUSY','书库服务正在维护，请稍候重试。'))}),{headers});
   if(command.data.args[0]==='backup'&&(active.size>0))return new Response(encode({failure:cliFailure(busyBackup())}),{headers});
   const {id,cwd,args,input}=command.data,controller=new AbortController();
+  const shareable=['run','stories','api','catalog','status','init'].includes(args[0]);
+  let disconnected=false;
   const stream=new ReadableStream<Uint8Array>({
    start(output){
-    let disconnected=false;
     const send=(event:Event)=>{if(!disconnected)try{output.enqueue(encode(event));}catch{disconnected=true;}};
-    const execute=async()=>{
+    const next=Promise.withResolvers<void>();
+    const invoke=async()=>{
+     let run:SharedRun|undefined;
      try{
+      // 非故事任务保持独占。前一组正在关闭时，等它完全释放再打开应用。
+      if(runtime.managed&&shared&&(!available()||!shareable))await shared.done.promise;
       if(controller.signal.aborted)throw interrupted();
       if(!canDispatchCliCommand(args,input))throw new CliCommandError('INVALID_INPUT','Command is unavailable on the local service.');
       const pauseForBackup=()=>{
        const resume=pause(id);if(!resume)throw busyBackup();return resume;
       };
-      const data=await executeHeadless(root,args,{cwd,input,signal:controller.signal,
-       host:{directory,application:runtime.application,prepareCliGeneration:runtime.prepareCliGeneration,pauseForBackup,
-        offerRun:runtime.managed?run=>{offered=run;}:undefined},
+      if(runtime.managed&&shared){
+       run=shared;run.users.add(controller.signal);next.resolve();
+      }
+      return await executeHeadless(root,args,{cwd,input,signal:controller.signal,
+       host:{directory,application:runtime.application??run?.application,prepareCliGeneration:runtime.prepareCliGeneration,pauseForBackup,
+        offerRun:runtime.managed&&!run?application=>{
+         shared=run={...application,users:new Set([controller.signal]),done:Promise.withResolvers<void>()};
+         next.resolve();
+        }:undefined},
        progress:line=>send({progress:line}),generation:runtime.generation,localBooks:runtime.localBooks});
-      send({data});
-     }catch(error){send({failure:cliFailure(error)});}
+     }finally{if(run)await leave(run,controller.signal);}
+    };
+    const execute=async()=>{
+     try{send({data:await invoke()});}
+     catch(error){send({failure:cliFailure(error)});}
      finally{
+      next.resolve();
       active.delete(id);
       if(!disconnected)output.close();
       refreshIdle();
      }
     };
-    // 自动服务按条持有应用及模型调用；桌面服务的业务操作由原应用处理。
-    const finished=runtime.managed?queue.then(execute):Promise.resolve().then(execute);
-    if(runtime.managed)queue=finished;
+    // 首篇授权或普通命令收尾后放行下一条。finished 仍涵盖整条命令及清理。
+    // 已共享的故事命令直接借用，避免排在等待独占的任务后面。
+    const queued=runtime.managed&&!(shareable&&available());
+    const finished=queued?queue.then(execute):runtime.managed?execute():Promise.resolve().then(execute);
+    if(queued)queue=next.promise;
     active.set(id,{controller,finished});
     refreshIdle();
    },
-   cancel(){controller.abort();},
+   cancel(){disconnected=true;controller.abort();},
   });
   return new Response(stream,{headers});
  });
@@ -174,18 +212,17 @@ export async function startCliService(root:string,directory:string,runtime:Runti
   const cancel=signal??new AbortController().signal;
   const settled=Promise.withResolvers<void>();
   try{
-   while(active.size&&!offered)await delay(50,undefined,{signal:cancel});
+   while(active.size&&!available())await delay(50,undefined,{signal:cancel});
    cancel.throwIfAborted();
-   const run=offered;
+   const run=available();
    if(run)run.pending=settled.promise;
    const handoff=await start(cancel,run);
    cancel.throwIfAborted();
    publishDesktopOwner(directory,{protocol,url},true);
    runtime.application=handoff.application;runtime.prepareCliGeneration=handoff.prepareCliGeneration;runtime.managed=undefined;
-   if(run)run.adopted=true;
    handoff.activate();
   }finally{
-   if(offered)offered.pending=undefined;
+   if(shared)shared.pending=undefined;
    settled.resolve();
    promoting=false;accepting=!closing;refreshIdle();
   }

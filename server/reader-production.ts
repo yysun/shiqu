@@ -78,7 +78,7 @@ export const productionRevisionSql={
 /** 模型快照服务：记录当前设置的快照；按快照构造提供方，快照服务不可用时返回 null。 */
 export type SnapshotService={current():ModelSnapshot|undefined;provider(snapshot:ModelSnapshot):ReaderProvider|null};
 type CliScope={active:boolean;permission:'none'|'text'|'all'};
-export type ProductionOptions={snapshots?:SnapshotService;textProvider?:ReaderProvider;imageWorkers?:number;now?:()=>number;leaseMs?:number;tickMs?:number;autoStart?:boolean;targetSessionId?:string;portraitOnly?:boolean;stopBeforeImages?:boolean};
+export type ProductionOptions={snapshots?:SnapshotService;textProvider?:ReaderProvider;imageWorkers?:number;now?:()=>number;leaseMs?:number;tickMs?:number;autoStart?:boolean;cliOnly?:boolean;targetSessionId?:string;portraitOnly?:boolean;stopBeforeImages?:boolean};
 type Options=ProductionOptions;
 const maxAutomaticAttempts=3;
 // 「审片后停止」不得启动任何付费绘图。
@@ -149,7 +149,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   }
   this.queue=new ProductionQueue(database,{
    get targetSessionId(){return options.targetSessionId;},
-   ownsJob:job=>!options.portraitOnly||job.kind!==landscapePrintKind,
+   ownsJob:job=>this.inScope(job.session_id)&&(!options.portraitOnly||job.kind!==landscapePrintKind),
    limits:{search:1,text:1,image:options.imageWorkers??3,landscape:1},now:this.clock,leaseMs:options.leaseMs,
    canRun:job=>this.canRun(job),canClaim:(db,job,now)=>!this.dispatchPaused&&this.checkDispatch(db,job,now)==='allow',resumeInterrupted:job=>this.resumeInterrupted(job),onSettled:()=>{for(const id of this.jobProviders.keys())if(!this.queue.tasks.has(id))this.jobProviders.delete(id);this.wake();},
    // 暂停、删除的故事不派发。DAG 任务按节点故障独立阻断。
@@ -158,7 +158,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
     (j.kind='${landscapePrintKind}' AND (CASE WHEN json_valid(s.document) THEN COALESCE(json_extract(s.document,'$.landscapePrints[#-1].control'),'')!='active' ELSE 1 END OR ${landscapePrintHiddenSql('s')})) OR
     (j.kind!='${landscapePrintKind}' AND s.generation_control!='active') OR
     EXISTS(SELECT 1 FROM library_deletions d WHERE d.story_id=s.id AND d.user_id=s.user_id)))`,
-   skipCandidate:job=>this.dispatchPaused||this.cliBlocks(job)||!!options.targetSessionId&&job.session_id!==options.targetSessionId||!!options.stopBeforeImages&&(job.pool==='image'||job.kind===landscapePrintKind)||job.kind!==landscapePrintKind&&this.supersededJobs.has(job.session_id),
+   skipCandidate:job=>this.dispatchPaused||this.cliBlocks(job)||!!options.stopBeforeImages&&(job.pool==='image'||job.kind===landscapePrintKind)||job.kind!==landscapePrintKind&&this.supersededJobs.has(job.session_id),
    safeError:(error,job)=>error instanceof ReaderError?error.message:(this.jobProviders.get(job.id)||this.provider).safeError(error),
    errorCode:error=>errorCode(error),
    terminal:error=>error instanceof ReaderError&&error.status<500,
@@ -176,14 +176,23 @@ export class ReaderProductionCoordinator implements ReaderProduction{
  start(){if(this.enabled||this.stopping||this.closed)return;this.enabled=true;this.timer=setInterval(()=>this.wake(),this.options.tickMs||1000);this.timer.unref();this.wake();}
  // 仅解除临时进程的调度范围。每篇故事的权限、已领取的任务和原有等待仍由同一个协调器维护。
  enableDesktop(){
+  this.options.cliOnly=false;
   this.options.targetSessionId=undefined;
   this.options.portraitOnly=false;
   this.options.stopBeforeImages=false;
   this.wake();
  }
+ // 短时服务不接管书架中其他故事的后台任务，保存中的占位也不授予调度权。
+ private inScope(id:string){
+  if(this.options.targetSessionId)return this.options.targetSessionId===id;
+  if(!this.options.cliOnly)return true;
+  const scope=this.cliScopes.get(id);
+  return !!scope?.active&&scope.permission!=='none';
+ }
  // CLI 的保存和有限运行共享生产调度器；横图沿用独立的读者授权。
  private cliBlocks(job:ProductionJob){
   const scope=this.cliScopes.get(job.session_id);
+  if(this.options.cliOnly&&(!this.inScope(job.session_id)||job.kind===landscapePrintKind))return true;
   return job.kind!==landscapePrintKind&&(scope?.permission==='none'||scope?.permission==='text'&&job.pool==='image');
  }
  private persistCliScope(db:SyncStatements,ownerId:string,id:string,hold:boolean){
@@ -357,7 +366,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    AND NOT EXISTS(SELECT 1 FROM library_deletions d WHERE d.story_id=r.story_id AND d.user_id=r.owner_id)
    AND NOT EXISTS(SELECT 1 FROM production_migration_diagnostics m WHERE m.session_id=r.story_id AND m.owner_id=r.owner_id)
    ${id?'AND r.story_id=?':''}`).bind(...(id?[id]:[])).all<{id:string;user_id:string}>()).results;
-  return [...viewers.map(row=>({...row,opened:true})),...background.map(row=>({session_id:row.id,owner_id:row.user_id,opened:false}))];
+  return [...viewers.map(row=>({...row,opened:true})),...background.map(row=>({session_id:row.id,owner_id:row.user_id,opened:false}))].filter(row=>this.inScope(row.session_id));
  }
  private parsed(row:SessionRow){
   const previous=this.parsedRows.get(row.id);
@@ -636,7 +645,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    }
    for(const demand of db.all<{session_id:string}>(`SELECT DISTINCT session_id FROM production_demand
     WHERE owner_id=? AND runtime_id=? AND expires_at>? AND ${bySession}`,ownerId,this.runtimeId,now,ids)){
-    if(!this.options.targetSessionId||demand.session_id===this.options.targetSessionId)inputs.get(demand.session_id)!.hasViewer=true;
+    if(this.inScope(demand.session_id))inputs.get(demand.session_id)!.hasViewer=true;
    }
    for(const {parentId} of db.all<{parentId:string}>(openReplacementParentsSql(id!==undefined),ownerId,...(id===undefined?[]:[id]))){
     const input=inputs.get(parentId);
@@ -662,7 +671,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
  private snapshotView(input:SnapshotInputs,saved:SessionView,includeTimings:boolean,audience:SnapshotAudience='reader'):SessionView{
   const {row,now,allJobs,superseded,replacementOpen,hasViewer}=input;
   const id=row.id,parsed=this.parsed(row)!;
-  const background=row.generation_control==='active'&&!superseded&&(!this.options.targetSessionId||id===this.options.targetSessionId);
+  const background=row.generation_control==='active'&&!superseded&&this.inScope(id);
   const dag=parsed.doc.dag;
   const portraitJobs=allJobs.filter(job=>this.generationCurrent(row,job)&&(job.kind!=='discover'||this.searchCurrent(row,searchRound(job))));
   const eligible=background&&portraitJobs.some(job=>!this.cliBlocks(job)&&job.state==='queued'&&(job.kind!=='discover'||hasViewer));
@@ -1078,7 +1087,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   const candidates=(await this.database.prepare(productionRevisionSql.prune).all<StoryRevision&{queued_count:number;failed_count:number}>()).results;
   const seen=new Set<string>();
   for(const candidate of candidates){
-   if(this.options.targetSessionId&&candidate.id!==this.options.targetSessionId)continue;
+   if(!this.inScope(candidate.id))continue;
    seen.add(candidate.id);
    // 修订号与计数都未变时结论不变；只有变化或被指定时才读取全文。
    const key={rev:candidate.rev,queued:candidate.queued_count,failed:candidate.failed_count},previous=this.pruneKeys.get(candidate.id);
@@ -1109,7 +1118,7 @@ export class ReaderProductionCoordinator implements ReaderProduction{
  private async settleFailedSearches(){
   const failed=(await this.database.prepare("SELECT * FROM production_jobs WHERE kind='discover' AND state='failed'").all<ProductionJob>()).results;
   for(const job of failed){
-   if(this.options.targetSessionId&&job.session_id!==this.options.targetSessionId)continue;
+   if(!this.inScope(job.session_id))continue;
    const row=await this.database.prepare('SELECT * FROM story_rows stories WHERE id=? AND user_id=?').bind(job.session_id,job.owner_id).first<SessionRow>(),round=searchRound(job);
    if(row&&!this.readable(row))continue;
    if(row&&round!==undefined&&this.searchCurrent(row,round)){
@@ -1136,7 +1145,9 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   try{await work;}finally{if(this.ticking===work)this.ticking=undefined;}
  }
  private async cycle(){
-  await this.database.prepare('DELETE FROM production_demand WHERE expires_at<=?'+(this.options.targetSessionId?' AND session_id=?':'')).bind(this.clock(),...(this.options.targetSessionId?[this.options.targetSessionId]:[])).run();
+  const {cliOnly,targetSessionId}=this.options;
+  const filter=cliOnly?' AND runtime_id=?':targetSessionId?' AND session_id=?':'';
+  await this.database.prepare('DELETE FROM production_demand WHERE expires_at<=?'+filter).bind(this.clock(),...(cliOnly?[this.runtimeId]:targetSessionId?[targetSessionId]:[])).run();
   await this.queue.renew();
   await this.queue.recoverExpired();
   if(!this.stopping){await this.settleFailedSearches();await this.pruneSuperseded();}

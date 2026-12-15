@@ -189,6 +189,15 @@ async function managedWorker(f,directory,block=''){
    while(!await access(gate).then(()=>true,()=>false))await delay(20);
   }
   LocalBooks.prototype.book=async()=>{if(${block==='books'})await waitForRelease();return book;};
+  if(${block==='observe'}){
+   const {ReaderProductionCoordinator}=await import(${JSON.stringify(module('server/reader-production.ts'))});
+   const original=ReaderProductionCoordinator.prototype.request,seen=new Set();
+   ReaderProductionCoordinator.prototype.request=async function(...args){
+    const result=await original.apply(this,args);
+    if(!seen.has(args[1])){seen.add(args[1]);await writeFile(path.join(root,args[1]+'.requested'),'');}
+    return result;
+   };
+  }
   if(${block==='leave'}){
    const {ReaderProductionCoordinator}=await import(${JSON.stringify(module('server/reader-production.ts'))});
    const original=ReaderProductionCoordinator.prototype.leave;
@@ -216,7 +225,7 @@ async function gatedWorker(f,directory){
  return {owner,worker,workerExit,accepted,call,waitForFence,release:()=>writeFile(gate,'')};
 }
 
-async function activeStory(t,untilStage='reviewed',block=''){
+async function activeStory(t,untilStage='reviewed',block='',useProcess=false){
  const f=await startupFixture(t),directory=path.join(f.root,'active-story');
  const model=await productionFixture(t,'local');await model.stop();
  const gate=Promise.withResolvers(),models=[];
@@ -233,17 +242,81 @@ async function activeStory(t,untilStage='reviewed',block=''){
  t.after(()=>{gate.resolve();http.closeAllConnections();http.close();});
  const settings={provider:'local',imageProvider:'openai',providerConfigured:true,localModel:'cli-model',localModelBaseUrl:'http://127.0.0.1:'+http.address().port+'/v1'};
  const store=f.store();store.save(settings,{provider:'openai',value:'fixture-image-key'});
- const {owner,worker,workerExit,call,entered,gate:releaseWorker}=await managedWorker(f,directory,block);
  const story=libraryFixture().stories[0],input={...selection,length:3,source:story.source,storyTitle:story.title};
+ // 独立保存一篇没有 CLI 等待标记的旧故事，检查短时服务没有接管书架后台制作。
+ const background=useProcess?(await executeHeadless(f.root,['stories','create','--no-intake','--data-dir',directory],{input,variables:f.env,home:f.home})).session.id:undefined;
+ const {owner,worker,workerExit,call,entered,gate:releaseWorker}=await managedWorker(f,directory,block);
+ const requested=id=>until(()=>access(path.join(f.root,id+'.requested')).then(()=>true,()=>false));
  const create=async()=>(await call(['stories','create','--no-intake'],input)).session.id;
  const id=await create(),second=await create();
  const run=(id,signal)=>call(['run',id,'--until',untilStage,'--timeout','20'],undefined,signal);
- const controller=new AbortController(),first=run(id,controller.signal);void first.catch(()=>{});
- await Promise.race([until(()=>models.length),first.then(r=>assert.fail('提前结束 '+r.reason))]);
+ const controller=new AbortController(),first=useProcess?ok(command(f,directory,['run',id,'--until',untilStage,'--timeout','35'])):run(id,controller.signal);void first.catch(()=>{});
+ // 新进程首次加载模块可能超过空闲退出时间，等它发起制作前保留带本地模型替身的服务。
+ const keepAlive=useProcess?setInterval(()=>{void call(['stories','list']).catch(()=>{});},200):undefined;
+ try{await Promise.race([until(()=>models.length),first.then(r=>assert.fail('提前结束 '+r.reason))]);}
+ finally{clearInterval(keepAlive);}
  store.save({localModel:'desktop-model'});store.close();
  const attach=port=>desktopBridge(f,directory,port,settings,f.locations.settings);
- return {directory,owner,worker,workerExit,call,id,second,first,run,controller,attach,models,model,gate,entered,releaseWorker,drawn:path.join(f.root,'drawn')};
+ return {f,input,background,requested,directory,owner,worker,workerExit,call,id,second,first,run,controller,attach,models,model,gate,entered,releaseWorker,drawn:path.join(f.root,'drawn')};
 }
+
+test('independent Codex sessions share a managed story run and keep separate permissions',{timeout:45000},async t=>{
+ const {f,directory,owner,first,call,gate,id,second,background,input,requested,model,models,drawn,workerExit}=await activeStory(t,'reviewed','observe',true);
+ const environment={CODEX_THREAD_ID:'thread-b',CODEX_SESSION_ID:'session-b',CODEX_TOOL_CALL_ID:'tool-b',PWD:f.home,
+  PATH:f.env.PATH+path.delimiter+path.join(f.home,'.codex','tmp','arg0-macos','codex-arg0abc123')};
+ const other=(args,data)=>ok(command(f,directory,args,{cwd:f.home,environment,input:data}));
+ const exclusive=call(['books','contents','zhuangzi']);void exclusive.catch(()=>{});
+ const [list,same]=await Promise.all([other(['stories','list']),call(['stories','list'])]);
+ assert.equal(list.length,3);assert.deepEqual(list.map(s=>s.id),same.map(s=>s.id));
+ const created=await other(['stories','create','--no-intake','--input','-'],input);
+ const full=other(['run',created.session.id,'--until','completed','--timeout','20']);void full.catch(()=>{});
+ await requested(created.session.id);
+ await assert.rejects(call(['run',created.session.id]),{code:'CONFLICT'});
+ await assert.rejects(call(['backup',path.join(f.root,'busy')]),{code:'BACKUP_ACTIVE_TASKS'});
+ assert.deepEqual(desktopOwner(directory),owner);
+ assert.deepEqual(models,['cli-model']);
+ gate.resolve();
+ const [limited,completed]=await Promise.all([first,full,exclusive]);
+ assert.equal(limited.reason,'reviewed');assert.equal(limited.session.id,id);
+ assert.equal(limited.session.story.pages.filter(page=>page.image).length,0);
+ assert.equal(completed.reason,'completed');assert.equal(completed.session.id,created.session.id);
+ assert.equal(completed.session.story.pages.filter(page=>page.image).length,3);
+ assert.equal(await readFile(drawn,'utf8'),'111');assert.equal(model.control.reviews.length,2);
+ assert.ok(models.length>2&&models.slice(1).every(name=>name==='desktop-model'));
+ for(const untouched of [background,second])assert.equal((await call(['stories','get',untouched])).story?.pages?.length||0,0);
+ assert.equal((await workerExit)[0],0);assert.equal(desktopOwner(directory),undefined);
+});
+
+test('interrupting the first managed CLI session leaves the other run and server intact',{timeout:30000},async t=>{
+ const {directory,owner,controller,first,run,second,requested,call,gate,workerExit}=await activeStory(t,'reviewed','observe');
+ const other=run(second);void other.catch(()=>{});await requested(second);
+ controller.abort();await assert.rejects(first,{code:'INTERRUPTED'});
+ assert.equal((await call(['stories','list'])).length,2);assert.deepEqual(desktopOwner(directory),owner);
+ gate.resolve();assert.equal((await other).reason,'reviewed');
+ assert.equal((await workerExit)[0],0);assert.equal(desktopOwner(directory),undefined);
+});
+
+test('desktop takes over two managed CLI runs without widening their permissions',{timeout:30000},async t=>{
+ const {worker,workerExit,first,run,second,requested,attach,gate,model,drawn}=await activeStory(t,'reviewed','observe');
+ const other=run(second);void other.catch(()=>{});await requested(second);
+ const bridge=attach(await freeStartupPort()),live=await bridge.wait(frame=>frame.running||frame.error);
+ assert.equal(live.pid,worker.pid);assert.equal((await fetch(live.url+'/api/reader/sessions')).status,200);
+ gate.resolve();
+ assert.deepEqual((await Promise.all([first,other])).map(r=>r.reason),['reviewed','reviewed']);
+ assert.equal(model.control.reviews.length,2);await assert.rejects(access(drawn),{code:'ENOENT'});
+ bridge.send({action:'shutdown'});
+ assert.equal((await bridge.exit)[0],0);assert.equal((await workerExit)[0],0);
+});
+
+test('a cancelled save queued behind an exclusive command cannot create a story',{timeout:16000},async t=>{
+ const f=await startupFixture(t),directory=path.join(f.root,'queued');
+ const {accepted,call,release,workerExit}=await gatedWorker(f,directory);
+ const queued=new AbortController();
+ const cancelled=assert.rejects(call(['stories','create'],selection,queued.signal),{code:'INTERRUPTED'});
+ const keep=call(['stories','list']);await delay(120);queued.abort();await delay(100);
+ await release();await Promise.all([accepted,cancelled]);assert.deepEqual(await keep,[]);
+ assert.equal((await workerExit)[0],0);
+});
 
 test('desktop opens the reader during a managed CLI story run', {timeout:30000},async t=>{
  const {directory,owner,worker,workerExit,call,id,second,first,run,attach,models,model,gate,drawn}=await activeStory(t);
@@ -540,16 +613,13 @@ test('the CLI service runs through the real scheduler and stops before paid draw
   opened();
   await gate;
  };
- const active=new AbortController(),queued=new AbortController();
+ const active=new AbortController();
  const activeResult=assert.rejects(run(['run',second.session.id,'--timeout','12'],undefined,active.signal),{code:'INTERRUPTED'});
  await entered;
- const cancelQueued=assert.rejects(run(['stories','create'],selection,queued.signal),{code:'INTERRUPTED'});
- const keepQueued=run(['stories','list']);
- await delay(120);
- queued.abort();await delay(100);
+ await run(['stories','create'],selection);
+ assert.equal((await run(['stories','list'])).length,3);
  active.abort();await delay(100);unblock();
- await Promise.all([activeResult,cancelQueued]);
- assert.equal((await keepQueued).length,2);
+ await activeResult;
  assert.equal(f.control.calls.length,3);
  await reaped;
 });
