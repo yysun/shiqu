@@ -250,14 +250,25 @@ async function activeStory(t,untilStage='reviewed',block='',useProcess=false){
  const create=async()=>(await call(['stories','create','--no-intake'],input)).session.id;
  const id=await create(),second=await create();
  const run=(id,signal)=>call(['run',id,'--until',untilStage,'--timeout','20'],undefined,signal);
+ // 用独占命令挡住队首，让制作、另一个独占命令和查书架都先进入队列。
+ const initial=block==='books'?call(['books','contents','zhuangzi']):undefined;
+ if(initial){void initial.catch(()=>{});await until(()=>access(entered).then(()=>true,()=>false));}
  const controller=new AbortController(),first=useProcess?ok(command(f,directory,['run',id,'--until',untilStage,'--timeout','35'])):run(id,controller.signal);void first.catch(()=>{});
+ let exclusive,queued;
+ if(initial){
+  await delay(100);
+  exclusive=call(['books','contents','zhuangzi']);void exclusive.catch(()=>{});
+  await delay(100);
+  queued=call(['stories','list']);void queued.catch(()=>{});
+  await delay(100);await writeFile(releaseWorker,'');await initial;
+ }
  // 新进程首次加载模块可能超过空闲退出时间，等它发起制作前保留带本地模型替身的服务。
  const keepAlive=useProcess?setInterval(()=>{void call(['stories','list']).catch(()=>{});},200):undefined;
  try{await Promise.race([until(()=>models.length),first.then(r=>assert.fail('提前结束 '+r.reason))]);}
  finally{clearInterval(keepAlive);}
  store.save({localModel:'desktop-model'});store.close();
  const attach=port=>desktopBridge(f,directory,port,settings,f.locations.settings);
- return {f,input,background,requested,directory,owner,worker,workerExit,call,id,second,first,run,controller,attach,models,model,gate,entered,releaseWorker,drawn:path.join(f.root,'drawn')};
+ return {f,input,background,requested,exclusive,queued,directory,owner,worker,workerExit,call,id,second,first,run,controller,attach,models,model,gate,entered,releaseWorker,drawn:path.join(f.root,'drawn')};
 }
 
 test('independent Codex sessions share a managed story run and keep separate permissions',{timeout:45000},async t=>{
@@ -285,6 +296,17 @@ test('independent Codex sessions share a managed story run and keep separate per
  assert.ok(models.length>2&&models.slice(1).every(name=>name==='desktop-model'));
  for(const untouched of [background,second])assert.equal((await call(['stories','get',untouched])).story?.pages?.length||0,0);
  assert.equal((await workerExit)[0],0);assert.equal(desktopOwner(directory),undefined);
+});
+
+test('queued story commands pass waiting exclusive work as soon as the first run is authorized',{timeout:30000},async t=>{
+ const {first,queued,exclusive,gate,workerExit}=await activeStory(t,'reviewed','books');
+ let finished=false;void exclusive.finally(()=>{finished=true;}).catch(()=>{});
+ try{
+  const result=await Promise.race([queued,delay(3500,undefined,{ref:false})]);
+  assert.equal(result?.length,2);assert.equal(finished,false);
+ }finally{gate.resolve();}
+ assert.equal((await first).reason,'reviewed');await exclusive;
+ assert.equal((await workerExit)[0],0);
 });
 
 test('interrupting the first managed CLI session leaves the other run and server intact',{timeout:30000},async t=>{
@@ -584,6 +606,14 @@ test('caller directory, stdin and inherited environment follow each invocation',
  await assert.rejects(callCliService(f.root,directory,['run',session.id,'--until','candidates','--timeout','2'],second,replacement),{code:'PROVIDER_UNAVAILABLE'});
  assert.notEqual(desktopOwner(directory).id,previous.id);
  assert.doesNotMatch(await readFile(path.join(directory,'.desktop-owner.json'),'utf8'),/replacement/);
+ // 画幅会进入实际绘图请求。仅改变画幅就应更换运行环境，后续相同画幅仍可复用。
+ const prior=desktopOwner(directory),resized={...replacement,IMAGE_SIZE:'1152x2048'};
+ await callCliService(f.root,directory,['stories','list'],second,resized);
+ const resizedOwner=desktopOwner(directory);
+ assert.notEqual(resizedOwner.id,prior.id);
+ await callCliService(f.root,directory,['stories','list'],second,{...resized,CODEX_THREAD_ID:'other'});
+ assert.equal(desktopOwner(directory).id,resizedOwner.id);
+ await until(()=>desktopOwner(directory)===undefined);
 });
 
 test('the CLI service runs through the real scheduler and stops before paid drawing', {timeout:30000},async t=>{
