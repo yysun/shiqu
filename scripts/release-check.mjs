@@ -1,4 +1,4 @@
-// 只有标签钩子能复用结果。手动运行始终重测，并先撤销该提交的旧记录。
+// 仅标签钩子复用整次结果。干净候选可复用 Main CI 的类型检查和 lint。
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {closeSync,openSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
@@ -14,6 +14,40 @@ function pnpm(args,cwd,env,capture=false){
  const result=spawnSync('pnpm',args,{cwd,env,shell:process.platform==='win32',encoding:'utf8',stdio:capture?'pipe':'inherit'});
  if(result.status!==0)throw Error(result.stderr||result.error?.message||`pnpm ${args.join(' ')} failed.`);
  return result.stdout?.trim();
+}
+
+// 不按成功状态过滤，避免最新一次推送或重试失败时误用旧结果。
+export function verifiedMainCi(sha,get){
+ const repo='yysun/shiqu',api='repos/'+repo+'/actions';
+ const passed=item=>item?.status==='completed'&&item.conclusion==='success';
+ const unique=(items,name)=>{
+  const matches=items.filter(item=>item.name===name);
+  return matches.length===1&&passed(matches[0])?matches[0]:null;
+ };
+ const run=get(api+'/workflows/main-ci.yml/runs?branch=main&event=push&head_sha='+sha+'&per_page=1').workflow_runs[0];
+ if(!passed(run)||run.repository?.full_name!==repo||run.head_repository?.full_name!==repo||
+    run.path!=='.github/workflows/main-ci.yml'||run.event!=='push'||run.head_branch!=='main'||run.head_sha!==sha||
+    ![run.id,run.run_attempt].every(n=>Number.isSafeInteger(n)&&n>0))return null;
+ const attempt='/runs/'+run.id+'/attempts/'+run.run_attempt;
+ const {jobs,total_count}=get(api+attempt+'/jobs?per_page=100');
+ if(jobs.length!==total_count)return null;
+ const js=unique(jobs,'JavaScript checks'),shared=unique(jobs,'Shared checks');
+ if(![js,shared].every(job=>job?.head_sha===sha&&job.run_id===run.id&&job.run_attempt===run.run_attempt))return null;
+ // 文档提交的整个任务可以成功，但两个步骤都被跳过。
+ if(!unique(js.steps,'Run pnpm typecheck')||!unique(js.steps,'Run pnpm lint'))return null;
+ return 'https://github.com/'+repo+'/actions'+attempt;
+}
+
+function mainCi(sha,cwd,env){
+ try{
+  return verifiedMainCi(sha,route=>{
+   const result=spawnSync('gh',['api','--hostname','github.com',route],{
+    cwd,env:{...env,GH_PROMPT_DISABLED:'1'},encoding:'utf8',timeout:5000
+   });
+   if(result.status!==0)throw Error('GitHub Actions unavailable');
+   return JSON.parse(result.stdout);
+  });
+ }catch{return null;}
 }
 
 function fingerprint(commit,packageManager,cwd,env){
@@ -59,10 +93,21 @@ export function checkRelease({cwd=process.cwd(),env=process.env,commit}={}){
  const fd=openSync(receipt,'wx',0o600);
  try{
   pnpm(['install','--frozen-lockfile'],cwd,env);
-  pnpm(['run',current?'release:verify':'release:check'],cwd,env);
+  // 旧版或新增门禁的提交必须保留原有检查链。
+  const canSplit=current&&scripts['release:verify']==='pnpm typecheck && pnpm lint && pnpm run release:smoke';
+  const url=canSplit&&mainCi(sha,cwd,env);
+  const reuse=url&&clean();
+  if(reuse){
+   console.log(`Reusing Main CI typecheck and lint for ${sha} from ${url}`);
+   pnpm(['run','release:smoke'],cwd,env);
+  }else{
+   if(canSplit)console.log('No verified Main CI typecheck and lint pair. Running both locally.');
+   pnpm(['run',current?'release:verify':'release:check'],cwd,env);
+  }
   if(current&&before&&clean()&&before===signature()){
    writeFileSync(fd,before);
-   console.log(`Recorded successful release:check for ${sha}.`);
+   // 验收工具仅保留日志末尾，随结果保留复用证据。
+   console.log(`Recorded successful release:check for ${sha}.`+(reuse?' Main CI '+url:''));
   }
  }finally{closeSync(fd);}
 }

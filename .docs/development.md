@@ -155,9 +155,11 @@ JS/原生任务缓存 pnpm store，按系统、架构、固定 Node/pnpm 和锁�
 
 `pnpm release:check` 每次都执行检查，并在开始时清除该提交的旧记录。干净检出会先核对 Node 和 pnpm 版本并运行 `pnpm install --frozen-lockfile`。仅当全部通过、前后工作区干净且提交和工具版本未变时，才在 Git 公共目录写入本地通过记录。关联 worktree 可共享，独立克隆不共享。带改动的工作区仍可运行检查，结果不用于发布。
 
-用 `pnpm hooks:install` 启用钩子。`pre-push` 将每个 `refs/tags/v*` 解析为完整提交，在隔离 worktree 核对提交、检查脚本、平台、架构、Node、pnpm 和 rustfmt。命中时打印 `Reusing successful release:check` 和 SHA，跳过安装和重测。未命中时执行完整检查，失败阻止推送。签核记录提交不会改变原标签的检查结果。同一提交的多个发布标签只核验一次。普通分支、其他标签和删除标签不触发。
+用 `pnpm hooks:install` 启用钩子。`pre-push` 将每个 `refs/tags/v*` 解析为完整提交，在隔离 worktree 核对提交、检查脚本、平台、架构、Node、pnpm 和 rustfmt。命中时打印 `Reusing successful release:check` 和 SHA，跳过安装和重测。未命中时按下述规则运行 `release:check`，失败阻止推送。签核记录提交不会改变原标签的检查结果。同一提交的多个发布标签只核验一次。普通分支、其他标签和删除标签不触发。
 
-`release:check` 运行类型检查、lint、发布门禁和 Rust 格式检查。`pnpm test:full` 运行本机支持的 49 个自动 JS 测试文件；安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
+干净候选的 `release:check` 通过 `gh` 核对 `yysun/shiqu` 同一完整 SHA 最近一次 main 推送的 Main CI。只接受最新尝试，要求工作流、`Shared checks`、`JavaScript checks` 以及其中的 `Run pnpm typecheck` 和 `Run pnpm lint` 均已完成且成功。命中时打印该尝试的链接。步骤跳过、查询失败或检出有改动时，两项都在本地运行。发布冒烟和 Rust 格式检查始终在本地执行。
+
+`pnpm test:full` 运行本机支持的 49 个自动 JS 测试文件；安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
 
 维护命令无需打包：`pnpm library:maintain --help`。备份/恢复/诊断入口复用正式 CLI 与服务实现；运行锁覆盖开发、CLI 和桌面。备份是私有数据，不能放入 `public`、`dist/client` 或公开作品集，详见[维护说明](user-guide.md#书库维护命令)。
 

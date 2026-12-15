@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,copyFile,chmod,readFile,readdir,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {verifiedMainCi} from '../scripts/release-check.mjs';
 import {loadMetadata} from '../scripts/test-metadata.mjs';
 import {userFlowTests,extendedFlowTests,selectFiles,selectTests} from '../scripts/test-story-e2e.mjs';
 
@@ -13,9 +14,10 @@ const fullOnly='tests/local-image-batches.test.mjs';
 test('tag and npm gates keep their focused production-backed release flows',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  assert.equal(manifest.scripts['release:check'],'node scripts/release-check.mjs');
- assert.match(manifest.scripts['release:verify'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=release && cargo fmt\b/);
+ assert.equal(manifest.scripts['release:verify'],'pnpm typecheck && pnpm lint && pnpm run release:smoke');
+ assert.equal(manifest.scripts['release:smoke'],'pnpm test:e2e --gate=release && cargo fmt --manifest-path src-tauri/Cargo.toml --check');
  assert.match(manifest.scripts['npm:check'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=npm$/);
- for(const name of ['release:verify','npm:check']){
+ for(const name of ['release:smoke','npm:check']){
   assert.equal((manifest.scripts[name].match(/pnpm (?:run )?test\b/g)||[]).length,1,'one combined test invocation per gate');
  }
  assert.match(manifest.scripts['test:e2e'],/scripts\/test-story-e2e\.mjs/);
@@ -77,6 +79,49 @@ test('all E2E files have an aggregate runner and the three on-demand extended se
  }
 });
 
+function ciEvidence(sha){
+ const passed={status:'completed',conclusion:'success'};
+ const repository={full_name:'yysun/shiqu'};
+ const run={...passed,id:42,run_attempt:2,head_sha:sha,repository,head_repository:repository,path:'.github/workflows/main-ci.yml',event:'push',head_branch:'main'};
+ const job={...passed,head_sha:sha,run_id:42,run_attempt:2};
+ const steps=['Run pnpm typecheck','Run pnpm lint'].map(name=>({...passed,name}));
+ return {run,js:{...job,name:'JavaScript checks',steps},shared:{...job,name:'Shared checks'}};
+}
+
+function ciEnv(sha,{skipLint=false}={}){
+ const {run,js,shared}=ciEvidence(sha);
+ if(skipLint)js.steps[1].conclusion='skipped';
+ return {TEST_RUNS:JSON.stringify({workflow_runs:[run]}),TEST_JOBS:JSON.stringify({jobs:[js,shared],total_count:2})};
+}
+
+test('only the exact latest successful Main CI push with both steps completed qualifies',()=>{
+ const sha='a'.repeat(40),other='b'.repeat(40);
+ const {run,js,shared}=ciEvidence(sha);
+ function verify(runs=[run],jobs=[js,shared],total_count=jobs.length){
+  return verifiedMainCi(sha,route=>{
+   if(route==='repos/yysun/shiqu/actions/workflows/main-ci.yml/runs?branch=main&event=push&head_sha='+sha+'&per_page=1')return {workflow_runs:runs};
+   assert.equal(route,'repos/yysun/shiqu/actions/runs/42/attempts/2/jobs?per_page=100');
+   return {jobs,total_count};
+  });
+ }
+ assert.equal(verify(),'https://github.com/yysun/shiqu/actions/runs/42/attempts/2');
+ assert.equal(verify([]),null);
+ for(const change of [{repository:{}},{head_repository:{}},{path:'other.yml'},{event:'workflow_dispatch'},{event:'pull_request'},{head_sha:other},{head_branch:'dev'},{status:'in_progress'},{conclusion:'failure'},{conclusion:'cancelled'},{run_attempt:0}]){
+  assert.equal(verify([{...run,...change},run]),null);
+ }
+ assert.equal(verify([run],[js,shared],3),null);
+ for(const jobs of [[js],[shared],[js,js,shared],[js,shared,shared]])assert.equal(verify([run],jobs),null);
+ for(const change of [{head_sha:other},{run_attempt:1},{run_id:41},{status:'queued'},{conclusion:'failure'}]){
+  assert.equal(verify([run],[{...js,...change},shared]),null);
+  assert.equal(verify([run],[js,{...shared,...change}]),null);
+ }
+ for(const [step,otherStep] of [js.steps,[...js.steps].reverse()]){
+  for(const steps of [[otherStep],[step,step,otherStep],[{...step,conclusion:'skipped'},otherStep],[{...step,conclusion:'failure'},otherStep],[{...step,status:'in_progress'},otherStep]]){
+   assert.equal(verify([run],[{...js,steps},shared]),null);
+  }
+ }
+});
+
 async function fixture(t,{failedFlow}={}){
  const root=await mkdtemp(path.join(os.tmpdir(),'shiqu hook test '));t.after(()=>rm(root,{recursive:true,force:true}));
  const checkout=path.join(root,'checkout'),remote=path.join(root,'remote.git'),bin=path.join(root,'bin'),log=path.join(root,'checks.log');
@@ -99,8 +144,8 @@ const manifest=JSON.parse(fs.readFileSync('package.json','utf8'));
 if(args[0]==='--version'){console.log(manifest.packageManager.slice(5));process.exit(0);}
 fs.appendFileSync(process.env.PRE_PUSH_LOG,JSON.stringify({args,marker:fs.readFileSync('marker','utf8'),cwd:process.cwd(),gitDir:process.env.GIT_DIR})+'\\n');
 if(args[0]==='run'&&process.env.PRE_PUSH_FAIL==='1')process.exit(1);
-if(args[0]==='run'&&args[1]==='release:verify'&&process.env.PRE_PUSH_REAL_FLOWS==='1'){
- const check=manifest.scripts['release:verify'].split(' && ').find(command=>command.startsWith('pnpm test:e2e --gate=release'));
+if(args[0]==='run'&&['release:verify','release:smoke'].includes(args[1])&&process.env.PRE_PUSH_REAL_FLOWS==='1'){
+ const check=manifest.scripts['release:smoke'].split(' && ').find(command=>command.startsWith('pnpm test:e2e --gate=release'));
  if(!check)throw Error('Missing release smoke gate');
  const result=require('node:child_process').spawnSync(process.execPath,['scripts/test-story-e2e.mjs',...check.split(' ').slice(2)],{env:process.env,stdio:'inherit'});
  process.exit(result.status??1);
@@ -109,6 +154,16 @@ if(args[0]==='run'&&args[1]==='release:verify'&&process.env.PRE_PUSH_REAL_FLOWS=
  await chmod(path.join(bin,'pnpm'),0o755);
  await writeFile(path.join(bin,'cargo'),'#!/bin/sh\necho "${PRE_PUSH_FMT:-rustfmt fixture}"\n');
  await chmod(path.join(bin,'cargo'),0o755);
+ // 模拟 gh 缺失或返回指定记录，所有钩子测试都不访问网络。
+ await writeFile(path.join(bin,'gh'),`#!/bin/sh
+[ "$1 $2 $3" = "api --hostname github.com" ] && [ -n "$TEST_RUNS" ] || exit 1
+case "$4" in
+ */workflows/main-ci.yml/runs*) echo "$TEST_RUNS";;
+ */runs/42/attempts/2/jobs*) echo "$TEST_JOBS";;
+ *) exit 1;;
+esac
+`);
+ await chmod(path.join(bin,'gh'),0o755);
  const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,PRE_PUSH_LOG:log};
  // A hook can inherit Git-local variables; fixture commands must target only their own repository.
  for(const name of spawnSync('git',['rev-parse','--local-env-vars'],{encoding:'utf8'}).stdout.trim().split('\n'))delete env[name];
@@ -165,7 +220,8 @@ test('release pushes check the tagged snapshot once for lightweight and annotate
 for(const failedFlow of ['tests/npm-publish.test.mjs'])test('release gate failure rejects a real v* tag push: '+failedFlow,{skip:process.platform==='win32'},async t=>{
  const f=await fixture(t,{failedFlow});f.git(['tag','v0.0.4']);
  await writeFile(path.join(f.checkout,'marker'),'uncommitted content');
- const pushed=f.git(['push','origin','v0.0.4'],{PRE_PUSH_REAL_FLOWS:'1'},false);
+ const pushed=f.git(['push','origin','v0.0.4'],{...ciEnv(f.git(['rev-parse','HEAD']).stdout.trim()),PRE_PUSH_REAL_FLOWS:'1'},false);
+ assert.match(pushed.stdout+pushed.stderr,/Reusing Main CI typecheck and lint/);
  assert.notEqual(pushed.status,0,pushed.stdout+pushed.stderr);assert.match(pushed.stdout+pushed.stderr,/CONTROLLED_USER_FLOW_FAILURE/);
  assert.match(pushed.stderr,/Release pre-push check failed/);assert.equal(f.git(['ls-remote','--tags','origin']).stdout,'');
  assert.equal(await readFile(path.join(f.checkout,'marker'),'utf8'),'uncommitted content');
@@ -182,7 +238,8 @@ test('passing release gate executes under an inherited test environment before a
 
 test('failed checks reject the actual tag push and clean up the isolated worktree', {skip:process.platform==='win32'},async t=>{
  const f=await fixture(t);f.git(['tag','v0.0.3']);
- const pushed=f.git(['push','origin','v0.0.3'],{PRE_PUSH_FAIL:'1'},false);
+ const pushed=f.git(['push','origin','v0.0.3'],{...ciEnv(f.git(['rev-parse','HEAD']).stdout.trim(),{skipLint:true}),PRE_PUSH_FAIL:'1'},false);
+ assert.deepEqual((await f.receipts()).at(-1).args,['run','release:verify']);
  assert.notEqual(pushed.status,0);assert.match(pushed.stderr,/Release pre-push check failed/);
  assert.equal(f.git(['ls-remote','--tags','origin']).stdout,'');
  assert.equal((f.git(['worktree','list','--porcelain']).stdout.match(/^worktree /gm)||[]).length,1);
@@ -192,7 +249,8 @@ test('a clean candidate worktree qualifies its exact tag after main gains signof
  const f=await fixture(t),candidate=path.join(f.checkout,'..','candidate');
  const sha=f.git(['rev-parse','HEAD']).stdout.trim();
  f.git(['worktree','add','--detach',candidate,sha]);
- const checked=f.check(candidate);
+ const checked=f.check(candidate,ciEnv(sha));
+ assert.match(checked.stdout,/Reusing Main CI typecheck and lint .*actions\/runs\/42\/attempts\/2/);
  assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/Recorded successful release:check/);
  f.git(['worktree','remove',candidate]);
  await mkdir(path.join(f.checkout,'.tests'));await writeFile(path.join(f.checkout,'.tests','signoff.md'),'Evidence');
@@ -200,7 +258,7 @@ test('a clean candidate worktree qualifies its exact tag after main gains signof
  f.git(['tag','-a','v0.1.0',sha,'-m','Qualified release']);
  const pushed=f.git(['push','origin','v0.1.0'],{PRE_PUSH_FAIL:'1'});
  assert.match(pushed.stdout+pushed.stderr,new RegExp('Reusing successful release:check for '+sha));
- assert.deepEqual((await f.receipts()).map(r=>r.args),[['install','--frozen-lockfile'],['run','release:verify']]);
+ assert.deepEqual((await f.receipts()).map(r=>r.args),[['install','--frozen-lockfile'],['run','release:smoke']]);
  f.git(['tag','v0.1.1']);
  assert.notEqual(f.git(['push','origin','v0.1.1'],{PRE_PUSH_FAIL:'1'},false).status,0);
  assert.doesNotMatch(f.git(['ls-remote','--tags','origin']).stdout,/v0\.1\.1/);
@@ -215,7 +273,8 @@ for(const scenario of ['failed recheck','dirty check','corrupt receipt','differe
   if(scenario==='failed recheck')assert.notEqual(f.check(f.checkout,extra).status,0);
   if(scenario==='dirty check'){
    await writeFile(path.join(f.checkout,'untracked'),'local only');
-   const dirty=f.check();assert.equal(dirty.status,0,dirty.stderr);assert.doesNotMatch(dirty.stdout,/Recorded successful/);
+   const dirty=f.check(f.checkout,ciEnv(sha));assert.equal(dirty.status,0,dirty.stderr);assert.doesNotMatch(dirty.stdout,/Recorded successful|Reusing Main CI/);
+   assert.deepEqual((await f.receipts()).at(-1).args,['run','release:verify']);
   }
   if(scenario==='corrupt receipt')await writeFile(path.join(f.checkout,'.git','shiqu-release-'+sha),'PASS');
   if(scenario==='different rustfmt')extra.PRE_PUSH_FMT='other rustfmt';
