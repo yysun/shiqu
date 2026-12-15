@@ -172,6 +172,9 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  }
  assert.match(job(ci,'scope'),/github\.event\.pull_request\.base\.sha \|\| github\.event\.before \|\| 'HEAD\^'/);
  assert.match(job(ci,'javascript'),/SHIQU_TEST_SCOPE:[^\n]+\n\s+run: pnpm test:pr\n/);
+ assert.match(job(ci,'javascript'),/Affected JavaScript suites\s+id: suites/);
+ assert.match(job(ci,'javascript'),/Release smoke coverage \(macOS\)\s+if: github\.event_name == 'push' && runner\.os == 'macOS' && steps\.suites\.outputs\.release_smoke == 'true'/);
+ assert.doesNotMatch(job(ci,'javascript'),/--gate=release|pnpm (?:run )?release:smoke/);
  assert.doesNotMatch(job(ci,'javascript'),/--full|playwright install/);
  assert.match(job(ci,'native'),/"resources":\[\]/);assert.match(job(ci,'native'),/"frontendDist":\["\.\.\/desktop\/index\.html"\]/);assert.doesNotMatch(job(ci,'native'),/desktop:prepare|desktop:build|scripts\/desktop-node/);
  assert.match(job(releaseWorkflow,'build'),/cargo test --manifest-path src-tauri\/Cargo\.toml --locked --lib -- --skip config::tests/);assert.match(job(releaseWorkflow,'build'),/toolchain: 1.93.0/);assert.match(job(ci,'native'),/toolchain: 1.93.0/);

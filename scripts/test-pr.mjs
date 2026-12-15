@@ -3,14 +3,14 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn,execFileSync} from 'node:child_process';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {appendFile,mkdir,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {createWriteStream} from 'node:fs';
 import {createPlan,createRelatedPlan,changeScope,fallbackScope,fullScope} from './test-plan.mjs';
 import {detectScope} from './ci-scope.mjs';
 import {sourceIdentity} from './test-source.mjs';
 import {warnNodeVersion} from './node-version.mjs';
-import {loadMetadata} from './test-metadata.mjs';
+import {gateFiles,loadMetadata} from './test-metadata.mjs';
 
 // 工作区改动：已暂存、未暂存及未跟踪文件，改名按删除与新增两端处理。
 export function workingTreeFiles(root=process.cwd()){
@@ -29,10 +29,17 @@ export function inputScope(args,env=process.env){
  if(env.SHIQU_TEST_SCOPE){try{return JSON.parse(env.SHIQU_TEST_SCOPE);}catch{return fallbackScope('malformed CI scope');}}
  return detectScope(env.BASE,env.HEAD);
 }
-export async function executePlan(plan,{root=process.cwd(),evidence=true}={}){
+// 只认完整模式实际成功执行的批次，不能从影响计划或整个任务的结论推断覆盖。
+export function coveredReleaseSmoke(files,batches){
+ const passed=new Set(batches.filter(batch=>batch.mode==='full'&&batch.runtime==='source'&&batch.exitCode===0).flatMap(batch=>batch.files));
+ return files.length>0&&files.every(file=>passed.has(file));
+}
+export async function executePlan(plan,{root=process.cwd(),evidence=true,githubOutput}={}){
  const runId=new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8),directory=path.join(root,'.data/test-plans',runId);
  if(evidence)await mkdir(directory,{recursive:true});
  const {commit,build}=evidence?await sourceIdentity(root):{commit:'',build:'related'},startedAt=new Date().toISOString(),batches=[];
+ const candidate=githubOutput&&commit===process.env.GITHUB_SHA&&!workingTreeFiles(root).length;
+ const smoke=candidate?gateFiles('release',root):[];
  const log=evidence?createWriteStream(path.join(directory,'test.log')):null;
  let exitCode=0;
  console.log(evidence?`PR test plan: ${plan.tests.length} files; evidence ${directory}`:`Related tests: ${plan.tests.length} files (fast consumers and changed tests)`);
@@ -41,6 +48,7 @@ export async function executePlan(plan,{root=process.cwd(),evidence=true}={}){
   // 浏览器文件独占执行，源码文件最多并行两个，避免 Vite/Chromium 挤占受控队列的等待预算。
   const concurrency=runtime==='browser'?1:2;
   const env={...process.env,SHIQU_E2E_RUN_ID:runId,SHIQU_E2E_BUILD_ID:build};
+  delete env.GITHUB_OUTPUT;
   delete env.NODE_TEST_CONTEXT;delete env.SHIQU_TEST_TIER;delete env.SHIQU_TEST_BOOKS;
   if(mode==='full')env.SHIQU_TEST_TIER='full';
   const start=performance.now(),child=spawn(process.execPath,['--experimental-strip-types','--test',`--test-concurrency=${concurrency}`,...files],{cwd:root,env,stdio:['ignore','pipe','pipe']});
@@ -55,6 +63,10 @@ export async function executePlan(plan,{root=process.cwd(),evidence=true}={}){
  if(!evidence)return exitCode;
  await new Promise(resolve=>log.end(resolve));
  await writeFile(path.join(directory,'run.json'),JSON.stringify({...plan,runId,build,commit,startedAt,finishedAt:new Date().toISOString(),batches,exitCode},null,2));
+ if(candidate&&!exitCode&&coveredReleaseSmoke(smoke,batches)&&!workingTreeFiles(root).length&&execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim()===commit){
+  await appendFile(githubOutput,'release_smoke=true\n');
+  console.log('Release smoke passed in full mode: '+smoke.join(', '));
+ }
  return exitCode;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
@@ -85,6 +97,6 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   if(plan.manualOnly.some(file=>metadata.tests.find(entry=>entry.file===file)?.suite==='books'))console.error('书籍原文核查未自动运行；需要时执行 pnpm test:books');
   if(args.includes('--json'))console.log(JSON.stringify(plan,null,2));
   else if(args.includes('--plan')){console.log(JSON.stringify({scope:plan.scope,native:plan.native,files:plan.tests.length,deferredBrowser:plan.deferredBrowser,manualOnly:plan.manualOnly,excluded:plan.excluded},null,2));for(const test of plan.tests)console.log(`${test.mode.padEnd(4)} ${test.level.padEnd(12)} ${test.file}`);}
-  else process.exitCode=await executePlan(plan);
+  else process.exitCode=await executePlan(plan,{githubOutput:process.env.GITHUB_EVENT_NAME==='push'&&process.env.GITHUB_OUTPUT});
  }
 }

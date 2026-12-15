@@ -1,7 +1,7 @@
 // 发布门禁运行关键冒烟；扩展服务 E2E 与完整回归通过独立入口选择，共用执行与证据记录。
 // 同一文件只运行一次；默认 test:e2e 保留现有用户流程范围。
 import path from 'node:path';
-import {loadMetadata,supported} from './test-metadata.mjs';
+import {gateFiles,loadMetadata,supported} from './test-metadata.mjs';
 import {sourceIdentity} from './test-source.mjs';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -9,7 +9,6 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {createWriteStream,realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-const gateFiles=(gate,root=process.cwd())=>loadMetadata(root).tests.filter(entry=>(!entry.manualOnly||gate==='extended')&&entry.level!=='native'&&supported(entry)&&(gate==='full'||entry.gates.includes(gate))).map(entry=>entry.file);
 export const userFlowTests=gateFiles('user-flows');
 export const extendedFlowTests=gateFiles('extended');
 export async function selectTests(gate,root=process.cwd()){

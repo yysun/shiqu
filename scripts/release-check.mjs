@@ -1,4 +1,4 @@
-// 仅标签钩子复用整次结果。干净候选可复用 Main CI 的类型检查和 lint。
+// 仅标签钩子复用整次结果。干净候选可复用 Main CI 的类型检查、lint 和完整发布冒烟。
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {closeSync,openSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
@@ -35,7 +35,8 @@ export function verifiedMainCi(sha,get){
  if(![js,shared].every(job=>job?.head_sha===sha&&job.run_id===run.id&&job.run_attempt===run.run_attempt))return null;
  // 文档提交的整个任务可以成功，但两个步骤都被跳过。
  if(!unique(js.steps,'Run pnpm typecheck')||!unique(js.steps,'Run pnpm lint'))return null;
- return 'https://github.com/'+repo+'/actions'+attempt;
+ const smoke=Boolean(unique(js.steps,'Affected JavaScript suites')&&unique(js.steps,'Release smoke coverage (macOS)'));
+ return {url:'https://github.com/'+repo+'/actions'+attempt,smoke};
 }
 
 function mainCi(sha,cwd,env){
@@ -95,11 +96,13 @@ export function checkRelease({cwd=process.cwd(),env=process.env,commit}={}){
   pnpm(['install','--frozen-lockfile'],cwd,env);
   // 旧版或新增门禁的提交必须保留原有检查链。
   const canSplit=current&&scripts['release:verify']==='pnpm typecheck && pnpm lint && pnpm run release:smoke';
-  const url=canSplit&&mainCi(sha,cwd,env);
-  const reuse=url&&clean();
+  const ci=canSplit&&mainCi(sha,cwd,env);
+  const reuse=ci&&clean();
+  const smoke=reuse&&ci.smoke&&process.platform==='darwin'&&scripts['release:smoke']==='pnpm test:e2e --gate=release && pnpm run release:format';
   if(reuse){
-   console.log(`Reusing Main CI typecheck and lint for ${sha} from ${url}`);
-   pnpm(['run','release:smoke'],cwd,env);
+   console.log(`Reusing Main CI typecheck and lint for ${sha} from ${ci.url}`);
+   console.log(smoke?'Reusing full release smoke coverage from the same Main CI attempt.':'Running release smoke locally.');
+   pnpm(['run',smoke?'release:format':'release:smoke'],cwd,env);
   }else{
    if(canSplit)console.log('No verified Main CI typecheck and lint pair. Running both locally.');
    pnpm(['run',current?'release:verify':'release:check'],cwd,env);
@@ -107,7 +110,7 @@ export function checkRelease({cwd=process.cwd(),env=process.env,commit}={}){
   if(current&&before&&clean()&&before===signature()){
    writeFileSync(fd,before);
    // 验收工具仅保留日志末尾，随结果保留复用证据。
-   console.log(`Recorded successful release:check for ${sha}.`+(reuse?' Main CI '+url:''));
+   console.log(`Recorded successful release:check for ${sha}.`+(reuse?' Main CI '+ci.url:''));
   }
  }finally{closeSync(fd);}
 }

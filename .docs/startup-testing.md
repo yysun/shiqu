@@ -49,7 +49,7 @@ This runs typecheck, lint and a critical release smoke selection. Local results 
 
 `npm:check` uses the shared `test:e2e` runner to execute six non-browser release checks: production state-machine flow, headless CLI, npm CLI and publication guards, settings faults, and system settings. Browser creation-to-reading coverage has been retired with the other automated UI suites.
 
-Desktop `release:check` reuses typecheck and lint only when both steps passed in the latest successful attempt of the most recent Main CI push for the clean candidate. Otherwise it runs both locally. The focused release gate and Rust formatting always run locally. The full plan includes all supported registered JS tests, including provider/length matrices, all-book scans, PTY onboarding and service flows. No browser UI E2E suites remain registered.
+Desktop `release:check` reuses typecheck and lint only when both steps passed in the latest successful attempt of the most recent Main CI push for the clean candidate. Otherwise it runs both locally. On macOS, the same attempt can also supply the focused release gate if every release file passed in full mode. Otherwise the gate runs locally. Rust formatting always runs locally. The full plan includes all supported registered JS tests, including provider/length matrices, all-book scans, PTY onboarding and service flows. No browser UI E2E suites remain registered.
 
 All checks use isolated libraries and homes without live inference or real provider keys. In the full suite, C007 launches the real dev command in a disposable source root, excluding `.env` and personal libraries; it never migrates the developer's `.data/dev-local`.
 

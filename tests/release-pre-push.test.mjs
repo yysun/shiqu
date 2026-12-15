@@ -15,7 +15,8 @@ test('tag and npm gates keep their focused production-backed release flows',asyn
  const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  assert.equal(manifest.scripts['release:check'],'node scripts/release-check.mjs');
  assert.equal(manifest.scripts['release:verify'],'pnpm typecheck && pnpm lint && pnpm run release:smoke');
- assert.equal(manifest.scripts['release:smoke'],'pnpm test:e2e --gate=release && cargo fmt --manifest-path src-tauri/Cargo.toml --check');
+ assert.equal(manifest.scripts['release:smoke'],'pnpm test:e2e --gate=release && pnpm run release:format');
+ assert.equal(manifest.scripts['release:format'],'cargo fmt --manifest-path src-tauri/Cargo.toml --check');
  assert.match(manifest.scripts['npm:check'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=npm$/);
  for(const name of ['release:smoke','npm:check']){
   assert.equal((manifest.scripts[name].match(/pnpm (?:run )?test\b/g)||[]).length,1,'one combined test invocation per gate');
@@ -88,9 +89,11 @@ function ciEvidence(sha){
  return {run,js:{...job,name:'JavaScript checks',steps},shared:{...job,name:'Shared checks'}};
 }
 
-function ciEnv(sha,{skipLint=false}={}){
+const smokeSteps=['Affected JavaScript suites','Release smoke coverage (macOS)'].map(name=>({name,status:'completed',conclusion:'success'}));
+function ciEnv(sha,{skipLint=false,smoke=false}={}){
  const {run,js,shared}=ciEvidence(sha);
  if(skipLint)js.steps[1].conclusion='skipped';
+ if(smoke)js.steps.push(...smokeSteps);
  return {TEST_RUNS:JSON.stringify({workflow_runs:[run]}),TEST_JOBS:JSON.stringify({jobs:[js,shared],total_count:2})};
 }
 
@@ -104,7 +107,15 @@ test('only the exact latest successful Main CI push with both steps completed qu
    return {jobs,total_count};
   });
  }
- assert.equal(verify(),'https://github.com/yysun/shiqu/actions/runs/42/attempts/2');
+ const url='https://github.com/yysun/shiqu/actions/runs/42/attempts/2';
+ assert.deepEqual(verify(),{url,smoke:false});
+ const coverage=steps=>verify([run],[{...js,steps:[...js.steps,...steps]},shared]);
+ assert.deepEqual(coverage(smokeSteps),{url,smoke:true});
+ for(const [step,otherStep] of [smokeSteps,[...smokeSteps].reverse()]){
+  for(const steps of [[otherStep],[step,step,otherStep],[{...step,conclusion:'skipped'},otherStep],[{...step,conclusion:'failure'},otherStep],[{...step,status:'in_progress'},otherStep]]){
+   assert.deepEqual(coverage(steps),{url,smoke:false});
+  }
+ }
  assert.equal(verify([]),null);
  for(const change of [{repository:{}},{head_repository:{}},{path:'other.yml'},{event:'workflow_dispatch'},{event:'pull_request'},{head_sha:other},{head_branch:'dev'},{status:'in_progress'},{conclusion:'failure'},{conclusion:'cancelled'},{run_attempt:0}]){
   assert.equal(verify([{...run,...change},run]),null);
@@ -137,6 +148,7 @@ async function fixture(t,{failedFlow}={}){
  const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  await writeFile(path.join(checkout,'package.json'),JSON.stringify({packageManager:manifest.packageManager,scripts:manifest.scripts}));
  await writeFile(path.join(checkout,'marker'),'tagged content');
+ await writeFile(path.join(checkout,'.gitignore'),'/.data/\n');
  await writeFile(path.join(bin,'pnpm'),`#!/usr/bin/env node
 const fs=require('node:fs');
 const args=process.argv.slice(2);
@@ -181,6 +193,25 @@ esac
  }
  return {checkout,git,receipts,check};
 }
+
+test('the CI runner reports full release coverage only for the clean pushed commit',async t=>{
+ const f=await fixture(t),sha=f.git(['rev-parse','HEAD']).stdout.trim();
+ const output=path.join(f.checkout,'..','output');
+ const files=await selectTests('release');
+ async function run(selected,commit=sha){
+  await writeFile(output,'');
+  const result=spawnSync(process.execPath,['scripts/test-pr.mjs','--files',...selected],{
+   cwd:f.checkout,encoding:'utf8',env:{...process.env,GITHUB_EVENT_NAME:'push',GITHUB_SHA:commit,GITHUB_OUTPUT:output}
+  });
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  return (await readFile(output,'utf8')).trim();
+ }
+ assert.equal(await run(files.slice(1)),'');
+ assert.equal(await run(files,'b'.repeat(40)),'');
+ assert.equal(await run(files),'release_smoke=true');
+ await writeFile(path.join(f.checkout,'marker'),'dirty');
+ assert.equal(await run(files),'');
+});
 
 test('extended runner executes all three files under inherited test context and records a failing exit',async t=>{
  const f=await fixture(t,{failedFlow:extendedFlowTests[0]});
@@ -249,7 +280,7 @@ test('a clean candidate worktree qualifies its exact tag after main gains signof
  const f=await fixture(t),candidate=path.join(f.checkout,'..','candidate');
  const sha=f.git(['rev-parse','HEAD']).stdout.trim();
  f.git(['worktree','add','--detach',candidate,sha]);
- const checked=f.check(candidate,ciEnv(sha));
+ const checked=f.check(candidate,ciEnv(sha,{smoke:true}));
  assert.match(checked.stdout,/Reusing Main CI typecheck and lint .*actions\/runs\/42\/attempts\/2/);
  assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/Recorded successful release:check/);
  f.git(['worktree','remove',candidate]);
@@ -258,7 +289,7 @@ test('a clean candidate worktree qualifies its exact tag after main gains signof
  f.git(['tag','-a','v0.1.0',sha,'-m','Qualified release']);
  const pushed=f.git(['push','origin','v0.1.0'],{PRE_PUSH_FAIL:'1'});
  assert.match(pushed.stdout+pushed.stderr,new RegExp('Reusing successful release:check for '+sha));
- assert.deepEqual((await f.receipts()).map(r=>r.args),[['install','--frozen-lockfile'],['run','release:smoke']]);
+ assert.deepEqual((await f.receipts()).map(r=>r.args),[['install','--frozen-lockfile'],['run',process.platform==='darwin'?'release:format':'release:smoke']]);
  f.git(['tag','v0.1.1']);
  assert.notEqual(f.git(['push','origin','v0.1.1'],{PRE_PUSH_FAIL:'1'},false).status,0);
  assert.doesNotMatch(f.git(['ls-remote','--tags','origin']).stdout,/v0\.1\.1/);
@@ -270,7 +301,10 @@ for(const scenario of ['failed recheck','dirty check','corrupt receipt','differe
   f.git(['tag','v0.2.0']);
   const checked=f.check();assert.equal(checked.status,0,checked.stderr);
   const extra={PRE_PUSH_FAIL:'1'};
-  if(scenario==='failed recheck')assert.notEqual(f.check(f.checkout,extra).status,0);
+  if(scenario==='failed recheck'){
+   assert.notEqual(f.check(f.checkout,{...extra,...ciEnv(sha,{smoke:true})}).status,0);
+   assert.deepEqual((await f.receipts()).at(-1).args,['run',process.platform==='darwin'?'release:format':'release:smoke']);
+  }
   if(scenario==='dirty check'){
    await writeFile(path.join(f.checkout,'untracked'),'local only');
    const dirty=f.check(f.checkout,ciEnv(sha));assert.equal(dirty.status,0,dirty.stderr);assert.doesNotMatch(dirty.stdout,/Recorded successful|Reusing Main CI/);

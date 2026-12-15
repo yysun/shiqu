@@ -49,3 +49,4 @@ export function loadMetadata(root=process.cwd()){
  return metadata;
 }
 export function supported(entry,platform=process.platform){return entry.platforms.includes(platform);}
+export const gateFiles=(gate,root=process.cwd())=>loadMetadata(root).tests.filter(entry=>(!entry.manualOnly||gate==='extended')&&entry.level!=='native'&&supported(entry)&&(gate==='full'||entry.gates.includes(gate))).map(entry=>entry.file);

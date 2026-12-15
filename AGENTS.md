@@ -65,7 +65,7 @@
 ### 并行验收
 
 - 经维护者同意，main 推送的 Main CI 通过后立即在 main 手动运行 `desktop-release`。确认 `headSha` 与候选一致，并在运行摘要核对复用的 Main CI 链接，再推送后续测试记录。若提前触发，等同一提交的推送检查通过后重跑失败的核验任务，不另开一轮手动 CI。同一候选已有手动构建时跟踪原运行或复用经核验的成功构件。
-- 安装包构建期间，独立验收会话运行 `pnpm release:check`、`pnpm test:full`、`pnpm test:assurance` 及范围内的专项检查。`release:check` 自动核对同一候选最近一次 main 推送的 Main CI。类型检查和 lint 均已成功执行时记录复用链接，否则两项都在本地执行。发布冒烟和 Rust 格式检查始终在本地执行。确认输出 `Recorded successful release:check` 和候选完整 SHA。同机重负载和端口测试错开。随跑随记退出码、证据和耗时。超时先单测定位，恢复环境后完整重跑受影响的关卡。同一干净候选已有有效通过证据的其他关卡不重复跑。
+- 安装包构建期间，独立验收会话运行 `pnpm release:check`、`pnpm test:full`、`pnpm test:assurance` 及范围内的专项检查。`release:check` 自动核对同一候选最近一次 main 推送的 Main CI。类型检查和 lint 均已成功执行时记录复用链接，否则两项都在本地执行。macOS 上仅当同次尝试的 `Release smoke coverage (macOS)` 也通过时复用发布冒烟，否则本地运行。Rust 格式检查始终在本地执行。确认输出 `Recorded successful release:check` 和候选完整 SHA。同机重负载和端口测试错开。随跑随记退出码、证据和耗时。超时先单测定位，恢复环境后完整重跑受影响的关卡。同一干净候选已有有效通过证据的其他关卡不重复跑。
 - 各平台安装包一就绪就下载、核对 SHA-256 并开始该平台验收。无需等另一平台，但必须核对两平台构建及冒烟。使用隔离配置、端口和书库，不中断日常任务。真实生成须先取得维护者同意。
 - 手动构建成功后运行 `node scripts/desktop-candidate.mjs collect <候选完整 SHA> <运行 ID> <新目录>`。核对两份安装包与实际验收文件的 SHA-256 一致，将生成的 `installers.json` 随验收记录提交到 main 的 `.tests/regression/evidence/YYYYMMDD-<候选八位短哈希>/`。每个候选只保留一个这样的证据目录，安装包留在仓库外。
 - 由未实现该改动的会话执行签核用例并登记运行。未运行、INVALID 或构建带后缀的用例继续测试。全部有结果后，一次提交签核请求。先列失败、阻塞、待放行项、未执行分支和残余风险，再随机选一条已通过的 P0 请维护者复核，最后列通过项和证据链接。维护者明确要求跳过签核或放行时，记录要求人、理由和范围，保留原结果。

@@ -62,9 +62,13 @@ jobs:
       - run: pnpm lint
         if: needs.scope.outputs.code != 'false'
       - name: Affected JavaScript suites
+        id: suites
         env:
           SHIQU_TEST_SCOPE: ${{ needs.scope.outputs.scope }}
         run: pnpm test:pr
+      - name: Release smoke coverage (macOS)
+        if: github.event_name == 'push' && runner.os == 'macOS' && steps.suites.outputs.release_smoke == 'true'
+        run: echo "Full release smoke suite passed in the affected tests for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

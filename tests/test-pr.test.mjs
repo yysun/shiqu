@@ -7,9 +7,18 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {executePlan,inputScope} from '../scripts/test-pr.mjs';
+import {coveredReleaseSmoke,executePlan,inputScope} from '../scripts/test-pr.mjs';
 import {createPlan,changeScope} from '../scripts/test-plan.mjs';
 import {loadMetadata} from '../scripts/test-metadata.mjs';
+
+test('release coverage requires a nonempty gate and successful full source batches for every file',()=>{
+ const files=['a','b'],batch={mode:'full',runtime:'source',exitCode:0,files};
+ assert.ok(coveredReleaseSmoke(files,[batch]));
+ assert.equal(coveredReleaseSmoke([],[batch]),false);
+ for(const change of [{files:['a']},{mode:'fast'},{runtime:'browser'},{exitCode:1}]){
+  assert.equal(coveredReleaseSmoke(files,[{...batch,...change}]),false);
+ }
+});
 
 test('PR executor isolates browser files, preserves fast/full flags and records a failing batch',async t=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'shiqu-plan-run-'));t.after(()=>rm(root,{recursive:true,force:true}));await mkdir(path.join(root,'tests'));
