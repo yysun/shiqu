@@ -297,7 +297,16 @@ fn validate_node(info: &NodeInfo) -> Result<(), String> {
     Ok(())
 }
 
-fn lock(directory: &Path) -> Result<File, String> {
+struct DirectoryLock(File);
+
+impl Drop for DirectoryLock {
+    fn drop(&mut self) {
+        // 并发启动的子进程可能短暂持有同一文件描述符的副本，不能只靠关闭文件释放锁。
+        let _ = FileExt::unlock(&self.0);
+    }
+}
+
+fn lock(directory: &Path) -> Result<DirectoryLock, String> {
     fs::create_dir_all(directory).map_err(|_| "无法创建数据目录。")?;
     let file = OpenOptions::new()
         .create(true)
@@ -308,7 +317,7 @@ fn lock(directory: &Path) -> Result<File, String> {
         .map_err(|_| "无法打开数据目录锁。")?;
     file.try_lock_exclusive()
         .map_err(|_| "此数据目录已由另一个桌面实例使用。")?;
-    Ok(file)
+    Ok(DirectoryLock(file))
 }
 
 // 有界状态帧同时承载升级进度、启动结果及隧道变化。
@@ -355,7 +364,7 @@ pub struct Runtime {
     pub attached: bool,
     updates: mpsc::Receiver<Value>,
     stop_request: u64,
-    _ownership: File,
+    _ownership: DirectoryLock,
 }
 impl Runtime {
     pub fn snapshot(&mut self) -> Value {
@@ -703,7 +712,15 @@ console.log(JSON.stringify(request.operation === 'list' ? {result: request} : {e
             std::env::temp_dir().join(format!("shiqu-lock-test-{}", std::process::id()));
         let first = lock(&directory).unwrap();
         assert!(lock(&directory).is_err());
+        // 模拟并发启动的子进程暂时持有同一打开文件的描述符。
+        #[cfg(unix)]
+        let inherited = first.0.try_clone().unwrap();
         drop(first);
+        let next = lock(&directory).unwrap();
+        #[cfg(unix)]
+        drop(inherited);
+        assert!(lock(&directory).is_err());
+        drop(next);
         drop(lock(&directory).unwrap());
         fs::remove_dir_all(directory).unwrap();
     }
