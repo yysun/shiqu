@@ -15,9 +15,17 @@ Git base: `98534f574ea32710b57fa39fbca4e23a699c47bb`。入口时无未提交改�
 - [x] 扩展同一测试文件覆盖失败回滚、原命令收尾及下一条命令、停服与有限运行，沿用桌面先启、普通命令、已保存工作和权限测试。同步 .docs/user-guide.md、.docs/development.md、.docs/use-as-skill.md、skills/shiqu/SKILL.md。
 
 ### 3. 验证入口与回归
-- [ ] 运行 pnpm test:changed --plan 和 pnpm test:changed（共享改动用 test:pr --files），pnpm typecheck、pnpm lint，按计划执行原生检查，另跑完整 CLI 服务测试及适用的启动和回环检查。
-- [ ] 按 .docs/tests/test-desktop-during-cli-run.md 执行隔离场景。对接管竞态、重复派发和退出后损坏共享服务优先排查。
+- [x] 运行 pnpm test:changed --plan 和 pnpm test:changed（共享改动用 test:pr --files），pnpm typecheck、pnpm lint，按计划执行原生检查，另跑完整 CLI 服务测试及适用的启动和回环检查。
+- [x] 按 .docs/tests/test-desktop-during-cli-run.md 执行隔离场景。对接管竞态、重复派发和退出后损坏共享服务优先排查。
 
 AR risk: non-low — 并发与资源所有权。AR review round: 1; reviewer: new. AR passed: no blocking architecture flaws
 
 旧代码在隔离模型返回前连续五次报告 starting，6 秒未能打开阅读器。新代码已在同一个门控场景通过，另验收中断和停服。
+
+实现里程碑 `7f314cfe`。四项接入回归、完整 CLI 服务套件、类型、lint 和原生源码检查通过。完整影响检查和按需检查见交付记录。
+
+CR risk: non-low — 应用生命周期和并发调度。CR review round: 1; reviewer: reused. CR blocked: CLI 撤销与异步清理之间可能接管已中断的应用，书架返回 503。
+CR review round: 2; reviewer: reused. CR fixed: interrupted runs withdraw before shutdown; rerun result passed
+
+
+TT 复查 65 个文件，734 通过、3 跳过，记录 `.data/test-plans/2026-12-15T15-26-43-396Z-bced2b29/run.json`。按需启动、回环、安全、模型模拟合并执行，815 通过、1 跳过。类型、lint、Rust 格式与原生源码测试通过（17 项，CI 配置排除 14 项）。完整 CLI 套件 25 通过、1 个 Windows 专属跳过。ET 见[验收记录](../../../../tests/test-desktop-during-cli-run.md)。
