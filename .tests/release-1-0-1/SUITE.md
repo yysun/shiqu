@@ -19,7 +19,7 @@ planned_end: UNPLANNED
 | --- | --- |
 | 失败 | 当前无失败。保障检查首次 [CLI 超时](../regression/evidence/20261215-7206d662/assurance-timeout.md)，第二次[缺少运行时](../regression/evidence/20261215-7206d662/assurance-runtime.md)，准备资源后[完整复测通过](../regression/evidence/20261215-7206d662/assurance.md)。 |
 | 阻塞 | 24 项均已登记，17 项通过，7 项阻塞，其中 6 项 P0、1 项 P1。维护者要求不做真实生成。SMOKE-C003 缺少真实短篇，C004 至 C009 依次缺少暂停恢复、阅读、改配文、导出、删除撤销和重启所需的作品或前序结果。[逐项缺口](../smoke/evidence/20261215-7206d662/native-smoke.md) |
-| 待决定 | 未放行任何项目，尚未打标签。保持发布暂停，等维护者决定是否允许用现有 Codex 订阅在隔离书库补做一篇简短故事。 |
+| 维护者决定 | Yiyi Sun 已明确放行 SMOKE-C003 至 C009 并要求发布 1.0.1。仅适用于本候选，保留原有阻塞记录。[逐项放行与影响](../RELEASES.md#101) |
 | 未执行分支 | Windows 人工控制台交互、格式迁移与回退不在本次签核范围。完整回归有 3 项旧夹具条件跳过，保障检查跳过 1 项 Windows 专项。候选安装包的 Windows 自动检查通过。 |
 | 残余风险 | 受控回执不能证明真实服务能完成整篇、暂停和重启。启动测试夹具曾遗留子进程，每次已核对并清理。并发轮询的信号监听器数量警告复测后计数归零。原生控制台保留状态转录，截图只在交互记录中可见。 |
 
@@ -32,3 +32,11 @@ planned_end: UNPLANNED
 | 1 项上一版兼容 | 1.0.0 三篇作品、六张图片和暂停状态保持。桌面先启动时 1.0.1 CLI 读取同一书架，两次查询复用同一进程。[核对记录](../upgrade/evidence/20261215-7206d662/open-previous.md) |
 | 5 项版本改动 | [同库并发、桌面接入、审片和开场](../changes/evidence/20261215-7206d662/service.md) · [主题收起与更换](../changes/evidence/20261215-7206d662/themes.md) |
 | 4 项制作流程 | [受控暂停、重选、旧结果隔离](../story-lifecycle/evidence/20261215-7206d662/reader.md) · [宿主提交和队列恢复](../story-lifecycle/evidence/20261215-7206d662/host.md) |
+
+## 维护者决定
+
+2026-12-15T17:45:02Z，代录维护者 Yiyi Sun 在会话中对候选 `7206d662` 的原话。
+
+> Yes, waive the seven remaining smoke checks and release 1.0.1
+
+本轮按维护者要求不做真实生成，七项放行只适用于该候选，不延续到下一版本。

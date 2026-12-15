@@ -8,8 +8,8 @@ schema: test-manager/releases/v1
 
 - Candidate: 7206d6622f8a6b18b8176cd549cab8d75ac33832
 - Decision owner: Yiyi Sun
-- Decision: UNDECIDED
-- Decided at: —
+- Decision: GO
+- Decided at: 2026-12-15T17:45:02Z
 - Sign-off record: [1.0.1 签核记录](release-1-0-1/SUITE.md#签核记录)
 
 ### Scope
@@ -36,6 +36,13 @@ schema: test-manager/releases/v1
 
 | Case ID | Reason | Impact | Expiry | Decision owner |
 | --- | --- | --- | --- | --- |
+| SMOKE-C003 | 维护者要求本轮不调用真实生成服务并明确放行 | 未验收真实短篇制作 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C004 | 维护者要求本轮不调用真实生成服务并明确放行 | 未验证真实绘图期间暂停和恢复 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C005 | 维护者要求本轮不调用真实生成服务并明确放行 | 未逐幅读取本轮真实成品 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C006 | 维护者要求本轮不调用真实生成服务并明确放行 | 未在本轮真实成品上改配文并重审 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C007 | 维护者要求本轮不调用真实生成服务并明确放行 | 未导出本轮真实修订版的 ZIP 和 PDF | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C008 | 维护者要求本轮不调用真实生成服务并明确放行 | 未对本轮真实作品删除并撤销 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
+| SMOKE-C009 | 维护者要求本轮不调用真实生成服务并明确放行 | 未重启验证本轮真实作品和设置 | 仅限 1.0.1 候选 7206d662 | Yiyi Sun |
 
 ### Residual risk
 
