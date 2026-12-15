@@ -70,7 +70,7 @@ const rules=[
  [/^scripts\/(?:compare-storyboard-reasoning|storyboard-evaluation)\.mjs$/,['review','tooling']],
  [/^scripts\/(?:codex-env|codex-login)\.mjs$/,['providers','tooling']],
  [/^scripts\/(?:dev|development-server)\.mjs$/,['tooling','startup']],
- [/^scripts\/(?:desktop-candidate|install-git-hooks|pre-push|release-check|setup)\.mjs$/,['tooling']],
+ [/^scripts\/(?:desktop-candidate|install-git-hooks|pre-push|main-ci-coverage|release-check|test-regression|setup)\.mjs$/,['tooling']],
  [/^scripts\/(?:run-tests|test-books|test-providers|test-story-e2e)\.mjs$/,['safety','tooling']],
  [/^scripts\/library-maintenance\.mjs$/,['storage','startup','tooling'],true],
  [/^scripts\/(?:build|build-npm|npm-smoke|publish-npm)\.mjs$/,['tooling','startup']],

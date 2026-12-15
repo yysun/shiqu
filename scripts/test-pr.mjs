@@ -62,8 +62,10 @@ export async function executePlan(plan,{root=process.cwd(),evidence=true,githubO
  }
  if(!evidence)return exitCode;
  await new Promise(resolve=>log.end(resolve));
- await writeFile(path.join(directory,'run.json'),JSON.stringify({...plan,runId,build,commit,startedAt,finishedAt:new Date().toISOString(),batches,exitCode},null,2));
- if(candidate&&!exitCode&&coveredReleaseSmoke(smoke,batches)&&!workingTreeFiles(root).length&&execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim()===commit){
+ const cleanPush=candidate&&!exitCode&&!workingTreeFiles(root).length&&execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim()===commit;
+ const ci=cleanPush?{run:Number(process.env.GITHUB_RUN_ID),attempt:Number(process.env.GITHUB_RUN_ATTEMPT),node:process.versions.node,arch:process.arch}:undefined;
+ await writeFile(path.join(directory,'run.json'),JSON.stringify({...plan,runId,build,commit,startedAt,finishedAt:new Date().toISOString(),batches,exitCode,ci},null,2));
+ if(cleanPush&&coveredReleaseSmoke(smoke,batches)){
   await appendFile(githubOutput,'release_smoke=true\n');
   console.log('Release smoke passed in full mode: '+smoke.join(', '));
  }

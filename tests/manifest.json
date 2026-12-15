@@ -3384,6 +3384,7 @@
       ],
       "covers": [
         "scripts/pre-push.mjs",
+        "scripts/main-ci-coverage.mjs",
         "scripts/release-check.mjs",
         "scripts/test-metadata.mjs",
         "scripts/test-pr.mjs",
@@ -4689,6 +4690,7 @@
         "package.json",
         "scripts/node-version.mjs",
         "scripts/test-assurance.mjs",
+        "scripts/test-regression.mjs",
         "scripts/test-metadata.mjs",
         "scripts/test-plan.mjs",
         "scripts/test-story-e2e.mjs",

@@ -1,7 +1,8 @@
 // 通过临时 Git 仓库与受控测试文件验证发布门禁、扩展 E2E 的执行范围及失败传播。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,copyFile,chmod,readFile,readdir,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -108,12 +109,13 @@ test('only the exact latest successful Main CI push with both steps completed qu
   });
  }
  const url='https://github.com/yysun/shiqu/actions/runs/42/attempts/2';
- assert.deepEqual(verify(),{url,smoke:false});
+ const base={url,run:42,attempt:2};
+ assert.deepEqual(verify(),{...base,suites:false,smoke:false});
  const coverage=steps=>verify([run],[{...js,steps:[...js.steps,...steps]},shared]);
- assert.deepEqual(coverage(smokeSteps),{url,smoke:true});
+ assert.deepEqual(coverage(smokeSteps),{...base,suites:true,smoke:true});
  for(const [step,otherStep] of [smokeSteps,[...smokeSteps].reverse()]){
   for(const steps of [[otherStep],[step,step,otherStep],[{...step,conclusion:'skipped'},otherStep],[{...step,conclusion:'failure'},otherStep],[{...step,status:'in_progress'},otherStep]]){
-   assert.deepEqual(coverage(steps),{url,smoke:false});
+   assert.equal(coverage(steps).smoke,false);
   }
  }
  assert.equal(verify([]),null);
@@ -137,7 +139,7 @@ async function fixture(t,{failedFlow}={}){
  const root=await mkdtemp(path.join(os.tmpdir(),'shiqu hook test '));t.after(()=>rm(root,{recursive:true,force:true}));
  const checkout=path.join(root,'checkout'),remote=path.join(root,'remote.git'),bin=path.join(root,'bin'),log=path.join(root,'checks.log');
  await mkdir(checkout);await mkdir(bin);await mkdir(path.join(checkout,'scripts'));await mkdir(path.join(checkout,'.githooks'));
- for(const file of ['scripts/pre-push.mjs','scripts/release-check.mjs','scripts/test-story-e2e.mjs','scripts/test-metadata.mjs','scripts/test-source.mjs','scripts/test-pr.mjs','scripts/test-plan.mjs','scripts/node-version.mjs','scripts/ci-scope.mjs','.githooks/pre-push'])await copyFile(new URL('../'+file,import.meta.url),path.join(checkout,file));
+ for(const file of ['scripts/pre-push.mjs','scripts/release-check.mjs','scripts/main-ci-coverage.mjs','scripts/test-story-e2e.mjs','scripts/test-metadata.mjs','scripts/test-source.mjs','scripts/test-pr.mjs','scripts/test-plan.mjs','scripts/node-version.mjs','scripts/ci-scope.mjs','.githooks/pre-push'])await copyFile(new URL('../'+file,import.meta.url),path.join(checkout,file));
  // 发布与扩展执行器使用临时用例，验证失败传播时不递归运行真实套件。
  await mkdir(path.join(checkout,'tests'));
  const owned=new Set(['tests/book-integrity-smoke.test.mjs',fullOnly,...userFlowTests,...extendedFlowTests,...await selectTests('release'),'tests/browser-provider-settings.e2e.mjs','tests/story-generation-state-machine.e2e.mjs']);
@@ -172,6 +174,8 @@ if(args[0]==='run'&&['release:verify','release:smoke'].includes(args[1])&&proces
 case "$4" in
  */workflows/main-ci.yml/runs*) echo "$TEST_RUNS";;
  */runs/42/attempts/2/jobs*) echo "$TEST_JOBS";;
+ */runs/42/artifacts?name=javascript-test-evidence-2) echo "$TEST_ARTIFACTS";;
+ */artifacts/73/zip) cat "$TEST_ZIP";;
  *) exit 1;;
 esac
 `);
@@ -191,7 +195,7 @@ esac
  function check(cwd=checkout,extra={}){
   return spawnSync(process.execPath,['scripts/release-check.mjs'],{cwd,env:{...env,...extra},encoding:'utf8'});
  }
- return {checkout,git,receipts,check};
+ return {checkout,git,receipts,check,env};
 }
 
 test('the CI runner reports full release coverage only for the clean pushed commit',async t=>{
@@ -320,3 +324,36 @@ for(const scenario of ['failed recheck','dirty check','corrupt receipt','differe
   assert.ok(last.every(r=>r.cwd!==f.checkout));
  });
 }
+
+test('full runner reuses only verified full batches and still propagates local failures',{skip:process.platform!=='darwin'},async t=>{
+ const files=await selectTests('release'),f=await fixture(t,{failedFlow:files[1]});
+ const sha=f.git(['rev-parse','HEAD']).stdout.trim(),root=path.dirname(f.checkout);
+ const archive=path.join(root,'report.zip'),file='test-plans/example/run.json';
+ await mkdir(path.dirname(path.join(root,file)),{recursive:true});
+ const ci={run:42,attempt:2,arch:process.arch,node:process.versions.node};
+ const report={commit:sha,platform:process.platform,ci,exitCode:0,
+  tests:files.map(file=>({file,level:'integration',mode:'full'})),
+  batches:[{runtime:'source',mode:'full',exitCode:0,files:[files[0]]},{runtime:'source',mode:'fast',exitCode:0,files:[files[1]]}]};
+ async function run(changes={},artifact={}){
+  await writeFile(path.join(root,file),JSON.stringify({...report,...changes}));
+  execFileSync('zip',['-q',archive,file],{cwd:root});
+  const digest='sha256:'+createHash('sha256').update(await readFile(archive)).digest('hex');
+  const item={name:'javascript-test-evidence-2',id:73,expired:false,digest,workflow_run:{id:42,head_branch:'main',head_sha:sha},...artifact};
+  const env={...f.env,...ciEnv(sha,{smoke:true}),TEST_ZIP:archive,TEST_ARTIFACTS:JSON.stringify({total_count:1,artifacts:[item]})};
+  const result=spawnSync(process.execPath,['scripts/test-story-e2e.mjs','--gate=full'],{cwd:f.checkout,env,encoding:'utf8'});
+  const dir=result.stdout.match(/Evidence: (.+)/)?.[1];
+  assert.ok(dir,result.stderr);
+  const record=JSON.parse(await readFile(path.join(dir,'run.json'),'utf8'));
+  assert.equal(result.status,record.exitCode);
+  return record;
+ }
+ const partial=await run();
+ assert.equal(partial.exitCode,1);assert.deepEqual(partial.reused.files,[files[0]]);
+ assert.deepEqual(partial.tests,partial.requested.filter(file=>file!==files[0]));
+ const all=await run({batches:[{...report.batches[0],files:partial.requested}],tests:partial.requested.map(file=>({file,mode:'full',level:'integration'}))});
+ assert.deepEqual(all.tests,[]);assert.equal(all.exitCode,0);
+ for(const [changes,artifact] of [[{ci:{...ci,attempt:1}}],[{exitCode:1}],[{commit:'a'.repeat(40)}],[{ci:{...ci,node:'0'}}],[{},{expired:true}],[{},{digest:'wrong'}]]){
+  const fallback=await run(changes,artifact);
+  assert.equal(fallback.reused,null);assert.deepEqual(fallback.tests,partial.requested);assert.equal(fallback.exitCode,1);
+ }
+});

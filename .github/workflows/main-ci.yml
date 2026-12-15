@@ -72,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: javascript-test-evidence
+          name: javascript-test-evidence-${{ github.run_attempt }}
           path: |
             .data/test-plans/
             .data/e2e/

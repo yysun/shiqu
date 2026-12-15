@@ -38,6 +38,7 @@
     "test": "node scripts/run-tests.mjs",
     "test:flows": "node scripts/run-tests.mjs flows",
     "test:e2e:extended": "pnpm test:e2e --gate=extended",
+    "test:regression": "node scripts/test-regression.mjs",
     "test:full": "pnpm test:e2e --gate=full",
     "test:providers": "pnpm test:models",
     "test:books": "node scripts/test-books.mjs",

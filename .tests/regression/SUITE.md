@@ -33,6 +33,10 @@ planned_end: UNPLANNED
 | ------------------ | ------ | ----------------- | -------- |
 | RS4 自动检查未在候选提交上通过 | 已知回归随版本发布 | 运行输出与退出码 | REGRESSION-C001 – REGRESSION-C005 |
 
+## 合并执行
+
+在同一干净候选运行 `pnpm test:regression` 验证 C001–C003。C004 在范围内时改用 `pnpm test:regression --models`，共用文件的结果同时计入 C003 和 C004。C005 仍单独核对。根据 `.data/regression/<运行号>/run.json` 的阶段退出码逐条登记，按 `source` 追溯原日志。失败或中断后在原工作区用 `pnpm test:regression --retry` 继续，保留先前失败和新运行。换候选或工具链后重新开始。
+
 ## Dependencies
 
 - Product / service dependencies: 候选提交的干净检出，`pnpm install --frozen-lockfile`。

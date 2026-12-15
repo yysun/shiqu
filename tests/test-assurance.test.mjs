@@ -1,7 +1,11 @@
 // 固定手动套件的选择边界，避免它们进入常规影响计划、CI 或发布门禁。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {chmod,copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {execFileSync,spawnSync} from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import {regressionStages} from '../scripts/test-regression.mjs';
 import {selectAssuranceTests} from '../scripts/test-assurance.mjs';
 import {automaticRegressionTests,tierTests} from '../scripts/test-tiers.mjs';
 import {createPlan,changeScope} from '../scripts/test-plan.mjs';
@@ -62,4 +66,61 @@ test('model-dependent provider and generation suites are manual-only and retain 
  assert.ok(models.every(entry=>!impact.tests.some(selected=>selected.file===entry.file)), 'generation source changes must not auto-run model-related tests');
  const packageJson=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
  assert.match(packageJson.scripts['test:models'],/scripts\/test-assurance\.mjs models/);
+});
+
+test('regression owns every requested file once and leaves model-only files opt-in',()=>{
+ const base=selectAssuranceTests(),models=selectAssuranceTests(['models']);
+ const stages=regressionStages(true),files=stages.flatMap(stage=>stage.files??[]);
+ assert.deepEqual(regressionStages(false).flatMap(stage=>stage.files??[]),base);
+ assert.equal(new Set(files).size,files.length);
+ assert.deepEqual(new Set(files),new Set([...base,...models]));
+ assert.deepEqual(stages.find(stage=>stage.name==='shared').files,base.filter(file=>models.includes(file)));
+ assert.deepEqual(stages.filter(stage=>stage.script).map(stage=>stage.script),['release:check','test:full','desktop:test']);
+});
+
+test('regression CLI retries failed stages, checks logs and rejects changed candidates',{skip:process.platform==='win32'},async t=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'shiqu regression ')),cwd=path.join(root,'repo'),bin=path.join(root,'bin');
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ await mkdir(bin);await mkdir(path.join(cwd,'scripts'),{recursive:true});await mkdir(path.join(cwd,'tests'));
+ for(const script of ['test-regression','test-assurance','test-metadata','node-version','main-ci-coverage','release-check']){
+  const file='scripts/'+script+'.mjs';
+  await copyFile(new URL('../'+file,import.meta.url),path.join(cwd,file));
+ }
+ const metadata=loadMetadata(),files=['tests/book-integrity-smoke.test.mjs','tests/codex-provider.test.mjs','tests/local-image-batches.test.mjs'];
+ await writeFile(path.join(cwd,'tests/manifest.json'),JSON.stringify({...metadata,tests:metadata.tests.filter(t=>files.includes(t.file))}));
+ await writeFile(path.join(cwd,'.gitignore'),'/.data/\n');
+ for(const file of files)await writeFile(path.join(cwd,file),`import {appendFileSync} from 'node:fs';import assert from 'node:assert/strict';
+ assert.equal(process.env.SHIQU_TEST_TIER,'full');appendFileSync(process.env.PROBE_LOG,'${file}\\n');`);
+ for(const tool of ['pnpm','cargo','rustfmt','rustc']){
+  const file=path.join(bin,tool);
+  await writeFile(file,'#!/bin/sh\nif [ "$1" = --version ]; then echo fixture; exit 0; fi\necho "$2" >> "$PROBE_LOG"\n[ "$2" != "$FAIL" ]\n');
+  await chmod(file,0o755);
+ }
+ const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,PROBE_LOG:path.join(root,'commands')};
+ for(const name of execFileSync('git',['rev-parse','--local-env-vars'],{encoding:'utf8'}).trim().split('\n'))delete env[name];
+ const git=(...args)=>execFileSync('git',args,{cwd,env,stdio:'pipe'});
+ git('init');git('config','user.name','Regression');git('config','user.email','test@example.invalid');
+ git('add','.');git('commit','-m','Fixture');
+ async function run(arg,fail='',status=0){
+  await writeFile(env.PROBE_LOG,'');
+  const result=spawnSync(process.execPath,['scripts/test-regression.mjs',arg],{cwd,env:{...env,FAIL:fail},encoding:'utf8'});
+  assert.equal(result.status,status,result.stdout+result.stderr);
+  return (await readFile(env.PROBE_LOG,'utf8')).trim().split('\n').filter(Boolean);
+ }
+ const checkpoint=async()=>JSON.parse(await readFile(path.join(cwd,'.git/shiqu-regression.json'),'utf8'));
+ const initial=await run('--models','desktop:test',1);
+ assert.deepEqual(initial,['release:check','test:full',files[1],files[0],'desktop:test',files[2]]);
+ const first=await checkpoint();
+ assert.equal(first.exitCode,1);
+ assert.deepEqual(await run('--retry','desktop:test',1),['desktop:test']);
+ await writeFile(path.join(cwd,'.data/regression',first.id,'full.log'),'changed');
+ assert.deepEqual(await run('--retry'),['test:full','desktop:test']);
+ const last=await checkpoint();
+ assert.equal(last.exitCode,0);assert.equal(last.results.find(r=>r.name==='shared').source,first.id);
+ assert.equal(JSON.parse(await readFile(path.join(cwd,'.data/regression',first.id,'run.json'),'utf8')).exitCode,1);
+ await run('--models','test:full',1);
+ await writeFile(path.join(cwd,'changed'),'local');
+ assert.deepEqual(await run('--retry','',1),[]);
+ git('add','changed');git('commit','-m','Changed candidate');
+ assert.deepEqual(await run('--retry','',1),[]);
 });

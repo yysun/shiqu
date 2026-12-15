@@ -130,13 +130,16 @@ pnpm test:safety       # 按需运行安全保障组
 pnpm test:startup      # 按需运行启动保障组
 pnpm test:loopback     # 按需运行本机 loopback 监听/请求测试
 pnpm test:assurance    # 三组与原生桌面测试
-pnpm test:models       # 79 个模型/提供方及受控生成流程文件，按需运行
+pnpm test:models       # 模型、提供方及受控生成流程，按需运行
 pnpm test:books        # 十个真实原著文件，开启全部内容检查
 pnpm test:flows        # 自动进程/存储集成及受控制作流程，保留文件内快速矩阵
 pnpm test:e2e          # 现有用户流程集合
 pnpm test:e2e:extended # 六个模型相关服务/引擎 E2E，手动触发
 pnpm test:providers    # test:models 的兼容别名，手动触发
-pnpm test:full         # 全部自动 JS 回归，每个文件一次，完整开关；模型套件另行按需运行
+pnpm test:full         # 自动 JS 回归，核对 Main CI，补跑剩余文件
+pnpm test:regression   # 干净候选的发布检查、自动回归、保障和原生测试
+pnpm test:regression --models  # 本次验收还需要受控模型测试时使用
+pnpm test:regression --retry   # 修复环境后重试上一轮，沿用其模型范围
 ```
 
 PR 的同一文件最多运行一次：无关小型契约使用快速开关，相关文件使用完整开关。`test:changed` 和默认 `test:pr` 只运行源码测试；浏览器套件有注册时才会列入 `deferredBrowser`，当前没有此类套件。`pnpm test:pr` 从 CI 的统一范围输入或 `BASE`/`HEAD` 比较生成计划；`--files` 可显式指定路径，`--full` 运行所有已注册的非原生自动测试，`--plan`/`--json` 只预览。实际执行将文件、快/全模式、平台排除、源码标识、时间及退出码写入 `.data/test-plans/<run>/`。按需运行 `pnpm test:e2e` 执行服务流程，证据保存在 `.data/e2e/<run>/`。
@@ -161,7 +164,11 @@ JS/原生任务缓存 pnpm store，按系统、架构、固定 Node/pnpm 和锁�
 
 Main CI 的 `pnpm test:pr` 和本地发布冒烟共用 `tests/manifest.json` 的 `release` 文件清单。只有干净推送提交的测试批次以完整模式成功执行了全部发布冒烟文件，工作流才标记 `Release smoke coverage (macOS)` 通过。CI 不为此增加测试。macOS 上复用类型检查和 lint 时，若同次尝试的 `Affected JavaScript suites` 和该标记均成功，就只在本地运行 Rust 格式检查。缺文件、仅快速模式、标记缺失或本机平台不同，均回退到本地发布冒烟和 Rust 格式检查。
 
-`pnpm test:full` 运行本机支持的 49 个自动 JS 测试文件；安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
+`pnpm test:full` 在干净的 macOS 检出核对同一提交最近一次 main 推送的 Main CI，校验本次尝试上传的 `javascript-test-evidence-<尝试号>` 的 SHA-256、提交、平台、架构和 Node 版本。只复用计划和已通过批次都标为完整模式的源码测试。缺失、过期、下载失败、工作区有改动时在本机执行全套。运行中检出变化会使复用失效并返回失败。`.data/e2e/<运行号>/run.json` 的 `requested` 是全量清单，`tests` 是本机执行文件，`reused` 保存 CI 链接、构件、摘要和复用文件。`pnpm test:pr --full` 仍可本地执行全部自动测试。
+
+`pnpm test:regression` 在同一干净检出按阶段依次运行检查。指定 `--models` 时，交集单列为 `shared`，保障和模型阶段各跑余下的文件。独立调用 `test:assurance` 或 `test:models` 时都保留原有覆盖。原生阶段失败不会抹掉通过的 JS 结果。每轮在 `.data/regression/<运行号>/` 保存日志和报告，`source` 指向实际执行该阶段的运行。失败或中断后，`--retry` 按当前 Git 工作区的最近一次记录检查提交、工具链、测试范围及日志摘要。没有有效记录时重新执行完整命令。签核仍需独立会话执行并登记。
+
+安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
 
 维护命令无需打包：`pnpm library:maintain --help`。备份/恢复/诊断入口复用正式 CLI 与服务实现；运行锁覆盖开发、CLI 和桌面。备份是私有数据，不能放入 `public`、`dist/client` 或公开作品集，详见[维护说明](user-guide.md#书库维护命令)。
 

@@ -25,7 +25,7 @@ Case IDs use `REGRESSION-C001`, `REGRESSION-C002`, and so on. Keep retired IDs; 
 
 ### Runner Instructions
 
-- 在推送标签的本地仓库或其关联 worktree 运行 `pnpm release:check`。核对输出的完整 SHA。若复用 Main CI，保留运行链接，核对同次尝试中的类型检查和 lint 都已执行并通过。否则核对两项本地结果。若在 macOS 复用发布冒烟，核对同一尝试的 `Affected JavaScript suites` 和 `Release smoke coverage (macOS)` 均成功，保留该运行链接。否则核对本地发布冒烟结果。Rust 格式检查始终在本地执行。推送标签时 pre-push 钩子可复用该提交的本地通过记录，无法核实时自动重测。
+- 在推送标签的本地仓库或其关联 worktree 核对合并回归的 `release` 阶段，或单独运行 `pnpm release:check`。核对输出的完整 SHA。若复用 Main CI，保留运行链接，核对同次尝试中的类型检查和 lint 都已执行并通过。否则核对两项本地结果。若在 macOS 复用发布冒烟，核对同一尝试的 `Affected JavaScript suites` 和 `Release smoke coverage (macOS)` 均成功，保留该运行链接。否则核对本地发布冒烟结果。Rust 格式检查始终在本地执行。推送标签时 pre-push 钩子可复用该提交的本地通过记录，无法核实时自动重测。
 
 ### Expected Outcome
 
@@ -62,7 +62,7 @@ Case IDs use `REGRESSION-C001`, `REGRESSION-C002`, and so on. Keep retired IDs; 
 
 ### Runner Instructions
 
-- 运行 `pnpm test:full`。
+- 核对合并回归的 `full` 阶段，或单独运行 `pnpm test:full`。核对报告中本地执行与 Main CI 复用文件不重复且合计覆盖全部请求文件。复用时保留运行链接和构件摘要。
 
 ### Expected Outcome
 
@@ -99,7 +99,7 @@ Case IDs use `REGRESSION-C001`, `REGRESSION-C002`, and so on. Keep retired IDs; 
 
 ### Runner Instructions
 
-- 运行 `pnpm test:assurance`。
+- 核对合并回归的 `assurance`、`native` 及存在时的 `shared` 阶段，或单独运行 `pnpm test:assurance`。每个必需阶段均须通过。
 
 ### Expected Outcome
 
@@ -136,7 +136,7 @@ Case IDs use `REGRESSION-C001`, `REGRESSION-C002`, and so on. Keep retired IDs; 
 
 ### Runner Instructions
 
-- 运行前确认所选测试不会调用付费服务，再运行 `pnpm test:models`。
+- 运行前确认所选测试不会调用付费服务。核对 `--models` 合并回归中的 `models` 及存在时的 `shared` 阶段，或单独运行 `pnpm test:models`。每个必需阶段均须通过。
 
 ### Expected Outcome
 

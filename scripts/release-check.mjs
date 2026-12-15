@@ -35,20 +35,21 @@ export function verifiedMainCi(sha,get){
  if(![js,shared].every(job=>job?.head_sha===sha&&job.run_id===run.id&&job.run_attempt===run.run_attempt))return null;
  // 文档提交的整个任务可以成功，但两个步骤都被跳过。
  if(!unique(js.steps,'Run pnpm typecheck')||!unique(js.steps,'Run pnpm lint'))return null;
- const smoke=Boolean(unique(js.steps,'Affected JavaScript suites')&&unique(js.steps,'Release smoke coverage (macOS)'));
- return {url:'https://github.com/'+repo+'/actions'+attempt,smoke};
+ const suites=Boolean(unique(js.steps,'Affected JavaScript suites'));
+ const smoke=suites&&Boolean(unique(js.steps,'Release smoke coverage (macOS)'));
+ return {url:'https://github.com/'+repo+'/actions'+attempt,run:run.id,attempt:run.run_attempt,suites,smoke};
+}
+
+export function githubApi(route,{cwd=process.cwd(),env=process.env,binary=false}={}){
+ const result=spawnSync('gh',['api','--hostname','github.com',route],{
+  cwd,env:{...env,GH_PROMPT_DISABLED:'1'},timeout:binary?15000:5000,maxBuffer:16*1024*1024
+ });
+ if(result.status!==0||result.error)throw Error('GitHub Actions unavailable');
+ return binary?result.stdout:JSON.parse(result.stdout.toString('utf8'));
 }
 
 function mainCi(sha,cwd,env){
- try{
-  return verifiedMainCi(sha,route=>{
-   const result=spawnSync('gh',['api','--hostname','github.com',route],{
-    cwd,env:{...env,GH_PROMPT_DISABLED:'1'},encoding:'utf8',timeout:5000
-   });
-   if(result.status!==0)throw Error('GitHub Actions unavailable');
-   return JSON.parse(result.stdout);
-  });
- }catch{return null;}
+ try{return verifiedMainCi(sha,route=>githubApi(route,{cwd,env}));}catch{return null;}
 }
 
 function fingerprint(commit,packageManager,cwd,env){

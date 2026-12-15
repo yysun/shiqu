@@ -90,6 +90,12 @@ Full-source execution exercised 1,422 cases in 287.13s: 1,419 passed, with three
 
 The reported hosted baseline is 7s scope + 12s setup + 18s install + 15s typecheck + 6s lint + 120s fast tests, about **178s before any separately selected book suite**. This implementation does not claim to reduce the first 58s. Local elapsed times cannot be substituted directly into hosted estimates; compare test-phase ratios only as a provisional estimate, then verify a hosted run.
 
+## Release regression
+
+A clean macOS `pnpm test:full` can reuse full-mode source batches from the latest successful main push attempt for the exact commit. It verifies the artifact digest, run, attempt, platform, architecture and Node version. Files absent from successful full batches run locally. Missing or invalid evidence falls back to the whole suite. The report lists requested, reused and locally executed files. Use `pnpm test:pr --full` for an entirely local run.
+
+Use `pnpm test:regression` on a clean candidate. Add `--models` when controlled model tests are in scope. The runner splits shared files from assurance and model tests, and runs native checks separately. After failure or interruption, `pnpm test:regression --retry` keeps the original scope and runs failed, unfinished or unverifiable stages. Each run has its own report and logs under `.data/regression/`. Standalone assurance and model commands still run all their own tests.
+
 ## CI qualification
 
 A new stable version tag also triggers [npm publishing](npm-publishing.md). Its Actions jobs smoke-test the packaged CLI before publication. The local tag hook enforces the focused release gate.
