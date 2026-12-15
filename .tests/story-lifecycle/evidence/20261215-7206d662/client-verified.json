@@ -1,0 +1,94 @@
+{
+  "candidate": "7206d6622f8a6b18b8176cd549cab8d75ac33832",
+  "compared": [
+    "pnpm exec vite build / dist/client",
+    "macOS arm64 Shiqu.app / Contents/Resources/runtime/dist/client"
+  ],
+  "equal": true,
+  "files": [
+    {
+      "file": "assets/es-BR9J_cAr.js",
+      "sha256": "b2dc46a6c2e9eb727418f62358e14b3dd48b6bfd076d200ba8281f90992a816a"
+    },
+    {
+      "file": "assets/index-1uGSPZJZ.js",
+      "sha256": "d5741825ef7dfcda15ffe1d8470e14495d805a45048f61b5e6af7f5aab353609"
+    },
+    {
+      "file": "assets/index-DYbwBKkP.css",
+      "sha256": "57df963b04ed79cbf14b34e163e30684254e5d939d0cd56087328b984b978575"
+    },
+    {
+      "file": "assets/reader-png-CfPh-g3l.js",
+      "sha256": "01d274377492455f42743ee0dac65f139bf16258e083bd13f1e9e245cbb34afb"
+    },
+    {
+      "file": "assets/reader-zip-X98rb4Dk.js",
+      "sha256": "a33cd628b4e84503cdf11fc95954c5be9bab707f4ce6d2cebbdd64c3769ac362"
+    },
+    {
+      "file": "favicon.svg",
+      "sha256": "e6d2e59b7b5bbb0342e0fb496dfc262decbfe4426bbb7b047aec8d467d1dc6f7"
+    },
+    {
+      "file": "icon-192.png",
+      "sha256": "1e4384684f86d07931ea50cc4f03dad3f28540b8127e5026e80c694c569c6f96"
+    },
+    {
+      "file": "icon-512.png",
+      "sha256": "3f27224247671aa33c9fe0bc5bbb2c6e7a87a28c250108ee754ab2227f86047f"
+    },
+    {
+      "file": "icon.svg",
+      "sha256": "d1785f3c46d5c1b9f23f2bdce0a11cfaab5dbc90d91b9c7d3a3ee76a0c79ebad"
+    },
+    {
+      "file": "index.html",
+      "sha256": "984d37d294da4a02b264b67b7303f744fffe96e4b98b464227891ac853da9e1d"
+    },
+    {
+      "file": "manifest.webmanifest",
+      "sha256": "76fd3c6611f056cf317bf3a6f71e2c08535515ef6f87353acfe88cee1ebdd0a6"
+    },
+    {
+      "file": "offline.html",
+      "sha256": "d22bb558274b392c711a94de86a42d50bd62f727200aac64eda690d51efec73c"
+    },
+    {
+      "file": "shiqu-home-1024.png",
+      "sha256": "c6dd8c25f7eff9d93d5202c6f6d2eb2b19ef2c9e815f1ee5bb6133bf0ba78149"
+    },
+    {
+      "file": "shiqu-home-180.png",
+      "sha256": "c888f830e8a70a6c67658c7dc8683c01381ae57a2c12af9190967016fad6b85f"
+    },
+    {
+      "file": "shiqu-home-192.png",
+      "sha256": "e9ac1f63faddb21f4980042feca9aad4a06f5c5f923ea245585b8bc9acc527a9"
+    },
+    {
+      "file": "shiqu-home-512.png",
+      "sha256": "ed9e898ba3475c00ad1daf1c8737a0de4b568863064b33d740b29c1f9489d6a4"
+    },
+    {
+      "file": "shiqu-home-filmstrip-1024.png",
+      "sha256": "385c4defd8153ec14a9565c18642f0e95a5d51968f6d6ac8613fbb1d0616d7ce"
+    },
+    {
+      "file": "shiqu-home-filmstrip-180.png",
+      "sha256": "d2d4ceefdb24ef5d21ef44f49fe36e27a8bbc21460d61cbf31fbd7d5dcd2b42b"
+    },
+    {
+      "file": "shiqu-home-filmstrip-192.png",
+      "sha256": "bee58cd7d5e2d3b15fb18cbb35d82fa93c8a84042ab78438b44e224c4a08e57c"
+    },
+    {
+      "file": "shiqu-home-filmstrip-512.png",
+      "sha256": "e256835ce74167b9d0dabb28fbdb759e59b505e66d279e9b212c553344de5f92"
+    },
+    {
+      "file": "sw.js",
+      "sha256": "ed9a024166f5959dd4abc2c23f27f7046702adc572e5402d61bec2794718439d"
+    }
+  ]
+}

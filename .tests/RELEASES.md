@@ -4,6 +4,44 @@ schema: test-manager/releases/v1
 
 # Releases
 
+## 1.0.1
+
+- Candidate: 7206d6622f8a6b18b8176cd549cab8d75ac33832
+- Decision owner: Yiyi Sun
+- Decision: UNDECIDED
+- Decided at: —
+- Sign-off record: [1.0.1 签核记录](release-1-0-1/SUITE.md#签核记录)
+
+### Scope
+
+| Target | Scope | Reason |
+| --- | --- | --- |
+| smoke | IN | 保留 macOS 原生启动和真实制作的验收要求。维护者本轮要求不调用真实生成服务，缺口单列。 |
+| SMOKE-C010 | OUT | 沿用 1.0.0 的 Windows x64 自动安装、包内服务和卸载范围，由 REGRESSION-C005 验证。 |
+| regression | IN | 同库调度及审核调用有改动，包含受控模型回归。 |
+| UPGRADE-C001 | IN | 以前一版隔离书库副本验证兼容。 |
+| UPGRADE-C002 | OUT | 作品库格式 4、迁移 0028 均未变化。 |
+| UPGRADE-C003 | OUT | 无新增迁移或回退步骤。 |
+| CHANGES-C023 | IN | 多个 CLI 会话在同一书库制作不同故事。 |
+| CHANGES-C024 | IN | 制作中接入桌面阅读器。 |
+| CHANGES-C025 | IN | 查找主题的收起、展开和勾选保留。 |
+| CHANGES-C026 | IN | 替换选题后审片依据。 |
+| CHANGES-C027 | IN | 首批分镜的开场指令。 |
+| STORY-LIFECYCLE-C003 | IN | 调度变化后暂停和恢复仍遵守检查点。 |
+| STORY-LIFECYCLE-C005 | IN | 选题表单变化后重验取消与提交。 |
+| STORY-LIFECYCLE-C037 | IN | 旧选题和新原文在重新确认前后保持隔离。 |
+| STORY-LIFECYCLE-C075 | IN | CLI 服务复用时验证宿主提交、重放与队列恢复。 |
+
+### Waivers
+
+| Case ID | Reason | Impact | Expiry | Decision owner |
+| --- | --- | --- | --- | --- |
+
+### Residual risk
+
+- 本轮不调用真实生成服务，受控回执无法证明真实服务可用、产出质量或完整制作耗时。
+- 同版本客户端、同一书库和兼容的生成环境才能复用服务。旧版服务在运行时需先完成原任务。
+
 ## 1.0.0
 
 - Candidate: 59f9e4b4fc64933c46367ff82f4636fac3fff923

@@ -1,0 +1,14 @@
+{
+  "time": "2026-12-15T16:57:44.759Z",
+  "version": "1.0.1",
+  "command": "stories list",
+  "pidBefore": 24058,
+  "pidAfter": 24058,
+  "sameOwner": true,
+  "shelfWebsiteMatches": true,
+  "ids": [
+    "4ba597c8-710f-47f5-8416-877b1e641a92",
+    "97002995-e620-4d42-87a0-cac34d3807f0",
+    "de031a01-b77a-4d30-9ff7-b2f3846bc6f8"
+  ]
+}

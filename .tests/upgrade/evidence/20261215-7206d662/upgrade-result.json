@@ -1,0 +1,58 @@
+{
+  "time": "2026-12-15T16:57:44.277Z",
+  "count": 3,
+  "works": [
+    {
+      "id": "97002995-e620-4d42-87a0-cac34d3807f0",
+      "number": 1,
+      "control": "paused",
+      "pictures": [
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "id": "4ba597c8-710f-47f5-8416-877b1e641a92",
+      "number": 2,
+      "parent": "b7adc926-f634-4c72-bd4e-39d87ef25d5d",
+      "control": "paused",
+      "pictures": [
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        },
+        {
+          "sha256": "e4d5313a998f1d88922db5df8bf1f1af55a0253f1ceea4ab2c2193ba1a7a8a56",
+          "bytes": 11349,
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "id": "de031a01-b77a-4d30-9ff7-b2f3846bc6f8",
+      "number": 1,
+      "control": "paused",
+      "pictures": []
+    }
+  ],
+  "jobCount": 0
+}

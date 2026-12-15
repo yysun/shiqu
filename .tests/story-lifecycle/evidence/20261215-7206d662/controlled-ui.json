@@ -1,0 +1,686 @@
+{
+  "candidate": "7206d6622f8a6b18b8176cd549cab8d75ac33832",
+  "notes": "Node 24.22.1, pnpm 11.25.0, Playwright Chromium (Chrome channel), loopback only. 受控模型，calls 为 [从零开始的画幅序号, 回执是否返回]。版本一和二采用不同分镜及 PNG、JPEG 夹具。",
+  "reports": [
+    {
+      "suite": [
+        "CHANGES-C025",
+        "STORY-LIFECYCLE-C003",
+        "STORY-LIFECYCLE-C005"
+      ],
+      "folder": "formal",
+      "database": ".data/e2e/shiqu production KdmZrS/data",
+      "start": "2026-12-15T16:53:46.043Z",
+      "steps": [
+        {
+          "step": "preset-collapse",
+          "utc": "2026-12-15T16:53:46.796Z",
+          "checked": [
+            "北海有一种名叫鲲的大鱼"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": []
+        },
+        {
+          "step": "preset-expand",
+          "utc": "2026-12-15T16:53:47.273Z",
+          "checked": [
+            "北海有一种名叫鲲的大鱼"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": []
+        },
+        {
+          "step": "custom-input",
+          "utc": "2026-12-15T16:53:47.739Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": []
+        },
+        {
+          "step": "custom-collapse",
+          "utc": "2026-12-15T16:53:48.255Z",
+          "checked": [
+            "北海有一种名叫鲲的大鱼"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": []
+        },
+        {
+          "step": "custom-expand",
+          "utc": "2026-12-15T16:53:48.707Z",
+          "checked": [
+            "北海有一种名叫鲲的大鱼"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": []
+        },
+        {
+          "step": "first-before",
+          "utc": "2026-12-15T16:53:50.643Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "idle",
+              "control": "active",
+              "phase": "confirming",
+              "story": "狙公给猴子分橡果",
+              "production": "重点呈现《狙公给猴子分橡果》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《狙公给猴子分橡果》的关键行动有对应的配文与画面描述。\n末幅交代《狙公给猴子分橡果》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "first-paused",
+          "utc": "2026-12-15T16:53:51.518Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              false
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "running",
+              "control": "paused",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "",
+                "",
+                ""
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "first-saved",
+          "utc": "2026-12-15T16:53:53.049Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "",
+                ""
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "first-refresh",
+          "utc": "2026-12-15T16:53:54.818Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "",
+                ""
+              ]
+            }
+          ]
+        },
+        {
+          "step": "paused-shelf",
+          "utc": "2026-12-15T16:53:55.986Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "",
+                ""
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "first-complete",
+          "utc": "2026-12-15T16:53:57.492Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "1-aaa7063c7248626111633c80ecca134f60c0b2cef09e373e61fe72fde8c63990.png",
+                "2-2998e583c04941774165e9cedd798892bc58c9245dab9fd75a00085d47ae673c.png"
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "cancel-before",
+          "utc": "2026-12-15T16:53:57.942Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "1-aaa7063c7248626111633c80ecca134f60c0b2cef09e373e61fe72fde8c63990.png",
+                "2-2998e583c04941774165e9cedd798892bc58c9245dab9fd75a00085d47ae673c.png"
+              ]
+            }
+          ]
+        },
+        {
+          "step": "cancel-after",
+          "utc": "2026-12-15T16:53:58.378Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "狙公给猴子分橡果",
+              "images": [
+                "0-2337cba60c6251d8c160a870ff98699e9749f2300972b089d2dea68360c1f1ac.png",
+                "1-aaa7063c7248626111633c80ecca134f60c0b2cef09e373e61fe72fde8c63990.png",
+                "2-2998e583c04941774165e9cedd798892bc58c9245dab9fd75a00085d47ae673c.png"
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        },
+        {
+          "step": "replace-before",
+          "utc": "2026-12-15T16:53:59.316Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "58bfd8b6-f0eb-4ebc-841a-039363f8fc5a",
+              "state": "idle",
+              "control": "active",
+              "phase": "confirming",
+              "story": "罔两见影子时坐时起、行止不定",
+              "parent": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "number": 2,
+              "production": "重点呈现《罔两见影子时坐时起、行止不定》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《罔两见影子时坐时起、行止不定》的关键行动有对应的配文与画面描述。\n末幅交代《罔两见影子时坐时起、行止不定》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第68–69段"
+        },
+        {
+          "step": "replace-complete",
+          "utc": "2026-12-15T16:54:01.842Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ],
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard",
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "58bfd8b6-f0eb-4ebc-841a-039363f8fc5a",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "罔两见影子时坐时起、行止不定",
+              "parent": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "number": 2,
+              "images": [
+                "0-c60411ed89fefe7903e6c63bb12361895e13afe4884f870b06298cc88ec1752b.jpg",
+                "1-1bf1dbcde1a278e20bb6375e32583c99af81fae67d5a9d06b219e6f1f2a1455a.jpg",
+                "2-d81edc07f73bebb4b00d22c9dba0ef27652840108addf8eb3eb019230db56d15.jpg"
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第68–69段"
+        },
+        {
+          "step": "replace-shelf",
+          "utc": "2026-12-15T16:54:02.288Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ],
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard",
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "58bfd8b6-f0eb-4ebc-841a-039363f8fc5a",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "罔两见影子时坐时起、行止不定",
+              "parent": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "number": 2,
+              "images": [
+                "0-c60411ed89fefe7903e6c63bb12361895e13afe4884f870b06298cc88ec1752b.jpg",
+                "1-1bf1dbcde1a278e20bb6375e32583c99af81fae67d5a9d06b219e6f1f2a1455a.jpg",
+                "2-d81edc07f73bebb4b00d22c9dba0ef27652840108addf8eb3eb019230db56d15.jpg"
+              ]
+            }
+          ]
+        },
+        {
+          "step": "replace-history",
+          "utc": "2026-12-15T16:54:03.481Z",
+          "checked": [],
+          "calls": [
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ],
+            [
+              0,
+              true
+            ],
+            [
+              1,
+              true
+            ],
+            [
+              2,
+              true
+            ]
+          ],
+          "dag": [
+            "brief",
+            "storyboard",
+            "brief",
+            "storyboard"
+          ],
+          "stories": [
+            {
+              "id": "58bfd8b6-f0eb-4ebc-841a-039363f8fc5a",
+              "state": "completed",
+              "control": "active",
+              "phase": "confirmed",
+              "story": "罔两见影子时坐时起、行止不定",
+              "parent": "5f7787b8-b949-4ec7-ac3f-1aa5575830f5",
+              "number": 2,
+              "images": [
+                "0-c60411ed89fefe7903e6c63bb12361895e13afe4884f870b06298cc88ec1752b.jpg",
+                "1-1bf1dbcde1a278e20bb6375e32583c99af81fae67d5a9d06b219e6f1f2a1455a.jpg",
+                "2-d81edc07f73bebb4b00d22c9dba0ef27652840108addf8eb3eb019230db56d15.jpg"
+              ]
+            }
+          ],
+          "storyScope": "《庄子·齊物論》 · 第29–30段"
+        }
+      ]
+    },
+    {
+      "suite": [
+        "STORY-LIFECYCLE-C037"
+      ],
+      "folder": "formal-guan",
+      "database": ".data/e2e/shiqu production eDk3g0/data",
+      "start": "2026-12-15T16:54:05.655Z",
+      "steps": [
+        {
+          "step": "whole-paused",
+          "utc": "2026-12-15T16:54:09.579Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirming",
+              "story": "管晏列传",
+              "production": "重点呈现《管晏列传》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管晏列传》的关键行动有对应的配文与画面描述。\n末幅交代《管晏列传》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《史记·管晏列傳》 · 第1–14段"
+        },
+        {
+          "step": "old-theme",
+          "utc": "2026-12-15T16:54:10.511Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirming",
+              "story": "管晏列传",
+              "production": "重点呈现《管晏列传》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管晏列传》的关键行动有对应的配文与画面描述。\n末幅交代《管晏列传》原文中的实际结果或真实停点。"
+            }
+          ]
+        },
+        {
+          "step": "new-chapter",
+          "utc": "2026-12-15T16:54:11.350Z",
+          "checked": [
+            "管晏列傳",
+            "管鲍之交"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirming",
+              "story": "管晏列传",
+              "production": "重点呈现《管晏列传》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管晏列传》的关键行动有对应的配文与画面描述。\n末幅交代《管晏列传》原文中的实际结果或真实停点。"
+            }
+          ]
+        },
+        {
+          "step": "old-late",
+          "utc": "2026-12-15T16:54:12.725Z",
+          "checked": [
+            "管晏列傳",
+            "管鲍之交"
+          ],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "state": "idle",
+              "control": "paused",
+              "phase": "confirming",
+              "story": "管晏列传",
+              "production": "重点呈现《管晏列传》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管晏列传》的关键行动有对应的配文与画面描述。\n末幅交代《管晏列传》原文中的实际结果或真实停点。"
+            }
+          ]
+        },
+        {
+          "step": "replacement-control",
+          "utc": "2026-12-15T16:54:14.421Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "f8f47214-4ff3-4c87-a77c-a8dc234c6e2e",
+              "state": "idle",
+              "control": "paused",
+              "phase": "preparing",
+              "story": "管鲍之交",
+              "parent": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "number": 2
+            }
+          ],
+          "storyScope": "《史记·管晏列傳》 · 第2–4段"
+        },
+        {
+          "step": "replacement-ready",
+          "utc": "2026-12-15T16:54:14.942Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "f8f47214-4ff3-4c87-a77c-a8dc234c6e2e",
+              "state": "idle",
+              "control": "active",
+              "phase": "confirming",
+              "story": "管鲍之交",
+              "parent": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "number": 2,
+              "production": "重点呈现《管鲍之交》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管鲍之交》的关键行动有对应的配文与画面描述。\n末幅交代《管鲍之交》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《史记·管晏列傳》 · 第2–4段"
+        },
+        {
+          "step": "replacement-refresh",
+          "utc": "2026-12-15T16:54:16.827Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "f8f47214-4ff3-4c87-a77c-a8dc234c6e2e",
+              "state": "idle",
+              "control": "active",
+              "phase": "confirming",
+              "story": "管鲍之交",
+              "parent": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "number": 2,
+              "production": "重点呈现《管鲍之交》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管鲍之交》的关键行动有对应的配文与画面描述。\n末幅交代《管鲍之交》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《史记·管晏列傳》 · 第2–4段"
+        },
+        {
+          "step": "history",
+          "utc": "2026-12-15T16:54:18.592Z",
+          "checked": [],
+          "calls": [],
+          "dag": [],
+          "stories": [
+            {
+              "id": "f8f47214-4ff3-4c87-a77c-a8dc234c6e2e",
+              "state": "idle",
+              "control": "active",
+              "phase": "confirming",
+              "story": "管鲍之交",
+              "parent": "427866d3-6e7d-4f89-b3c3-249c80909973",
+              "number": 2,
+              "production": "重点呈现《管鲍之交》的关键行动与回应，保留原文结局，压缩无关过场。",
+              "acceptance": "《管鲍之交》的关键行动有对应的配文与画面描述。\n末幅交代《管鲍之交》原文中的实际结果或真实停点。"
+            }
+          ],
+          "storyScope": "《史记·管晏列傳》 · 第1–14段"
+        }
+      ]
+    }
+  ]
+}

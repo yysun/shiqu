@@ -1,0 +1,52 @@
+{
+  "candidate": "7206d6622f8a6b18b8176cd549cab8d75ac33832",
+  "event": "workflow_dispatch",
+  "workflow": "https://github.com/yysun/shiqu/actions/runs/49591756013",
+  "time": "2026-12-15T16:54:49.034Z",
+  "jobs": [
+    [
+      "Shared checks / Change scope",
+      "success"
+    ],
+    [
+      "Shared checks / JavaScript checks",
+      "success"
+    ],
+    [
+      "Shared checks / Native source / ${{ matrix.os }}",
+      "skipped"
+    ],
+    [
+      "Shared checks / Shared checks",
+      "success"
+    ],
+    [
+      "Desktop / windows x64",
+      "success"
+    ],
+    [
+      "Desktop / macos arm64",
+      "success"
+    ],
+    [
+      "Publish desktop release",
+      "skipped"
+    ]
+  ],
+  "installers": [
+    {
+      "file": "shiqu-standard-macos-arm64.dmg",
+      "id": 16905943293,
+      "zip": "sha256:c74e8bdf323b931e7caa2f3fdccfe3bb88996de8612a4ee168534b19543fdf6f",
+      "bytes": 136747071,
+      "sha256": "bfcceb50fa715c07a09708abb44f5bd88c3ac724d8c944f60f6055dcdc1ac0da"
+    },
+    {
+      "file": "shiqu-standard-windows-x64-setup.exe",
+      "id": 16906247571,
+      "zip": "sha256:4c03f84d340dff929b08d9b5147a05e3f56c537cf214e7280af8a2b381a92a87",
+      "bytes": 73447654,
+      "sha256": "dfed91f2836f16d057a3eec541837fb678e34e4e5c9f5a965607499a8abd92a1"
+    }
+  ]
+}

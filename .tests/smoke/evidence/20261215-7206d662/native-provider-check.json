@@ -1,0 +1,11 @@
+{
+  "time": "2026-12-15T16:59:02.457Z",
+  "version": "1.0.1",
+  "entry": "runtime/dist/server/desktop.js",
+  "action": "test",
+  "provider": "codex",
+  "code": 0,
+  "ok": true,
+  "message": "连接检查通过；仅检查模型元数据或登录状态，未生成内容。",
+  "databaseUnchanged": true
+}

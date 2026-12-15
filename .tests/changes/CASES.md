@@ -817,3 +817,173 @@ CLI 回执、两种来源的验证，以及 ZIP 的出处、署名和全幅图�
 ### Evidence Required
 
 - 输入边界、保存后重读、制作确认及点击前后派发记录。
+
+## CHANGES-C023 — 同库多会话制作与隔离
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: RS2, RS5 · `7a6613a8`, `5a5a645c`
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 1.0.1
+
+### Objective
+
+- 同时制作不同故事，确认排队、停点和绘图配置互不干扰。
+
+### Preconditions
+
+- 同版 CLI、隔离书库和可控模型回执。
+
+### Test Data
+
+- 两篇不同故事、重复运行请求、不同画幅和排队中的独占操作。
+
+### Expected Outcome
+
+- 首篇未完成时第二个会话能查询、新建并运行另一篇，共用同一实例。排队时仍受理故事请求，取消一篇不终止另一篇。
+
+### Negative Assertions
+
+- 重复运行同一篇返回冲突。停在审片的故事不绘图，临时凭据和画幅设置不串用。
+
+### Evidence Required
+
+- `tests/cli-service.test.mjs` 各分支的结果、进程复用和派发断言。
+
+## CHANGES-C024 — 桌面接入制作中的 CLI 服务
+
+- State: READY
+- Priority: P0
+- Type: INTEGRATION
+- Requirement / Risk: RS1, RS2 · `7f314cfe`, `7a6613a8`
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 1.0.1
+
+### Objective
+
+- 用户可以在故事制作中打开桌面阅读器。
+
+### Preconditions
+
+- 同版桌面服务入口和 CLI，隔离书库，受控延迟模型。
+
+### Test Data
+
+- 单篇及双篇制作、审片停点、接管中断和接管失败。
+
+### Expected Outcome
+
+- 制作步骤完成前，桌面沿用服务进程并打开书架。接管后按各篇授权继续，CLI 结束后桌面仍可读。
+
+### Negative Assertions
+
+- 接管不重复制作或越过审片停点。接管失败或取消不损坏原服务。
+
+### Evidence Required
+
+- `tests/cli-service.test.mjs` 中桌面接入、取消、回退和停点断言。
+
+## CHANGES-C025 — 按主题查找后的收起与更换
+
+- State: READY
+- Priority: P1
+- Type: UI
+- Requirement / Risk: RS5 · `34c19aef`
+- Automation: HYBRID
+- Owner: Yiyi Sun
+- Target Release: 1.0.1
+
+### Objective
+
+- 查找后显示选定主题，读者可以返回主题列表。
+
+### Preconditions
+
+- 候选阅读器、隔离书库和受控选题。
+
+### Test Data
+
+- 预设主题、自定义主题及已勾选候选。
+
+### Expected Outcome
+
+- 选预设主题后立即收起。自定义主题在发起查找后收起。点击「更换」重新显示列表。
+
+### Negative Assertions
+
+- 输入自定义主题时不提前收起。仅展开列表不清掉候选或勾选。
+
+### Evidence Required
+
+- 两条路径收起、展开和选择保留的界面记录。
+
+## CHANGES-C026 — 重选后的审片依据
+
+- State: READY
+- Priority: P0
+- Type: CONTRACT
+- Requirement / Risk: RS2, RS5 · `8f041d61`
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 1.0.1
+
+### Objective
+
+- 审片以已选原文和改编要求为准。
+
+### Preconditions
+
+- 候选正式审片调用与受控模型。
+
+### Test Data
+
+- 旧检索主题与新原文不相符，分别使用未核实和已核实的选题说明。
+
+### Expected Outcome
+
+- 未核实主题关联时传入新原文及制作和验收要求。核实后保留主题及选题理由。
+
+### Negative Assertions
+
+- 不以旧检索词否决新原文。
+
+### Evidence Required
+
+- `tests/production-dag-call-contract.test.mjs` 中两类审核输入和断言。
+
+## CHANGES-C027 — 故事开场的时空依据
+
+- State: READY
+- Priority: P1
+- Type: CONTRACT
+- Requirement / Risk: RS5 · `98534f57`
+- Automation: AUTOMATED
+- Owner: Yiyi Sun
+- Target Release: 1.0.1
+
+### Objective
+
+- 首批分镜收到交代时间、地点、人物和行动的要求。
+
+### Preconditions
+
+- 候选分镜调用和受控回执。
+
+### Test Data
+
+- 首批与续批分镜的提示词。
+
+### Expected Outcome
+
+- 首批含一次开场要求，时间或地点不详时只能采用原文支持的范围。
+
+### Negative Assertions
+
+- 不要求编造年月或地名，续批不重复开场。
+
+### Evidence Required
+
+- `tests/prompt-contracts.test.mjs` 的调用断言与首幅指令核对。只验证输入契约。

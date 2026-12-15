@@ -29,3 +29,8 @@ Append one immutable row per run. A retest receives a new Run ID.
 | 20261201T153849Z-CHANGES-C020-R1 | CHANGES-C020 | macOS arm64 / 同版 CLI 与阅读器 / 受控正文与回执 | 59f9e4b4 | 本机合成选题与候选选材隔离库 | PASS | evidence/20261201-59f9e4b4/controlled.md | — | 2026-12-01T15:38:49.030Z | Codex 发布测试 |
 | 20261201T154316Z-CHANGES-C017-R1 | CHANGES-C017 | macOS arm64 / 0.19.0 与 1.0.0 CLI / 候选 DMG 包内阅读器 | 59f9e4b4 | 合成设置、独立的 v2 备份及回退目录 | PASS | evidence/20261201-59f9e4b4/controlled.md | — | 2026-12-01T15:43:16.172Z | Codex 发布测试 |
 | 20261201T155016Z-CHANGES-C019-R1 | CHANGES-C019 | macOS arm64 / 候选 DMG 与 npm CLI / 本机 Ollama | 59f9e4b4 | 两个隔离配置目录与公开向量包 | PASS | evidence/20261201-59f9e4b4/controlled.md | — | 2026-12-01T15:50:16.480Z | Codex 发布测试 |
+| 20261215T163813Z-CHANGES-C023-R1 | CHANGES-C023 | macOS arm64 / Node 24.22.1 | 7206d662 | 同库多进程与受控队列 | PASS | evidence/20261215-7206d662/service.md | — | 2026-12-15T16:38:13Z | Codex 独立验收 |
+| 20261215T163813Z-CHANGES-C024-R1 | CHANGES-C024 | macOS arm64 / Node 24.22.1 | 7206d662 | 桌面服务接管及恢复 | PASS | evidence/20261215-7206d662/service.md | — | 2026-12-15T16:38:13Z | Codex 独立验收 |
+| 20261215T163813Z-CHANGES-C026-R1 | CHANGES-C026 | macOS arm64 / Node 24.22.1 | 7206d662 | 选题关联的两种核实状态 | PASS | evidence/20261215-7206d662/service.md | — | 2026-12-15T16:38:13Z | Codex 独立验收 |
+| 20261215T163813Z-CHANGES-C027-R1 | CHANGES-C027 | macOS arm64 / Node 24.22.1 | 7206d662 | 首批与续批分镜输入 | PASS | evidence/20261215-7206d662/service.md | — | 2026-12-15T16:38:13Z | Codex 独立验收 |
+| 20261215T165346Z-CHANGES-C025-R1 | CHANGES-C025 | macOS arm64 / Playwright Chrome | 7206d662 | 预设和自定义主题 | PASS | evidence/20261215-7206d662/themes.md | — | 2026-12-15T16:53:46.043Z | Codex 独立验收 |
