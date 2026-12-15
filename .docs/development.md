@@ -146,16 +146,18 @@ CI 对每个 PR 报告必需检查「Shared checks」：
 - 文档 PR 不运行测试；代码 PR 运行类型、lint 及所选源码测试。安全/启动组始终按需；书籍内容及相关读取/发现代码触发较大原著套件。
 - 发现、准备、审核、队列及书籍参考等变更保留对应自动源码覆盖；六个模型相关扩展服务 E2E 仅在显式运行 `pnpm test:e2e:extended` 时执行。多个域取并集；改名保留旧/新路径；未知影响回退全部自动 JS，并要求原生源码检查。
 - Rust、共享设置/配置、`server/desktop.ts`、存储升级及相关桌面资源脚本触发 macOS/Windows 原生源码检查和格式检查；安装 Node/JS 依赖供跨语言配置测试使用。自动原生检查跳过按需组 `config::tests`，完整的 `pnpm desktop:test` 通过 `pnpm test:assurance` 手动运行。源码检查通过 `bundle.resources: []` 与 `build.frontendDist: ["../desktop/index.html"]` 使用已提交 HTML 作为编译上下文，避免准备安装包，只排除 `runtime::tests::desktop_uses_verified_bundle_and_ignores_saved_system_path`，该测试仍在发布构建的完整 `cargo test` 中运行。JS 与选中的原生检查任一失败，聚合检查失败。
-- `main` 和手动 CI 按改动范围选择自动 JS 测试，跳过安全、启动、loopback、书籍和模型手动组。手动桌面构建的 `Verify Main CI` 只查同仓库、main 分支、同一完整提交的最近一次 Main CI 推送运行。该运行及本次尝试的 `Shared checks` 均成功后，才在 macOS 和 Windows 各执行一次原生构建、测试与包内冒烟。运行摘要保留复用链接。缺失、未完成或失败时停止，不回退到旧结果或重跑共享检查。推送版本标签时本机执行 `release:check`。桌面发布在 Linux 上核验并上传候选文件，npm 独立构建和发布。新 main/PR 推送可取消旧的同类 JS 检查。
+- `main` 和手动 CI 按改动范围选择自动 JS 测试，跳过安全、启动、loopback、书籍和模型手动组。手动桌面构建的 `Verify Main CI` 只查同仓库、main 分支、同一完整提交的最近一次 Main CI 推送运行。该运行及本次尝试的 `Shared checks` 均成功后，才在 macOS 和 Windows 各执行一次原生构建、测试与包内冒烟。运行摘要保留复用链接。缺失、未完成或失败时停止，不回退到旧结果或重跑共享检查。推送版本标签时本机核验 `release:check` 结果。桌面发布在 Linux 上核验并上传候选文件，npm 独立构建和发布。新 main/PR 推送可取消旧的同类 JS 检查。
 - [桌面发布流程](../AGENTS.md#发布)使用 Node 24、已认证的 GitHub CLI 和 `unzip`。手动构建完成后，`scripts/desktop-candidate.mjs collect` 从指定运行下载两个构件并生成 `installers.json`。验收人员将清单随测试记录推送到 main，二进制文件不入库。标签指向候选，清单在此后提交，因此 `verify` 从远端 main 的同一快照查找唯一匹配的八位短哈希证据目录，再核对完整提交、版本、工作流来源、成功状态、构件 ID、ZIP 和安装包摘要。推送前 `preflight` 核对本地验收文件及远端构件元数据，标签工作流的 `verify` 下载指定构件并复核。不会取最近一次运行，也不会回退到重建。
 
 JS/原生任务缓存 pnpm store，按系统、架构、固定 Node/pnpm 和锁文件区分；命中后仍执行 `pnpm install --frozen-lockfile`。Rust 编译缓存按平台/架构/Rust 版本及 Cargo、JS 锁文件和 Node 区分。不缓存用户库、密钥或 `node_modules`。完整触发表和旧/新耗时对比见[测试触发与成本](testing-triggers.md)。
 
 纯配置使用 `settingsFixture()`，进程测试使用正式迁移/种子的 `startupFixture()`。真实原著故障测试通过 `copyBookLibrary()` 只复制涉及原著和补卷，保留字节。测试和 E2E 使用隔离数据及受控适配器，不发起真实模型请求。
 
-`pre-push` 只对推送的 `refs/tags/v*` 执行发布检查：解析标签目标提交，在隔离 checkout 中验证 Node/pnpm 固定版本，安装锁定依赖，再运行 `pnpm release:check`。同一提交的多个发布标签只检查一次；普通分支、非 v 标签和删除标签不触发。可通过 `pnpm hooks:install` 为新 checkout 启用 hook。
+`pnpm release:check` 每次都执行检查，并在开始时清除该提交的旧记录。干净检出会先核对 Node 和 pnpm 版本并运行 `pnpm install --frozen-lockfile`。仅当全部通过、前后工作区干净且提交和工具版本未变时，才在 Git 公共目录写入本地通过记录。关联 worktree 可共享，独立克隆不共享。带改动的工作区仍可运行检查，结果不用于发布。
 
-`release:check` 运行类型检查、lint、两文件服务发布门禁和 Rust 格式检查。`pnpm test:full` 运行本机支持的 49 个自动 JS 测试文件；安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
+用 `pnpm hooks:install` 启用钩子。`pre-push` 将每个 `refs/tags/v*` 解析为完整提交，在隔离 worktree 核对提交、检查脚本、平台、架构、Node、pnpm 和 rustfmt。命中时打印 `Reusing successful release:check` 和 SHA，跳过安装和重测。未命中时执行完整检查，失败阻止推送。签核记录提交不会改变原标签的检查结果。同一提交的多个发布标签只核验一次。普通分支、其他标签和删除标签不触发。
+
+`release:check` 运行类型检查、lint、发布门禁和 Rust 格式检查。`pnpm test:full` 运行本机支持的 49 个自动 JS 测试文件；安全、启动、loopback、书籍和模型组均需显式执行，模型检查使用 `pnpm test:models`，当前没有浏览器 UI 套件。发布前安装 hook、固定 Node/pnpm 与 Rust/rustfmt，并通过该 hook 推送标签。GitHub 的标签任务不会重跑本地资格检查，因此发布时不要跳过 hook。任一检查失败都会阻止推送。`npm:check` 保留一文件 npm 门禁。完整 suite 的 C007 位于按需启动组中，在一次性源码根目录启动真正的 `pnpm dev local`，不打开人工开发书库。
 
 维护命令无需打包：`pnpm library:maintain --help`。备份/恢复/诊断入口复用正式 CLI 与服务实现；运行锁覆盖开发、CLI 和桌面。备份是私有数据，不能放入 `public`、`dist/client` 或公开作品集，详见[维护说明](user-guide.md#书库维护命令)。
 

@@ -12,9 +12,10 @@ const fullOnly='tests/local-image-batches.test.mjs';
 
 test('tag and npm gates keep their focused production-backed release flows',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
- assert.match(manifest.scripts['release:check'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=release && cargo fmt\b/);
+ assert.equal(manifest.scripts['release:check'],'node scripts/release-check.mjs');
+ assert.match(manifest.scripts['release:verify'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=release && cargo fmt\b/);
  assert.match(manifest.scripts['npm:check'],/^pnpm typecheck && pnpm lint && pnpm test:e2e --gate=npm$/);
- for(const name of ['release:check','npm:check']){
+ for(const name of ['release:verify','npm:check']){
   assert.equal((manifest.scripts[name].match(/pnpm (?:run )?test\b/g)||[]).length,1,'one combined test invocation per gate');
  }
  assert.match(manifest.scripts['test:e2e'],/scripts\/test-story-e2e\.mjs/);
@@ -80,7 +81,7 @@ async function fixture(t,{failedFlow}={}){
  const root=await mkdtemp(path.join(os.tmpdir(),'shiqu hook test '));t.after(()=>rm(root,{recursive:true,force:true}));
  const checkout=path.join(root,'checkout'),remote=path.join(root,'remote.git'),bin=path.join(root,'bin'),log=path.join(root,'checks.log');
  await mkdir(checkout);await mkdir(bin);await mkdir(path.join(checkout,'scripts'));await mkdir(path.join(checkout,'.githooks'));
- for(const file of ['scripts/pre-push.mjs','scripts/test-story-e2e.mjs','scripts/test-metadata.mjs','scripts/test-source.mjs','scripts/test-pr.mjs','scripts/test-plan.mjs','scripts/node-version.mjs','scripts/ci-scope.mjs','.githooks/pre-push'])await copyFile(new URL('../'+file,import.meta.url),path.join(checkout,file));
+ for(const file of ['scripts/pre-push.mjs','scripts/release-check.mjs','scripts/test-story-e2e.mjs','scripts/test-metadata.mjs','scripts/test-source.mjs','scripts/test-pr.mjs','scripts/test-plan.mjs','scripts/node-version.mjs','scripts/ci-scope.mjs','.githooks/pre-push'])await copyFile(new URL('../'+file,import.meta.url),path.join(checkout,file));
  // 发布与扩展执行器使用临时用例，验证失败传播时不递归运行真实套件。
  await mkdir(path.join(checkout,'tests'));
  const owned=new Set(['tests/book-integrity-smoke.test.mjs',fullOnly,...userFlowTests,...extendedFlowTests,...await selectTests('release'),'tests/browser-provider-settings.e2e.mjs','tests/story-generation-state-machine.e2e.mjs']);
@@ -89,7 +90,7 @@ async function fixture(t,{failedFlow}={}){
  await chmod(path.join(checkout,'.githooks/pre-push'),0o755);
  await writeFile(path.join(checkout,'.nvmrc'),process.versions.node);
  const manifest=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
- await writeFile(path.join(checkout,'package.json'),JSON.stringify({packageManager:manifest.packageManager,scripts:{'release:check':manifest.scripts['release:check']}}));
+ await writeFile(path.join(checkout,'package.json'),JSON.stringify({packageManager:manifest.packageManager,scripts:manifest.scripts}));
  await writeFile(path.join(checkout,'marker'),'tagged content');
  await writeFile(path.join(bin,'pnpm'),`#!/usr/bin/env node
 const fs=require('node:fs');
@@ -98,14 +99,16 @@ const manifest=JSON.parse(fs.readFileSync('package.json','utf8'));
 if(args[0]==='--version'){console.log(manifest.packageManager.slice(5));process.exit(0);}
 fs.appendFileSync(process.env.PRE_PUSH_LOG,JSON.stringify({args,marker:fs.readFileSync('marker','utf8'),cwd:process.cwd(),gitDir:process.env.GIT_DIR})+'\\n');
 if(args[0]==='run'&&process.env.PRE_PUSH_FAIL==='1')process.exit(1);
-if(args[0]==='run'&&args[1]==='release:check'&&process.env.PRE_PUSH_REAL_FLOWS==='1'){
- const check=manifest.scripts['release:check'].split(' && ').find(command=>command.startsWith('pnpm test:e2e --gate=release'));
+if(args[0]==='run'&&args[1]==='release:verify'&&process.env.PRE_PUSH_REAL_FLOWS==='1'){
+ const check=manifest.scripts['release:verify'].split(' && ').find(command=>command.startsWith('pnpm test:e2e --gate=release'));
  if(!check)throw Error('Missing release smoke gate');
  const result=require('node:child_process').spawnSync(process.execPath,['scripts/test-story-e2e.mjs',...check.split(' ').slice(2)],{env:process.env,stdio:'inherit'});
  process.exit(result.status??1);
 }
 `);
  await chmod(path.join(bin,'pnpm'),0o755);
+ await writeFile(path.join(bin,'cargo'),'#!/bin/sh\necho "${PRE_PUSH_FMT:-rustfmt fixture}"\n');
+ await chmod(path.join(bin,'cargo'),0o755);
  const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,PRE_PUSH_LOG:log};
  // A hook can inherit Git-local variables; fixture commands must target only their own repository.
  for(const name of spawnSync('git',['rev-parse','--local-env-vars'],{encoding:'utf8'}).stdout.trim().split('\n'))delete env[name];
@@ -118,7 +121,10 @@ if(args[0]==='run'&&args[1]==='release:check'&&process.env.PRE_PUSH_REAL_FLOWS==
  git(['config','core.hooksPath','.githooks']);git(['add','.']);git(['commit','-m','Fixture']);
  git(['init','--bare',remote]);git(['remote','add','origin',remote]);
  const receipts=async()=>{try{return (await readFile(log,'utf8')).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));}catch(error){if(error.code==='ENOENT')return [];throw error;}};
- return {checkout,git,receipts};
+ function check(cwd=checkout,extra={}){
+  return spawnSync(process.execPath,['scripts/release-check.mjs'],{cwd,env:{...env,...extra},encoding:'utf8'});
+ }
+ return {checkout,git,receipts,check};
 }
 
 test('extended runner executes all three files under inherited test context and records a failing exit',async t=>{
@@ -148,7 +154,7 @@ test('release pushes check the tagged snapshot once for lightweight and annotate
  await writeFile(path.join(f.checkout,'marker'),'uncommitted content');
  await writeFile(path.join(f.checkout,'untracked'),'keep this file');
  f.git(['push','origin','--tags']);
- const receipts=await f.receipts();assert.deepEqual(receipts.map(r=>r.args),[['install','--frozen-lockfile'],['run','release:check']]);
+ const receipts=await f.receipts();assert.deepEqual(receipts.map(r=>r.args),[['install','--frozen-lockfile'],['run','release:verify']]);
  assert.ok(receipts.every(r=>r.marker==='tagged content'&&r.cwd!==f.checkout&&!r.gitDir));
  assert.equal(await readFile(path.join(f.checkout,'marker'),'utf8'),'uncommitted content');
  assert.equal(await readFile(path.join(f.checkout,'untracked'),'utf8'),'keep this file');
@@ -181,3 +187,43 @@ test('failed checks reject the actual tag push and clean up the isolated worktre
  assert.equal(f.git(['ls-remote','--tags','origin']).stdout,'');
  assert.equal((f.git(['worktree','list','--porcelain']).stdout.match(/^worktree /gm)||[]).length,1);
 });
+
+test('a clean candidate worktree qualifies its exact tag after main gains signoff commits',{skip:process.platform==='win32'},async t=>{
+ const f=await fixture(t),candidate=path.join(f.checkout,'..','candidate');
+ const sha=f.git(['rev-parse','HEAD']).stdout.trim();
+ f.git(['worktree','add','--detach',candidate,sha]);
+ const checked=f.check(candidate);
+ assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/Recorded successful release:check/);
+ f.git(['worktree','remove',candidate]);
+ await mkdir(path.join(f.checkout,'.tests'));await writeFile(path.join(f.checkout,'.tests','signoff.md'),'Evidence');
+ f.git(['add','.tests']);f.git(['commit','-m','Signoff']);
+ f.git(['tag','-a','v0.1.0',sha,'-m','Qualified release']);
+ const pushed=f.git(['push','origin','v0.1.0'],{PRE_PUSH_FAIL:'1'});
+ assert.match(pushed.stdout+pushed.stderr,new RegExp('Reusing successful release:check for '+sha));
+ assert.deepEqual((await f.receipts()).map(r=>r.args),[['install','--frozen-lockfile'],['run','release:verify']]);
+ f.git(['tag','v0.1.1']);
+ assert.notEqual(f.git(['push','origin','v0.1.1'],{PRE_PUSH_FAIL:'1'},false).status,0);
+ assert.doesNotMatch(f.git(['ls-remote','--tags','origin']).stdout,/v0\.1\.1/);
+});
+
+for(const scenario of ['failed recheck','dirty check','corrupt receipt','different rustfmt']){
+ test('release push falls back to isolated checks after '+scenario,{skip:process.platform==='win32'},async t=>{
+  const f=await fixture(t),sha=f.git(['rev-parse','HEAD']).stdout.trim();
+  f.git(['tag','v0.2.0']);
+  const checked=f.check();assert.equal(checked.status,0,checked.stderr);
+  const extra={PRE_PUSH_FAIL:'1'};
+  if(scenario==='failed recheck')assert.notEqual(f.check(f.checkout,extra).status,0);
+  if(scenario==='dirty check'){
+   await writeFile(path.join(f.checkout,'untracked'),'local only');
+   const dirty=f.check();assert.equal(dirty.status,0,dirty.stderr);assert.doesNotMatch(dirty.stdout,/Recorded successful/);
+  }
+  if(scenario==='corrupt receipt')await writeFile(path.join(f.checkout,'.git','shiqu-release-'+sha),'PASS');
+  if(scenario==='different rustfmt')extra.PRE_PUSH_FMT='other rustfmt';
+  const pushed=f.git(['push','origin','v0.2.0'],extra,false);
+  assert.notEqual(pushed.status,0);assert.match(pushed.stderr,/Release pre-push check failed/);
+  assert.equal(f.git(['ls-remote','--tags','origin']).stdout,'');
+  const last=(await f.receipts()).slice(-2);
+  assert.deepEqual(last.map(r=>r.args),[['install','--frozen-lockfile'],['run','release:verify']]);
+  assert.ok(last.every(r=>r.cwd!==f.checkout));
+ });
+}

@@ -25,7 +25,7 @@ Case IDs use `REGRESSION-C001`, `REGRESSION-C002`, and so on. Keep retired IDs; 
 
 ### Runner Instructions
 
-- 运行 `pnpm release:check`。推送标签时 pre-push 钩子会在隔离检出中再跑一次，这里提前跑，以便在打标签前看到结果。
+- 在推送标签的本地仓库或其关联 worktree 运行 `pnpm release:check`。核对输出的完整 SHA。推送标签时 pre-push 钩子可复用该提交的本地通过记录，无法核实时自动重测。
 
 ### Expected Outcome
 

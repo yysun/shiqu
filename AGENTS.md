@@ -59,19 +59,19 @@
 
 1. 一次核对上一标签、远端 main、目标版本是否已占用、推送和工作流权限。合并询问尚缺的候选构建和真实生成授权，已有授权不重复问。正式发布仍须对具体候选签核。
 2. 同步 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 中 `shiqu-desktop` 的版本，更新 `CHANGELOG.md`。书库格式变化时补充用户指南的升级说明。按「检查」验证后提交到 main 并推送。
-3. 等 Main CI 时，按 `.tests/changes/SUITE.md` 整理改动用例和签核范围。安排未参与实现的独立会话准备隔离书库、上一版样本和受控回执。在对应提交的干净检出执行 `nvm use` 和 `pnpm install --frozen-lockfile`。获准构建桌面后，在该检出先运行一次 `pnpm desktop:prepare`，避免原生测试缺少运行时。准备工作不计为候选验收。
+3. 等 Main CI 时，按 `.tests/changes/SUITE.md` 整理改动用例和签核范围。安排未参与实现的独立会话准备隔离书库、上一版样本和受控回执。用推送标签的本地仓库或其关联 worktree，检出对应提交，确认工作区干净后执行 `nvm use` 和 `pnpm install --frozen-lockfile`。获准构建桌面后，在该检出先运行一次 `pnpm desktop:prepare`，避免原生测试缺少运行时。准备工作不计为候选验收。
 4. Main CI 失败就修复、提交、再等。通过的提交为候选，记下完整 SHA。签核期间只允许追加 `.tests/` 提交。其他改动产生新候选，签核范围内的用例重跑。
 
 ### 并行验收
 
 - 经维护者同意，main 推送的 Main CI 通过后立即在 main 手动运行 `desktop-release`。确认 `headSha` 与候选一致，并在运行摘要核对复用的 Main CI 链接，再推送后续测试记录。若提前触发，等同一提交的推送检查通过后重跑失败的核验任务，不另开一轮手动 CI。同一候选已有手动构建时跟踪原运行或复用经核验的成功构件。
-- 安装包构建期间，独立验收会话运行 `pnpm release:check`、`pnpm test:full`、`pnpm test:assurance` 及范围内的专项检查。同机重负载和端口测试错开。随跑随记退出码、证据和耗时。超时先单测定位，恢复环境后完整重跑受影响的关卡。同一干净候选已有有效通过证据的其他关卡不重复跑。
+- 安装包构建期间，独立验收会话运行 `pnpm release:check`、`pnpm test:full`、`pnpm test:assurance` 及范围内的专项检查。确认 `release:check` 输出 `Recorded successful release:check` 和候选完整 SHA。同机重负载和端口测试错开。随跑随记退出码、证据和耗时。超时先单测定位，恢复环境后完整重跑受影响的关卡。同一干净候选已有有效通过证据的其他关卡不重复跑。
 - 各平台安装包一就绪就下载、核对 SHA-256 并开始该平台验收。无需等另一平台，但必须核对两平台构建及冒烟。使用隔离配置、端口和书库，不中断日常任务。真实生成须先取得维护者同意。
 - 手动构建成功后运行 `node scripts/desktop-candidate.mjs collect <候选完整 SHA> <运行 ID> <新目录>`。核对两份安装包与实际验收文件的 SHA-256 一致，将生成的 `installers.json` 随验收记录提交到 main 的 `.tests/regression/evidence/YYYYMMDD-<候选八位短哈希>/`。每个候选只保留一个这样的证据目录，安装包留在仓库外。
 - 由未实现该改动的会话执行签核用例并登记运行。未运行、INVALID 或构建带后缀的用例继续测试。全部有结果后，一次提交签核请求。先列失败、阻塞、待放行项、未执行分支和残余风险，再随机选一条已通过的 P0 请维护者复核，最后列通过项和证据链接。维护者明确要求跳过签核或放行时，记录要求人、理由和范围，保留原结果。
 
 ### 发布与核验
 
-1. 维护者在签核记录中对该候选作出发布决定后，先运行 `node scripts/desktop-candidate.mjs preflight <候选完整 SHA> vX.Y.Z <验收安装包目录>`，用远端 main 的签核证据复查版本、运行、构件有效性和本地安装包摘要。失败时不打标签，先处理缺失或过期的构件，替换安装包须重新验收和签核。确认远端标签仍不存在，执行 `git tag vX.Y.Z <候选完整 SHA>` 并推送标签。保留 pre-push 对标签提交的 `release:check`。
+1. 维护者在签核记录中对该候选作出发布决定后，先运行 `node scripts/desktop-candidate.mjs preflight <候选完整 SHA> vX.Y.Z <验收安装包目录>`，用远端 main 的签核证据复查版本、运行、构件有效性和本地安装包摘要。失败时不打标签，先处理缺失或过期的构件，替换安装包须重新验收和签核。确认远端标签仍不存在，执行 `git tag vX.Y.Z <候选完整 SHA>` 并推送标签。保留 pre-push。钩子按标签的完整 SHA 和工具版本核对本地通过记录。命中时跳过安装和重测，换克隆、记录缺失或不匹配时自动在隔离检出执行完整检查。
 2. 同时跟踪 `desktop-release` 和 `publish-npm`，哪个先完成就先核验哪个。桌面标签只发布已核验的候选安装包，不重新构建。下载两个公开安装包和 `SHA256SUMS.txt`，与签核时的 `installers.json` 逐项核对。npm 核对版本和 `latest`，按公共索引的 `dist.tarball` 下载并与 CI 构件逐字节比对，不用本地文件名拼 URL。索引或下载未同步时退避重查，不重复发布。
 3. 两个工作流和公开下载均核验成功后，将标签和证据写入签核记录。按[1.0.1 耗时记录](.tests/release-1-0-1/evidence/20261215-v1.0.1/published.md#耗时)分开记录准备、构建、等待维护者决定和公开可下载的时间，重叠时间不重复计入。标签一经推送不得删除或重推。标签后的工作流失败时，修复后发布下一个补丁版本。

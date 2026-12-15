@@ -3384,6 +3384,7 @@
       ],
       "covers": [
         "scripts/pre-push.mjs",
+        "scripts/release-check.mjs",
         "scripts/test-metadata.mjs",
         "scripts/test-pr.mjs",
         "scripts/test-story-e2e.mjs",

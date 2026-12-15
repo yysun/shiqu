@@ -122,11 +122,11 @@ CLI 复用共享数据库中的书库目录，没有时可导入原 `cli-library
 pnpm run hooks:install
 ```
 
-推送 `v*` 标签时，hook 为每个不同的标签提交创建临时独立 worktree，使用该提交固定的 Node / pnpm 版本执行 `pnpm install --frozen-lockfile` 和 `pnpm run release:check`（typecheck → lint → 关键冒烟门禁 → Rust 格式检查）。冒烟门禁运行 `pnpm test:e2e --gate=release`，覆盖 8 个测试文件，包括一条完整浏览器制作与阅读流程、生产恢复与重放、无服务 CLI/导出/备份、CLI 启动、配置和发布保护；使用隔离书库，不调用真实 AI。完整回归可按需运行 `pnpm test:full`。同次推送的多个标签若指向同一提交只测一次；普通分支推送及标签删除不运行测试。任何检查失败都会阻止本次推送，临时 worktree 随后删除；本地未提交修改不会混入检查。标签所在提交必须包含 `release:check` 脚本。可单独运行 `pnpm run release:check` 检查当前目录，但发布 hook 始终重新核对实际标签提交。
+在推送标签的本地仓库或其关联 worktree 中，对干净候选运行 `pnpm release:check`。它核对固定版本、安装锁定依赖，依次执行类型检查、lint、发布冒烟和 Rust 格式检查。推送 `v*` 标签时，hook 按标签提交逐一核对本地通过记录。完整 SHA、检查脚本和工具环境一致时复用结果，否则在隔离 worktree 中重新检查。失败会阻止推送。普通分支、其他标签和删除标签不触发。
 
-hook 是每个克隆的本地配置，不能约束网页创建标签、其他未安装 hook 的克隆或 `git push --no-verify`。正式标签应从已启用 hook 的 Unix 开发环境推送；GitHub 不会补跑共享测试，仍检查两个平台的原生 Rust 测试与最终安装资源。
+hook 是每个克隆的本地配置，不能约束网页创建标签、其他未安装 hook 的克隆或 `git push --no-verify`。正式标签应从已启用 hook 的 Unix 开发环境推送。GitHub 不会补跑这些本地检查。
 
-手动运行或匹配路径的 pull request 只上传 Actions artifacts，不创建 Release。推送 `vX.Y.Z` 正式版本标签后，两个安装包全部构建并检查成功才创建草稿、上传安装包和 `SHA256SUMS.txt`，最后自动公开发布。发布失败可重新运行并继续未发布的草稿；已公开的版本不会覆盖。暂不接受预发布标签。
+手动构建复用同一提交的 Main CI，再执行两平台原生测试、打包和冒烟。签核后推送 `vX.Y.Z`，工作流核对并发布已验收的安装包和 `SHA256SUMS.txt`。完整流程见 [AGENTS.md](../AGENTS.md#发布)。
 
 发布前将 `package.json`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.toml` 的版本更新为同一个 `X.Y.Z`，同步 `src-tauri/Cargo.lock` 中的本应用版本，并提交源码。然后推送对应标签，例如当前版本：
 
