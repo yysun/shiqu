@@ -79,13 +79,15 @@ jobs:
           if-no-files-found: ignore
 
   native:
-    name: Native source / ${{ matrix.os }}
+    name: Native source / ${{ matrix.os }} ${{ matrix.arch }}
     needs: scope
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.scope.outputs.native != 'false' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.scope.outputs.native != 'false' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        include:
+          - {os: macos-15, arch: arm64}
+          - {os: windows-2022, arch: x64}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -121,14 +123,18 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            src-tauri/target
+            src-tauri/target/debug
           key: native-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('src-tauri/Cargo.lock', 'pnpm-lock.yaml', '.nvmrc') }}
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Native source tests without bundle preparation
         env:
           TAURI_CONFIG: '{"bundle":{"resources":[]},"build":{"frontendDist":["../desktop/index.html"]}}'
-        # 此用例验证已准备的安装包资源，保留在发布构建的完整 cargo test 中。
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --skip config::tests --skip runtime::tests::desktop_uses_verified_bundle_and_ignores_saved_system_path
+          ARCH: ${{ matrix.arch }}
+        # 验证实际架构，包内运行时由候选构建单独测试。
+        run: |
+          test "$(node -p process.arch)" = "$ARCH"
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --skip config::tests --skip runtime::tests::desktop_uses_verified_bundle_and_ignores_saved_system_path
   checks:
     name: Shared checks
     needs: [scope, javascript, native]
@@ -139,7 +145,7 @@ jobs:
         env:
           JS_RESULT: ${{ needs.javascript.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
-          NATIVE_REQUIRED: ${{ github.event_name == 'pull_request' && needs.scope.outputs.native != 'false' }}
+          NATIVE_REQUIRED: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && needs.scope.outputs.native != 'false' }}
         run: |
           test "$JS_RESULT" = success
           if [ "$NATIVE_REQUIRED" = true ]; then

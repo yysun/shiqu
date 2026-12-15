@@ -60,11 +60,12 @@
 1. 一次核对上一标签、远端 main、目标版本是否已占用、推送和工作流权限。合并询问尚缺的候选构建和真实生成授权，已有授权不重复问。正式发布仍须对具体候选签核。
 2. 同步 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 中 `shiqu-desktop` 的版本，更新 `CHANGELOG.md`。书库格式变化时补充用户指南的升级说明。按「检查」验证后提交到 main 并推送。
 3. 等 Main CI 时，按 `.tests/changes/SUITE.md` 整理改动用例和签核范围。安排未参与实现的独立会话准备隔离书库、上一版样本和受控回执。用推送标签的本地仓库或其关联 worktree，检出对应提交，确认工作区干净后执行 `nvm use` 和 `pnpm install --frozen-lockfile`。获准构建桌面后，在该检出先运行一次 `pnpm desktop:prepare`，避免原生测试缺少运行时。准备工作不计为候选验收。
-4. Main CI 失败就修复、提交、再等。通过的提交为候选，记下完整 SHA。签核期间只允许追加 `.tests/` 提交。其他改动产生新候选，签核范围内的用例重跑。
+4. main 推送和 PR 在 `native: true` 时均要求 macOS arm64、Windows x64 的 Rust 格式与源码测试通过。Main CI 失败就修复、提交、再等。通过的提交为候选，记下完整 SHA。签核期间只允许追加 `.tests/` 提交。其他改动产生新候选，签核范围内的用例重跑。
 
 ### 并行验收
 
 - 经维护者同意，main 推送的 Main CI 通过后立即在 main 手动运行 `desktop-release`。确认 `headSha` 与候选一致，并在运行摘要核对复用的 Main CI 链接，再推送后续测试记录。若提前触发，等同一提交的推送检查通过后重跑失败的核验任务，不另开一轮手动 CI。同一候选已有手动构建时跟踪原运行或复用经核验的成功构件。
+- 核对候选构建摘要里的原生检查来源。各平台只复用同一 SHA、同次尝试、相同平台和架构均已核验的格式与源码测试。证据不足的平台补跑格式和自动原生测试。两个平台始终验证包内运行时和安装包冒烟，本地回归保留完整原生测试。
 - 安装包构建期间，独立验收会话在干净候选运行 `pnpm test:regression`。C004 在范围内时改用 `pnpm test:regression --models`，保障与受控模型共有的文件只跑一次。其余专项检查另行运行。同机重负载和端口测试错开。
 - 核对 `release:check` 输出的 `Recorded successful release:check`、候选完整 SHA 和复用链接。类型检查和 lint 须在最近一次 main 推送的同次尝试中均通过。macOS 上只有 `Release smoke coverage (macOS)` 也通过时才复用冒烟。Rust 格式检查仍在本机执行。`test:full` 只复用该提交已核验的完整模式文件。缺证据时自动在本地补跑，核对本地与复用文件的并集覆盖全套。
 - 按 `.data/regression/<运行号>/run.json` 逐关登记结果、来源、耗时和证据。失败或中断后先排查环境，在原检出运行 `pnpm test:regression --retry`，沿用原模型范围，重跑失败、未完成或日志无效的阶段。保留原始失败记录。候选、工具或范围变化时重新开始。

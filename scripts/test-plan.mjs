@@ -98,6 +98,8 @@ export function changeScope(files,metadata=loadMetadata()){
   if(documentation(file))continue;
   code=true;
   const test=metadata.tests.find(entry=>entry.file===file);
+  // 配置测试虽按需执行，修改其所在的 Rust 源文件仍需编译并运行自动原生测试。
+  if(test?.level==='native')native=true;
   if(test){selectTest(test);if(test.suite==='books')selected.add('books');reasons.push(file);continue;}
   const consumers=metadata.tests.filter(entry=>entry.covers.includes(file));
   if(directInput.test(file)&&consumers.length){consumers.forEach(selectTest);if(consumers.some(entry=>entry.suite==='books'))selected.add('books');reasons.push(file);continue;}
@@ -124,7 +126,7 @@ export function createRelatedPlan(files,consumers,metadata=loadMetadata(),{platf
  const deferredByCost=entries.filter(entry=>!entry.manualOnly&&entry.level!=='native'&&entry.level!=='browser-e2e'&&supported(entry,platform)&&!changedTests.has(entry.file)&&entry.cost!=='fast').map(entry=>entry.file);
  const manualOnly=entries.filter(entry=>entry.manualOnly&&supported(entry,platform)).map(entry=>entry.file);
  const books=entries.some(entry=>changedTests.has(entry.file)&&entry.suite==='books');
- const native=entries.some(entry=>entry.level==='native'&&!entry.manualOnly)||files.some(file=>file.startsWith('src-tauri/')&&!metadata.tests.some(entry=>entry.file===file&&entry.manualOnly));
+ const native=entries.some(entry=>entry.level==='native'&&!entry.manualOnly)||files.some(file=>file.startsWith('src-tauri/'));
  const hints=[];
  if(deferredBrowser.length)hints.push(`浏览器用例请运行 pnpm test:e2e --files ${deferredBrowser.join(' ')}`);
  const manualGroups=new Set(manualOnly.flatMap(file=>metadata.tests.find(entry=>entry.file===file)?.groups||[]));

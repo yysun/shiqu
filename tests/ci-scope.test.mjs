@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {changeScope,detectScope} from '../scripts/ci-scope.mjs';
-import {createPlan,fullScope,validScope} from '../scripts/test-plan.mjs';
+import {createPlan,createRelatedPlan,fullScope,validScope} from '../scripts/test-plan.mjs';
 import {loadMetadata} from '../scripts/test-metadata.mjs';
 
 const files=plan=>plan.tests.map(test=>test.file);
@@ -46,6 +46,9 @@ test('known sources and scripts map to their domains instead of the unknown-file
 });
 test('native, shared schemas and uncertain changes retain scoped safeguards',()=>{
  for(const file of ['src-tauri/src/runtime.rs','server/system-settings.ts','lib/system-settings.ts'])assert.ok(changeScope([file]).native,file);
+ const config=createPlan(changeScope(['src-tauri/src/config.rs']));
+ assert.ok(config.native&&config.manualOnly.includes('src-tauri/src/config.rs'));
+ assert.ok(createRelatedPlan(['src-tauri/src/config.rs'],[]).native);
  for(const file of ['package.json','pnpm-lock.yaml','.nvmrc','.npmrc','tsconfig.json','.github/workflows/main-ci.yml','.github/workflows/desktop-release.yml','server/new-feature.ts','tests/fixtures/startup_pty.py','tests/fixtures/story-discovery-preview.mjs','tests/unregistered.test.mjs']){
   const scope=changeScope([file]);assert.ok(scope.native&&!scope.full,file);
   for(const group of ['safety','startup','tooling'])assert.ok(scope.groups.includes(group),file+' -> '+group);
@@ -164,8 +167,15 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  for(const result of ['failure','skipped','cancelled']){
   assert.equal(enabled(releaseWorkflow,'build',{event_name:'workflow_dispatch'},{checks:{result}}),false);
  }
- assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{}}}),'scope failure requests native coverage');
- assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{native:'true'}}}));
+ const required=job(ci,'checks').match(/NATIVE_REQUIRED: \$\{\{ (.+) \}\}/)[1];
+ const aggregateRequires=new Function('github','needs',`return (${required});`);
+ for(const [event_name,ref,eligible] of [['pull_request','refs/pull/1/merge',true],['push','refs/heads/main',true],['push','refs/heads/topic',false],['workflow_dispatch','refs/heads/main',false]]){
+  for(const native of ['true','false',undefined]){
+   const github={event_name,ref},scope={scope:{outputs:{native}}},expected=eligible&&native!=='false';
+   assert.equal(enabled(ci,'native',github,scope),expected);
+   assert.equal(aggregateRequires(github,scope),expected);
+  }
+ }
  const shell=job(ci,'checks').split('        run: |\n')[1].split('\n').map(line=>line.replace(/^ {10}/,'')).join('\n');
  for(const [js,native,required,success] of [['success','skipped','false',true],['success','success','true',true],['success','failure','true',false],['success','skipped','true',false],['failure','success','true',false],['cancelled','skipped','false',false]]){
   const result=spawnSync('bash',['-e','-c',shell],{env:{...process.env,JS_RESULT:js,NATIVE_RESULT:native,NATIVE_REQUIRED:required},stdio:'pipe'});assert.equal(result.status===0,success,`${js}/${native}/${required}`);
@@ -177,6 +187,22 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  assert.doesNotMatch(job(ci,'javascript'),/--gate=release|pnpm (?:run )?release:smoke/);
  assert.doesNotMatch(job(ci,'javascript'),/--full|playwright install/);
  assert.match(job(ci,'native'),/"resources":\[\]/);assert.match(job(ci,'native'),/"frontendDist":\["\.\.\/desktop\/index\.html"\]/);assert.doesNotMatch(job(ci,'native'),/desktop:prepare|desktop:build|scripts\/desktop-node/);
+ const nativeJob=job(ci,'native'),build=job(releaseWorkflow,'build');
+ assert.ok(nativeJob.includes('Native source / ${{ matrix.os }} ${{ matrix.arch }}'));
+ for(const [os,arch] of [['macos-15','arm64'],['windows-2022','x64']]){
+  assert.ok(nativeJob.includes(`{os: ${os}, arch: ${arch}}`));
+  assert.ok(job(releaseWorkflow,'checks').includes(`Native source / ${os} ${arch}`));
+ }
+ for(const step of ['Check Rust formatting','Native source tests without bundle preparation']){
+  assert.ok(nativeJob.includes('name: '+step)&&job(releaseWorkflow,'checks').includes('step("'+step+'")'));
+ }
+ assert.ok(build.includes('REUSE_NATIVE: ${{ needs.checks.outputs[matrix.platform] }}'));
+ assert.match(build,/if: env.REUSE_NATIVE != 'true'\s+run: cargo fmt/);
+ const cache=workflow=>workflow.match(/path: \|\s+~\/\.cargo\/registry\s+~\/\.cargo\/git\s+src-tauri\/target\/debug\s+key: native-.+/)[0];
+ assert.equal(cache(build),cache(nativeJob));
+ assert.match(build,/actions\/cache\/restore@v6/);
+ assert.equal(build.match(/desktop:smoke/g).length,2);
+ assert.ok(build.indexOf('node scripts/desktop-node.mjs')<build.indexOf('cargo test'));
  assert.match(job(releaseWorkflow,'build'),/cargo test --manifest-path src-tauri\/Cargo\.toml --locked --lib -- --skip config::tests/);assert.match(job(releaseWorkflow,'build'),/toolchain: 1.93.0/);assert.match(job(ci,'native'),/toolchain: 1.93.0/);
 });
 
