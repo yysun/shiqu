@@ -43,7 +43,7 @@ async function until(check,ms=6000){
  while(Date.now()<deadline){const value=await check();if(value)return value;await delay(15);}
  throw Error('condition timed out');
 }
-function desktopBridge(f,directory,port){
+function desktopBridge(f,directory,port,settings={},settingsFile){
  const desktop=new URL('../server/desktop.ts',import.meta.url).href;
  const program=`const {runDesktopControl}=await import(${JSON.stringify(desktop)});await runDesktopControl(process.argv[1]);`;
  const child=spawn(process.execPath,['--input-type=module','-e',program,f.root],{cwd:f.root,env:f.env,stdio:['pipe','pipe','pipe']});
@@ -52,7 +52,7 @@ function desktopBridge(f,directory,port){
  child.stdout.on('data',chunk=>{output+=chunk;});child.stderr.on('data',chunk=>{errors+=chunk;});
  f.defer(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exit;});
  const send=value=>child.stdin.write(JSON.stringify(value)+'\n');
- send({action:'start',settings:{nodePath:process.execPath,dataDirectory:directory,port,internetEnabled:false,cloudflaredPath:'',provider:'readonly',textModel:'test-text',imageModel:'test-image',codexPath:'',codexModel:'',codexHome:''}});
+ send({action:'start',settingsFile,settings:{nodePath:process.execPath,dataDirectory:directory,port,internetEnabled:false,cloudflaredPath:'',provider:'readonly',textModel:'test-text',imageModel:'test-image',codexPath:'',codexModel:'',codexHome:'',...settings}});
  const frames=()=>output.trimEnd().split('\n').map(line=>{try{return JSON.parse(line);}catch{return {};}});
  const wait=async predicate=>{try{return await until(()=>frames().find(predicate));}catch(error){throw Error(output+errors,{cause:error});}};
  return {child,exit,send,wait};
@@ -162,7 +162,7 @@ test('attached desktop drains an active model request and distinguishes force st
  }
 });
 
-async function gatedWorker(f,directory){
+async function managedWorker(f,directory,block=''){
  const module=name=>new URL('../'+name,import.meta.url).href;
  const root=f.root,environment={...f.env,SHIQU_AI_PROVIDER:'readonly'};
  const gate=path.join(root,'release-worker'),entered=path.join(root,'worker-active');
@@ -172,15 +172,40 @@ async function gatedWorker(f,directory){
   const {LocalBooks}=await import(${JSON.stringify(module('server/local-books.ts'))});
   const {libraryFixture}=await import(${JSON.stringify(module('tests/fixtures/story-library.mjs'))});
   const {runCliServiceProcess}=await import(${JSON.stringify(module('server/cli-service.ts'))});
+  const path=await import('node:path');
+  const {encoded}=await import(${JSON.stringify(module('tests/fixtures/images.mjs'))});
+  const localFetch=globalThis.fetch;
+  globalThis.fetch=async(url,init)=>{
+   if(new URL(url).hostname==='127.0.0.1')return localFetch(url,init);
+   if(String(url).startsWith('https://api.openai.com/v1/images/')&&new Headers(init.headers).get('authorization')==='Bearer fixture-image-key'){
+    await writeFile(path.join(root,'drawn'),'1',{flag:'a'});
+    return Response.json({data:[{b64_json:encoded}]});
+   }
+   throw Error('TEST_EXTERNAL_NETWORK_DISABLED');
+  };
   const [root,directory,entered,gate]=process.argv.slice(1),{book}=libraryFixture();
-  LocalBooks.prototype.book=async()=>{await writeFile(entered,'');while(!await access(gate).then(()=>true,()=>false))await delay(20);return book;};
+  async function waitForRelease(){
+   await writeFile(entered,'');
+   while(!await access(gate).then(()=>true,()=>false))await delay(20);
+  }
+  LocalBooks.prototype.book=async()=>{if(${block==='books'})await waitForRelease();return book;};
+  if(${block==='leave'}){
+   const {ReaderProductionCoordinator}=await import(${JSON.stringify(module('server/reader-production.ts'))});
+   const original=ReaderProductionCoordinator.prototype.leave;
+   ReaderProductionCoordinator.prototype.leave=async function(...args){await waitForRelease();return original.apply(this,args);};
+  }
   await runCliServiceProcess(root,directory);
  `;
  const worker=spawn(process.execPath,['--input-type=module','-e',program,root,directory,entered,gate],{cwd:root,env:environment,stdio:['ignore','ignore','pipe']});
  const workerExit=once(worker,'exit');
  f.defer(async()=>{if(worker.exitCode===null&&worker.signalCode===null)worker.kill('SIGKILL');await workerExit;});
  const owner=await until(()=>{const record=desktopOwner(directory);return record?.service&&record;});
- const call=args=>callCliService(root,directory,args,root,environment);
+ const call=(args,input,signal)=>callCliService(root,directory,args,root,environment,input,signal);
+ return {owner,worker,workerExit,call,entered,gate};
+}
+
+async function gatedWorker(f,directory){
+ const {owner,worker,workerExit,call,entered,gate}=await managedWorker(f,directory,'books');
  const accepted=call(['books','contents','zhuangzi']);void accepted.catch(()=>{});
  await until(()=>access(entered).then(()=>true,()=>false));
  async function waitForFence(){
@@ -190,6 +215,122 @@ async function gatedWorker(f,directory){
  }
  return {owner,worker,workerExit,accepted,call,waitForFence,release:()=>writeFile(gate,'')};
 }
+
+async function activeStory(t,untilStage='reviewed',block=''){
+ const f=await startupFixture(t),directory=path.join(f.root,'active-story');
+ const model=await productionFixture(t,'local');await model.stop();
+ const gate=Promise.withResolvers(),models=[];
+ const http=createServer(async(req,res)=>{
+  try{
+   let body='';for await(const chunk of req)body+=chunk;
+   models.push(JSON.parse(body).model);
+   if(models.length===1)await gate.promise;
+   const response=await model.options.transport(req.url,{body});
+   res.end(await response.text());
+  }catch{res.writeHead(500).end();}
+ });
+ http.listen(0,'127.0.0.1');await once(http,'listening');
+ t.after(()=>{gate.resolve();http.closeAllConnections();http.close();});
+ const settings={provider:'local',imageProvider:'openai',providerConfigured:true,localModel:'cli-model',localModelBaseUrl:'http://127.0.0.1:'+http.address().port+'/v1'};
+ const store=f.store();store.save(settings,{provider:'openai',value:'fixture-image-key'});
+ const {owner,worker,workerExit,call,entered,gate:releaseWorker}=await managedWorker(f,directory,block);
+ const story=libraryFixture().stories[0],input={...selection,length:3,source:story.source,storyTitle:story.title};
+ const create=async()=>(await call(['stories','create','--no-intake'],input)).session.id;
+ const id=await create(),second=await create();
+ const run=(id,signal)=>call(['run',id,'--until',untilStage,'--timeout','20'],undefined,signal);
+ const controller=new AbortController(),first=run(id,controller.signal);void first.catch(()=>{});
+ await Promise.race([until(()=>models.length),first.then(r=>assert.fail('提前结束 '+r.reason))]);
+ store.save({localModel:'desktop-model'});store.close();
+ const attach=port=>desktopBridge(f,directory,port,settings,f.locations.settings);
+ return {directory,owner,worker,workerExit,call,id,second,first,run,controller,attach,models,model,gate,entered,releaseWorker,drawn:path.join(f.root,'drawn')};
+}
+
+test('desktop opens the reader during a managed CLI story run', {timeout:30000},async t=>{
+ const {directory,owner,worker,workerExit,call,id,second,first,run,attach,models,model,gate,drawn}=await activeStory(t);
+ // 首次端口冲突不能取消任务，也不能把短时服务变成常驻服务。
+ const occupied=createServer();
+ occupied.listen(0,'127.0.0.1');await once(occupied,'listening');
+ const port=occupied.address().port;
+ try{
+  const failed=attach(port);
+  assert.match((await failed.wait(frame=>frame.error)).error,/端口已被占用/);
+  assert.deepEqual(desktopOwner(directory),owner);
+ }finally{await new Promise(resolve=>occupied.close(resolve));}
+ const queued=call(['stories','list']);void queued.catch(()=>{});
+ const bridge=attach(port);
+ const live=await bridge.wait(frame=>frame.running||frame.error);
+ assert.equal(live.error,undefined);assert.equal(live.attached,true);assert.equal(live.pid,worker.pid);
+ assert.equal(desktopOwner(directory).id,owner.id);assert.equal(desktopOwner(directory).service.url,owner.service.url);
+ assert.equal((await fetch(live.url)).status,200);
+ const sessions=live.url+'/api/reader/sessions';
+ assert.equal((await fetch(sessions)).status,200);
+ assert.equal((await (await fetch(sessions+'/'+id)).json()).id,id);
+ assert.deepEqual(models,['cli-model']);
+ await assert.rejects(run(id),{code:'CONFLICT'});
+ gate.resolve();
+ assert.equal((await first).reason,'reviewed');
+ assert.equal((await queued).length,2);
+ const saved=await call(['stories','get',id]);
+ assert.equal(saved.lifecycle.review,'approved');
+ const reader=await (await fetch(sessions+'/'+id)).json();
+ assert.equal(reader.cliHold,true);
+ assert.equal(reader.lifecycle.continuation,true);
+ assert.equal(saved.story.pages.filter(page=>page.image).length,0);
+ assert.equal((await run(second)).reason,'reviewed');
+ assert.ok(models.length>2);assert.ok(models.slice(1).every(name=>name==='desktop-model'));
+ assert.equal(model.control.reviews.length,2);
+ await assert.rejects(access(drawn),{code:'ENOENT'});
+ const completed=await call(['run',second,'--until','completed','--timeout','12']);
+ assert.equal(completed.reason,'completed');
+ assert.equal(completed.session.story.pages.filter(page=>page.image).length,3);
+ assert.equal(await readFile(drawn,'utf8'),'111');
+ assert.equal((await fetch(sessions)).status,200);
+ bridge.send({action:'shutdown'});
+ assert.equal((await bridge.exit)[0],0);assert.equal((await workerExit)[0],0);
+});
+
+test('interrupting an adopted CLI run leaves the desktop transport and scheduler available', {timeout:30000},async t=>{
+ const {attach,controller,first,gate,run,second,workerExit}=await activeStory(t);
+ const bridge=attach(await freeStartupPort());
+ const live=await bridge.wait(frame=>frame.running||frame.error);
+ assert.equal(live.running,true);
+ controller.abort();
+ await assert.rejects(first,{code:'INTERRUPTED'});
+ gate.resolve();
+ assert.equal((await run(second)).reason,'reviewed');
+ assert.equal((await fetch(live.url+'/api/reader/sessions')).status,200);
+ bridge.send({action:'shutdown'});
+ assert.equal((await bridge.exit)[0],0);assert.equal((await workerExit)[0],0);
+});
+
+test('desktop never adopts an interrupted run while it is leaving the story', {timeout:30000},async t=>{
+ const {attach,first,controller,entered,releaseWorker,workerExit}=await activeStory(t,'reviewed','leave');
+ controller.abort();
+ await until(()=>access(entered).then(()=>true,()=>false));
+ const bridge=attach(await freeStartupPort());
+ // 控制台第一次心跳前原命令仍在收尾，已中断的应用不能被发布。
+ const frame=await bridge.wait(frame=>frame.running||frame.error||frame.state==='starting');
+ assert.equal(frame.state,'starting');
+ await writeFile(releaseWorker,'');
+ await assert.rejects(first,{code:'INTERRUPTED'});
+ const live=await bridge.wait(frame=>frame.running||frame.error);
+ assert.equal((await fetch(live.url+'/api/reader/sessions')).status,200);
+ bridge.send({action:'shutdown'});
+ assert.equal((await bridge.exit)[0],0);assert.equal((await workerExit)[0],0);
+});
+
+test('desktop drains a full CLI run adopted during an unfinished step', {timeout:30000},async t=>{
+ const {attach,first,gate,workerExit,worker,directory}=await activeStory(t,'completed');
+ const bridge=attach(await freeStartupPort());
+ assert.equal((await bridge.wait(frame=>frame.running)).pid,worker.pid);
+ bridge.send({action:'stop',requestId:37});
+ assert.deepEqual(await bridge.wait(frame=>frame.stopReply===37),{stopReply:37,accepted:true,draining:true});
+ await assert.rejects(first,error=>error.code==='INTERRUPTED'&&error.details.resumesAfterRestart);
+ assert.equal(worker.exitCode,null);
+ gate.resolve();
+ assert.equal((await bridge.exit)[0],0);assert.equal((await workerExit)[0],0);
+ assert.equal(desktopOwner(directory),undefined);
+});
 
 test('desktop enables the reader in the same CLI worker after accepted work finishes', {timeout:25000},async t=>{
  const f=await startupFixture(t),directory=path.join(f.root,'shared-worker'),port=await freeStartupPort();

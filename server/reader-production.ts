@@ -148,8 +148,8 @@ export class ReaderProductionCoordinator implements ReaderProduction{
    for(const row of held)this.cliScopes.set(row.session_id,{active:false,permission:'none'});
   }
   this.queue=new ProductionQueue(database,{
-   targetSessionId:options.targetSessionId,
-   ownsJob:options.portraitOnly?job=>job.kind!==landscapePrintKind:undefined,
+   get targetSessionId(){return options.targetSessionId;},
+   ownsJob:job=>!options.portraitOnly||job.kind!==landscapePrintKind,
    limits:{search:1,text:1,image:options.imageWorkers??3,landscape:1},now:this.clock,leaseMs:options.leaseMs,
    canRun:job=>this.canRun(job),canClaim:(db,job,now)=>!this.dispatchPaused&&this.checkDispatch(db,job,now)==='allow',resumeInterrupted:job=>this.resumeInterrupted(job),onSettled:()=>{for(const id of this.jobProviders.keys())if(!this.queue.tasks.has(id))this.jobProviders.delete(id);this.wake();},
    // 暂停、删除的故事不派发。DAG 任务按节点故障独立阻断。
@@ -174,6 +174,13 @@ export class ReaderProductionCoordinator implements ReaderProduction{
   if(options.autoStart!==false)this.start();
  }
  start(){if(this.enabled||this.stopping||this.closed)return;this.enabled=true;this.timer=setInterval(()=>this.wake(),this.options.tickMs||1000);this.timer.unref();this.wake();}
+ // 仅解除临时进程的调度范围。每篇故事的权限、已领取的任务和原有等待仍由同一个协调器维护。
+ enableDesktop(){
+  this.options.targetSessionId=undefined;
+  this.options.portraitOnly=false;
+  this.options.stopBeforeImages=false;
+  this.wake();
+ }
  // CLI 的保存和有限运行共享生产调度器；横图沿用独立的读者授权。
  private cliBlocks(job:ProductionJob){
   const scope=this.cliScopes.get(job.session_id);

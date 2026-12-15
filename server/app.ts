@@ -56,11 +56,11 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
  const storySearch=applicationStorySearch(options.root,options.dataDirectory,()=>localBooks,transport,vectors);
  const localBooks:LocalBooks=new LocalBooks(options.root,storySearch,options.dataDirectory);
  const cache=new StoryDiscoveryCache(media),create=(variables:Variables)=>withLocalBooks(createReaderProvider(variables,media,transport),localBooks,media,cache,storySearch,transport,fetchPage);
- const generation=options.generation||(options.providerVariables?liveReaderProvider(options.variables||{},options.providerVariables,create):create(options.variables||{}));
+ const liveVariables=()=>options.providerVariables?options.providerVariables():options.variables||{};
+ const generation=options.generation||(options.providerVariables?liveReaderProvider(options.variables||{},liveVariables,create):create(options.variables||{}));
  const imageWorkers=configuredImageWorkers(options.variables?.SHIQU_IMAGE_WORKERS);
  let retainedLegacyArt:Set<string>|undefined;
  // 模型快照服务只在由设置构造提供方时启用；测试等直接注入的提供方沿用其自身，不按快照重建。
- const liveVariables=()=>options.providerVariables?options.providerVariables():options.variables||{};
  const textVariables=()=>{const variables=liveVariables();return {...variables,SHIQU_AI_PROVIDER:variables.SHIQU_AI_PROVIDER||'gemini',SHIQU_IMAGE_PROVIDER:''};};
  const textProvider=options.generation?undefined:liveReaderProvider(textVariables(),textVariables,create);
  const snapshots:SnapshotService|undefined=options.generation?undefined:{
@@ -78,6 +78,13 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
   return work.finally(()=>{active--;if(cancel)cancels.delete(cancel);});
  }
  const services:Services={trackWork,db:local.db,database:local.database,media,variables:options.variables||{},ownerId:localOwnerId,localBooks,transport:transport,generation,textGeneration:textProvider,production,commandOnly:options.commandOnly};
+ // 已派发的工作保留捕获的提供方，后续任务和快照只从桌面配置读取。
+ function enableDesktop(config:Pick<typeof options,'variables'|'providerVariables'|'snapshotVariables'>){
+  options.variables=services.variables=config.variables||{};
+  options.providerVariables=config.providerVariables;
+  options.snapshotVariables=config.snapshotVariables;
+  production?.enableDesktop();
+ }
  const api=createApi(services),publicDirectory=path.resolve(options.root,'dist/client');
  let closed=false,closing:Promise<void>|undefined;
  function pauseMaintenance(otherWork:()=>boolean){
@@ -102,7 +109,7 @@ export function createApplication(options:{root:string;dataDirectory:string;clas
   if(maintenance||shutdown.signal.aborted)return Promise.resolve(Response.json({error:'正在处理书库维护，请稍候。'},{status:503}));
   return trackWork(work());
  }
- return {services,pauseMaintenance,drainForStop,interruptWork,handleApi,get generating(){return production?.busy??false;},startGeneration:()=>production?.start(),stopGeneration:()=>production?.stop(),close(){
+ return {services,enableDesktop,pauseMaintenance,drainForStop,interruptWork,handleApi,get generating(){return production?.busy??false;},startGeneration:()=>production?.start(),stopGeneration:()=>production?.stop(),close(){
   if(closed)return closing;
   production?.stop();closed=true;
   if(!production?.busy){void production?.close();local.close();return;}

@@ -15,6 +15,8 @@ import {createHttpServer} from './http.ts';
 import {desktopAccess} from './desktop-access.ts';
 import {ensureLibraryReady,libraryUpgradeBackup} from './library-upgrade.ts';
 import {desktopOwner,desktopStopSucceeded,ownerProcessExists,ownDesktopData,recordDesktopStop} from './desktop-owner.ts';
+import type {ActiveCliRun} from './headless-cli.ts';
+import type {ModelSnapshot} from './provider-snapshot.ts';
 import {desktopServiceControl,requestDesktopService,serviceVersion,startCliService} from './cli-service.ts';
 import {canonicalPath} from './library-backup.ts';
 export {runCliServiceProcess} from './cli-service.ts';
@@ -50,27 +52,47 @@ export function desktopProviderConfiguration(settings:DesktopSettings,key:string
  const store=new SystemSettingsStore(settingsFile,settings.dataDirectory,{existingOnly:true});
  try{return {variables:effectiveProviderVariables(store,{}),locations:{settings:settingsFile,library:settings.dataDirectory}};}finally{store.close();}
 }
-export async function startDesktop(settings:DesktopSettings,key:string,root:string,options:{signal?:AbortSignal;onStatus?:(status:unknown)=>void;imageKey?:string;settingsFile?:string;transport?:typeof fetch;installAgentSkill?:boolean;existingCli?:Awaited<ReturnType<typeof startCliService>>}={}){
+export async function startDesktop(settings:DesktopSettings,key:string,root:string,options:{signal?:AbortSignal;onStatus?:(status:unknown)=>void;imageKey?:string;settingsFile?:string;transport?:typeof fetch;installAgentSkill?:boolean;existingCli?:Awaited<ReturnType<typeof startCliService>>;activeRun?:ActiveCliRun}={}){
  options.onStatus?.({running:false,phoneUrls:[],state:'upgrading'});
  const upgrade=ensureLibraryReady(settings.dataDirectory,root);
  const backup=upgrade?.backup||libraryUpgradeBackup(settings.dataDirectory);
  options.onStatus?.({running:false,phoneUrls:[],state:'starting',backup});
  const configuration=desktopProviderConfiguration(settings,key,options.imageKey||'',options.settingsFile);
  const release=options.existingCli?()=>{}:await ownDesktopData(settings.dataDirectory);
- const removeDiagnostics=installDiagnostics(settings.dataDirectory);
+ const borrowed=options.activeRun;
+ const removeDiagnostics=borrowed?.removeDiagnostics??installDiagnostics(settings.dataDirectory);
  let app:ReturnType<typeof createApplication>|undefined,server:ReturnType<typeof createHttpServer>|undefined,remoteServer:ReturnType<typeof createHttpServer>|undefined,tunnel:Awaited<ReturnType<typeof startDesktopTunnel>>|undefined;
  let cli=options.existingCli;
  let stopped:Promise<void>|undefined,monitor:ReturnType<typeof setInterval>|undefined,activated=false;
  const notReady=()=>Response.json({error:'书库服务尚未就绪。'},{status:503});
  const remote=desktopRemote(request=>activated?app!.handle(request):Promise.resolve(notReady()));
  async function close(listener:typeof server){if(!listener)return;await new Promise<void>(resolve=>{listener.close(()=>resolve());listener.closeAllConnections();});}
- function stop(closeCli=!options.existingCli){return stopped??=(async()=>{try{clearInterval(monitor);remote.revoke();app?.interruptWork();await Promise.all([tunnel?.stop(),stopCodexProcesses(),stopClaudeProcesses()]);await Promise.all([closeCli?cli?.close():undefined,close(remoteServer),close(server)]);await app?.close();if(!options.existingCli&&activated&&!process.exitCode)recordDesktopStop(settings.dataDirectory);}finally{recordDiagnostic(settings.dataDirectory,'service_stopped');removeDiagnostics();await release();}})();}
+ function stop(closeCli=!options.existingCli){return stopped??=(async()=>{
+  // 接入失败只拆除本次新增的监听和隧道，制作仍由原命令持有。
+  const ownsApplication=!borrowed||activated;
+  try{
+   clearInterval(monitor);remote.revoke();
+   if(ownsApplication)app?.interruptWork();
+   await Promise.all([tunnel?.stop(),...(ownsApplication?[stopCodexProcesses(),stopClaudeProcesses()]:[])]);
+   await Promise.all([closeCli?cli?.close():undefined,close(remoteServer),close(server)]);
+   if(ownsApplication)await app?.close();
+   if(!options.existingCli&&activated&&!process.exitCode)recordDesktopStop(settings.dataDirectory);
+  }finally{
+   if(ownsApplication){recordDiagnostic(settings.dataDirectory,'service_stopped');removeDiagnostics();}
+   await release();
+  }
+ })();}
  try{
   options.signal?.throwIfAborted();
   const providerSettings=configuration.locations?browserProviderSettings({variables:configuration.variables,live:true,ports:[settings.port],locations:configuration.locations,existingOnly:true}):undefined;
   const generationReady=!!providerSettings||providerReady(configuration.variables);
-  app=createApplication({root,dataDirectory:settings.dataDirectory,classicsSettings:options.settingsFile,variables:configuration.variables,providerVariables:providerSettings?()=>providerSettings.variables():undefined,snapshotVariables:providerSettings?snapshot=>providerSettings.variablesForSnapshot(snapshot):undefined,production:{autoStart:false},transport:options.transport});
-  const activate=()=>{activated=true;if(generationReady)app!.startGeneration();};
+  const providers={variables:configuration.variables,providerVariables:providerSettings?()=>providerSettings.variables():undefined,snapshotVariables:providerSettings?(snapshot:ModelSnapshot)=>providerSettings.variablesForSnapshot(snapshot):undefined};
+  app=borrowed?.application??createApplication({root,dataDirectory:settings.dataDirectory,classicsSettings:options.settingsFile,...providers,production:{autoStart:false},transport:options.transport});
+  const activate=()=>{
+   if(borrowed)app!.enableDesktop(providers);
+   activated=true;
+   if(generationReady)app!.startGeneration();
+  };
   const local=`http://127.0.0.1:${settings.port}`,phones=phoneUrls('0.0.0.0',settings.port);
   const access=desktopAccess(app.handle,{hosts:[new URL(local).host,`localhost:${settings.port}`,...phones.map(url=>new URL(url).host)]});
   const settingsAccess=withBrowserProviderSettings(app,providerSettings,access.handle);

@@ -114,7 +114,9 @@ const inputs={
  config:{command:'config set --input settings.json',input:{settings:{provider:'local',providerConfigured:true,localModel:'your-accepted-model-id',localModelBaseUrl:'http://127.0.0.1:11434/v1',imageProvider:null},expectedRevision:'from config get'},imageProvider:'Optional drawing provider (gemini|openai|codex). null follows a drawing-capable text provider and leaves text-only providers without drawing.',claudeApi:'Use provider:"claude-api" and claudeApiModel with a Claude Console key.',deepSeek:'Use provider:"deepseek" with a DeepSeek API key and optional deepSeekTextModel (default: deepseek-flash).',compatible:'Use provider:"local" for OpenAI-compatible text with a loopback Ollama address or a custom HTTPS Base URL. A compatible API key is optional and scoped to the saved URL.',key:'For API providers only: key:{provider:"openai"|"gemini"|"claude-api"|"deepseek"|"local",value:"secret"|null}, or a list for separate text/image providers; never pass a key in argv.'},
 };
 type Application=ReturnType<typeof createApplication>;
-type Context={host?:{directory:string;application?:Application;prepareCliGeneration?:()=>boolean;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
+// 只有获得派发权限的故事可交接。接入期间由命令持有应用，发布后由桌面负责关闭。
+export type ActiveCliRun={application:Application;removeDiagnostics:()=>void;adopted:boolean;pending?:Promise<void>};
+type Context={host?:{directory:string;application?:Application;offerRun?:(run?:ActiveCliRun)=>void;prepareCliGeneration?:()=>boolean;pauseForBackup?:()=>()=>void};serviceClient?:boolean;progress?:(line:string)=>void;cwd?:string;home?:string;generation?:ReaderProvider;localBooks?:LocalBooks;variables?:Record<string,string|undefined>;input?:unknown;signal?:AbortSignal;skill?:{transport?:typeof fetch;now?:()=>number};skillRuntime?:StartupSkillRuntime};
 function parse(args:string[]){return parseArgs({args,allowPositionals:true,strict:true,options:Object.fromEntries([
  ...['data-dir','from-data-dir','input','output','format','until','timeout','title','author','era','source-note','license','encoding','request-id','query','batch','index','scope','generation','auto-update','limit','cover','draft-id','work','hash','model','image'].map(k=>[k,{type:'string'}]),
  ...['json','brief','help','allow-unsigned','include-prompts','no-intake','refresh','automatic','copy-images','no-copy-images','draft','accept-rights','estimate','retry-failed','yes','paused'].map(k=>[k,{type:'boolean'}]),
@@ -316,6 +318,8 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  const running=command==='run'||command==='stories'&&action==='run',cardTask=command==='books'&&action==='cards'&&!v.estimate,indexTask=command==='books'&&action==='index',taskSignal=cardTask||indexTask,target=command==='run'?action:id;
  const until=value('until')||'completed',timeout=Number(value('timeout')||900);let timer:ReturnType<typeof setTimeout>|undefined;
  const abort=new AbortController(),shared=context.host?.application;
+ const offerRun=running&&!shared?context.host?.offerRun:undefined;
+ let activeRun:ActiveCliRun|undefined;
  let timedOut=false,runScope:CliStoryScope|undefined;
  let runOutcome:'restore'|'release'|'hold'='restore',resumesAfterRestart=false,dispatchGranted=false;
  const progress=context.progress||((line:string)=>{process.stderr.write(line);});
@@ -325,6 +329,8 @@ export async function executeHeadless(root:string,args:string[],context:Context=
  };
  // 用户中断或超时保留等待；服务停止中断的全量运行释放等待，重启后由调度器按原授权续跑。
  const interrupt=()=>{
+  // 先撤回接入资格。请求和离开故事都可能异步收尾，已中断的应用不能再交给桌面。
+  if(activeRun)offerRun?.();
   if(runScope){
    runScope.setPermission('none');
    // 只有已通过校验、获准派发的全量运行释放等待；校验前被停服中断时保留原等待。
@@ -332,7 +338,10 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    resumesAfterRestart=dispatchGranted&&!timedOut&&until==='completed'&&stopping;
    runOutcome=stopping&&!dispatchGranted?'restore':resumesAfterRestart?'release':'hold';
   }
-  if(!shared){app?.stopGeneration();void Promise.all([stopCodexProcesses(),stopClaudeProcesses()]);}
+  if(!shared&&!activeRun?.adopted&&!activeRun?.pending){
+   if(offerRun)app?.interruptWork();else app?.stopGeneration();
+   void Promise.all([stopCodexProcesses(),stopClaudeProcesses()]);
+  }
   abort.abort();
  };
  try{
@@ -362,7 +371,12 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    const store=new SystemSettingsStore(locations.settings,locations.library,{existingOnly:true});
    try{return snapshotCredentials(snapshot,effective,store);}finally{store.close();}
   }:undefined;
-  const application=shared||createApplication({root,dataDirectory:directory,classicsSettings:locations.settings,variables:effective,snapshotVariables:savedSnapshotVariables,transport,generation:context.generation,commandOnly:!running,production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'}});
+  // 可接入的应用自带停服信号，不能把它的网络请求永久绑定在这条命令的中断信号上。
+  const application=shared||createApplication({
+   root,dataDirectory:directory,classicsSettings:locations.settings,variables:effective,snapshotVariables:savedSnapshotVariables,
+   transport:offerRun?undefined:transport,providerVariables:offerRun?()=>effective:undefined,generation:context.generation,commandOnly:!running,
+   production:{autoStart:false,targetSessionId:running?target:undefined,portraitOnly:running,stopBeforeImages:running&&until!=='completed'},
+  });
   app=context.host?{...application,handle:request=>application.handle(request,true)}:application;
   if(running||taskSignal){
    if(!context.host){process.once('SIGINT',interrupt);process.once('SIGTERM',interrupt);}
@@ -472,6 +486,10 @@ export async function executeHeadless(root:string,args:string[],context:Context=
    if(abort.signal.aborted)throw new CliCommandError('INTERRUPTED','Run interrupted before dispatch.',130,{resumesAfterRestart:false});
    runScope?.setPermission(until==='completed'?'all':'text');dispatchGranted=true;
    timer=setTimeout(()=>{timedOut=true;interrupt();},timeout*1000);
+   if(offerRun){
+    activeRun={application,removeDiagnostics,adopted:false};
+    offerRun(activeRun);
+   }
    const viewerId=randomUUID();app.startGeneration();let snapshot=initial;
    try{
     while(!abort.signal.aborted){
@@ -582,15 +600,18 @@ export async function executeHeadless(root:string,args:string[],context:Context=
   if(running&&abort.signal.aborted&&!settled)throw new CliCommandError(timedOut?'TIMEOUT':'INTERRUPTED',timedOut?'Run timed out; saved checkpoints are retained.':'Run interrupted; saved checkpoints are retained.',timedOut?5:130,{resumesAfterRestart});
   throw error;
  }finally{
+  if(activeRun)offerRun?.();
   runScope?.finish(runOutcome);
   if(timer)clearTimeout(timer);process.off('SIGINT',interrupt);process.off('SIGTERM',interrupt);context.signal?.removeEventListener('abort',interrupt);
-  try{if(app&&!shared){
-   app.stopGeneration();abort.abort();
+  if(activeRun?.pending)await activeRun.pending;
+  try{if(app&&!shared&&!activeRun?.adopted){
+   if(offerRun)app.interruptWork();else app.stopGeneration();
+   abort.abort();
    // 短时服务按命令打开应用。等待故事卡或索引取消后完成清理，再允许下一条命令或桌面接入。
    if(taskSignal)await app.drainForStop(()=>false).settled;
    if(running)await Promise.all([stopCodexProcesses(),stopClaudeProcesses()]);
    await app.close();
-  }}finally{removeDiagnostics();await release();}
+  }}finally{if(!activeRun?.adopted)removeDiagnostics();await release();}
  }
 }
 export function cliFailure(error:unknown){

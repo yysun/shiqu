@@ -15,6 +15,7 @@ import type {HttpPeer} from './http.ts';
 import {desktopOwner,expectDesktopStop,ownerProcessExists,ownDesktopDataSync,publishDesktopOwner,recordDesktopStop} from './desktop-owner.ts';
 import {canonicalPath} from './library-backup.ts';
 import {canDispatchCliCommand,cliFailure,CliCommandError,executeHeadless,serviceStopReason} from './headless-cli.ts';
+import type {ActiveCliRun} from './headless-cli.ts';
 import type {createApplication} from './app.ts';
 import type {ReaderProvider} from '../lib/reader-provider.ts';
 import type {LocalBooks} from './local-books.ts';
@@ -73,6 +74,7 @@ export async function startCliService(root:string,directory:string,runtime:Runti
  if(!owner||owner.pid!==process.pid)throw Error('DATA_BUSY');
  const active=new Map<string,{controller:AbortController;finished:Promise<void>}>();
  let queue=Promise.resolve(),idle:ReturnType<typeof setTimeout>|undefined,closing:Promise<void>|undefined,url='',accepting=true,promoting=false;
+ let offered:ActiveCliRun|undefined;
  const busyBackup=()=>new CliCommandError('BACKUP_ACTIVE_TASKS','书库有正在进行的任务，请等当前步骤保存后再备份。');
  const pause=(except?:string)=>{
   if(!accepting)return;
@@ -134,7 +136,9 @@ export async function startCliService(root:string,directory:string,runtime:Runti
       const pauseForBackup=()=>{
        const resume=pause(id);if(!resume)throw busyBackup();return resume;
       };
-      const data=await executeHeadless(root,args,{cwd,input,host:{directory,application:runtime.application,prepareCliGeneration:runtime.prepareCliGeneration,pauseForBackup},signal:controller.signal,
+      const data=await executeHeadless(root,args,{cwd,input,signal:controller.signal,
+       host:{directory,application:runtime.application,prepareCliGeneration:runtime.prepareCliGeneration,pauseForBackup,
+        offerRun:runtime.managed?run=>{offered=run;}:undefined},
        progress:line=>send({progress:line}),generation:runtime.generation,localBooks:runtime.localBooks});
       send({data});
      }catch(error){send({failure:cliFailure(error)});}
@@ -163,20 +167,28 @@ export async function startCliService(root:string,directory:string,runtime:Runti
   await Promise.allSettled([...active.values()].map(item=>item.finished));
   await ended;
  })();
- // 启用阅读器前等自动服务已接收的命令收尾；失败恢复原进程及空闲计时。
- async function promote(start:(signal:AbortSignal)=>Promise<{application:Application;activate:()=>void;prepareCliGeneration?:()=>boolean}>,signal?:AbortSignal){
+ // 普通命令仍先收尾。制作已开始时借用原应用，发布成功后才转交关闭权。
+ async function promote(start:(signal:AbortSignal,run?:ActiveCliRun)=>Promise<{application:Application;activate:()=>void;prepareCliGeneration?:()=>boolean}>,signal?:AbortSignal){
   if(!runtime.managed||!accepting||closing)throw Error('DATA_BUSY');
   promoting=true;accepting=false;refreshIdle();
   const cancel=signal??new AbortController().signal;
+  const settled=Promise.withResolvers<void>();
   try{
-   while(active.size)await delay(50,undefined,{signal:cancel});
+   while(active.size&&!offered)await delay(50,undefined,{signal:cancel});
    cancel.throwIfAborted();
-   const handoff=await start(cancel);
+   const run=offered;
+   if(run)run.pending=settled.promise;
+   const handoff=await start(cancel,run);
    cancel.throwIfAborted();
    publishDesktopOwner(directory,{protocol,url},true);
    runtime.application=handoff.application;runtime.prepareCliGeneration=handoff.prepareCliGeneration;runtime.managed=undefined;
+   if(run)run.adopted=true;
    handoff.activate();
-  }finally{promoting=false;accepting=!closing;refreshIdle();}
+  }finally{
+   if(offered)offered.pending=undefined;
+   settled.resolve();
+   promoting=false;accepting=!closing;refreshIdle();
+  }
  }
  try{
   server.listen(0,localHost);await once(server,'listening');
@@ -211,11 +223,11 @@ export async function runCliServiceProcess(root:string,directory:string,runAffin
  async function enableReader(input:unknown,signal?:AbortSignal){
    let next:Desktop|undefined;
    try{
-    await service!.promote(async cancel=>{
+    await service!.promote(async (cancel,activeRun)=>{
      const {startDesktop,desktopStartRequest}=await import('./desktop.ts');
      const request=desktopStartRequest.parse(input);
      if(request.action!=='start'||canonicalPath(request.settings.dataDirectory)!==canonicalPath(directory))throw Error('DATA_BUSY');
-     next=await startDesktop({...request.settings,dataDirectory:directory},request.key,root,{signal:cancel,imageKey:request.imageKey,settingsFile:request.settingsFile,existingCli:service});
+     next=await startDesktop({...request.settings,dataDirectory:directory},request.key,root,{signal:cancel,imageKey:request.imageKey,settingsFile:request.settingsFile,existingCli:service,activeRun});
      return next;
     },signal?AbortSignal.any([signal,shutdown.signal]):shutdown.signal);
     desktop=next!;
