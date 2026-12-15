@@ -95,3 +95,37 @@ test('the tag must match all four version files before fetching release assets',
  assert.throws(()=>releaseTag('HEAD'));
  assert.throws(()=>execFileSync(process.execPath,['scripts/desktop-candidate.mjs','verify',commit,'v'+version+'-rc','unused'],{stdio:'pipe'}),e=>e.stderr.toString().includes('Tag must match'));
 });
+
+test('candidate packaging reuses only the latest successful main push and its own Shared checks attempt',t=>{
+ const dir=fixture(t);
+ const workflow=readFileSync('.github/workflows/desktop-release.yml','utf8');
+ const shell=workflow.split('\n  checks:\n')[1].split('\n  build:\n')[0].split('        run: |\n')[1].replace(/^ {10}/gm,'');
+ const push={id:42,run_attempt:2,path:'.github/workflows/main-ci.yml',repository:{full_name:repo},head_repository:{full_name:repo},head_sha:sha,head_branch:'main',event:'push',status:'completed',conclusion:'success'};
+ const shared={name:'Shared checks',head_sha:sha,status:'completed',conclusion:'success'};
+ // 执行工作流里的原始脚本，只替换两个只读 API。旧记录始终成功，不能掩盖新失败。
+ const stub=`function gh() {
+  [[ "$1" == api ]] || return 1
+  case "$2" in
+   "repos/$GITHUB_REPOSITORY/actions/workflows/main-ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1") echo "$RUNS";;
+   "repos/$GITHUB_REPOSITORY/actions/runs/42/attempts/2/jobs?per_page=100") echo "$JOBS";;
+   *) return 1;;
+  esac
+ }`
+ function check(runs,jobs=[shared],ref='refs/heads/main'){
+  execFileSync('bash',['-eo','pipefail','-c',stub+'\n'+shell],{stdio:'pipe',env:{
+   PATH:process.env.PATH,GITHUB_REPOSITORY:repo,GITHUB_SHA:sha,GITHUB_REF:ref,GITHUB_SERVER_URL:'https://github.com',
+   GITHUB_STEP_SUMMARY:dir('summary'),RUNS:JSON.stringify({workflow_runs:runs}),JOBS:JSON.stringify({jobs}),
+  }});
+ }
+ assert.throws(()=>check([]));
+ assert.throws(()=>check([push],[shared],'refs/heads/topic'));
+ for(const changes of [{event:'pull_request'},{event:'workflow_dispatch'},{head_sha:head},{head_branch:'topic'},{path:'other.yml'},{repository:{full_name:'fork/shiqu'}},{head_repository:{full_name:'fork/shiqu'}},{status:'in_progress',conclusion:null},{conclusion:'failure'},{conclusion:'cancelled'}]){
+  assert.throws(()=>check([{...push,...changes},push]));
+ }
+ for(const jobs of [[],[shared,shared],[{...shared,head_sha:head}],[{...shared,name:'JavaScript checks'}],[{...shared,conclusion:'skipped'}],[{...shared,conclusion:'failure'}]]){
+  assert.throws(()=>check([push],jobs));
+ }
+ assert.equal(existsSync(dir('summary')),false);
+ check([push]);
+ assert.match(readFileSync(dir('summary'),'utf8'),new RegExp('actions/runs/42/attempts/2.*'+sha));
+});

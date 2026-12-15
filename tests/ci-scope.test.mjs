@@ -129,7 +129,9 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  const needs={scope:{outputs:{native:'false'}},checks:{result:'success'},build:{result:'success'}};
  assert.match(ci,/name: Main CI/);assert.match(ci,/branches: \[main\]/);assert.match(ci,/pull_request:/);assert.match(ci,/workflow_dispatch:/);assert.match(ci,/workflow_call:/);
  assert.match(releaseWorkflow,/name: Desktop release/);assert.match(releaseWorkflow,/tags: \['v\*'\]/);assert.match(releaseWorkflow,/workflow_dispatch:/);assert.doesNotMatch(releaseWorkflow,/pull_request:|branches: \[main\]/);
- assert.match(job(releaseWorkflow,'checks'),/uses: \.\/\.github\/workflows\/main-ci\.yml/);
+ assert.doesNotMatch(releaseWorkflow,/uses: .*main-ci\.yml/);
+ assert.match(job(releaseWorkflow,'checks'),/actions: read/);
+ assert.doesNotMatch(job(releaseWorkflow,'checks'),/checkout@|pnpm|contents: write/);
  assert.match(job(releaseWorkflow,'build'),/needs: checks/);
  const publish=job(releaseWorkflow,'release');
  assert.doesNotMatch(publish,/needs:|desktop:build|cargo test|pnpm install/);
@@ -159,7 +161,9 @@ test('split CI and desktop release workflows keep their event gates and aggregat
  const tag={event_name:'push',ref:'refs/tags/v1.0.2',repository:'yysun/shiqu',event:{created:true}};
  assert.equal(enabled(releaseWorkflow,'release',{...tag,event:{created:false}}),false);
  assert.equal(enabled(releaseWorkflow,'release',{...tag,repository:'fork/shiqu'}),false);
- assert.equal(enabled(releaseWorkflow,'build',{event_name:'workflow_dispatch'},{checks:{result:'failure'}}),false);
+ for(const result of ['failure','skipped','cancelled']){
+  assert.equal(enabled(releaseWorkflow,'build',{event_name:'workflow_dispatch'},{checks:{result}}),false);
+ }
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{}}}),'scope failure requests native coverage');
  assert.ok(enabled(ci,'native',{event_name:'pull_request'}, {...needs,scope:{outputs:{native:'true'}}}));
  const shell=job(ci,'checks').split('        run: |\n')[1].split('\n').map(line=>line.replace(/^ {10}/,'')).join('\n');

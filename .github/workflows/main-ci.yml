@@ -1,4 +1,4 @@
-# PR、main 和手动运行影响检查；标签工作流可复用这些共享检查。
+# PR、main 和手动运行影响检查；桌面候选核对同一提交的 main 推送结果。
 # 原生源码检查纳入 Shared checks，安装包由 Desktop release 工作流构建。
 name: Main CI
 

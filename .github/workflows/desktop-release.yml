@@ -11,9 +11,44 @@ permissions:
 
 jobs:
   checks:
-    name: Shared checks
+    name: Verify Main CI
     if: ${{ github.event_name == 'workflow_dispatch' }}
-    uses: ./.github/workflows/main-ci.yml
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Require successful Main CI for this exact push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Dispatch Desktop release from main."
+            exit 1
+          fi
+          # 仅查该提交最近一次主分支推送，不按成功状态筛选，以免回退到旧结果。
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run=$(gh api "$api/workflows/main-ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" |
+            jq -ce --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              .workflow_runs[0] | select(
+                .repository.full_name == $repo and .head_repository.full_name == $repo and
+                .path == ".github/workflows/main-ci.yml" and .event == "push" and
+                .head_branch == "main" and .head_sha == $sha
+              ) // error("No matching Main CI push for " + $sha)')
+          id=$(jq -er '.id' <<< "$run")
+          attempt=$(jq -er '.run_attempt' <<< "$run")
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id/attempts/$attempt"
+          if ! jq -e '.status == "completed" and .conclusion == "success"' <<< "$run" >/dev/null; then
+            echo "::error::Main CI must finish successfully before packaging. Check $url and rerun this job."
+            exit 1
+          fi
+          gh api "$api/runs/$id/attempts/$attempt/jobs?per_page=100" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              [.jobs[] | select(.name == "Shared checks")] |
+              length == 1 and .[0].head_sha == $sha and
+              .[0].status == "completed" and .[0].conclusion == "success"
+            ' >/dev/null || { echo "::error::Missing or unsuccessful Shared checks in $url"; exit 1; }
+          echo "Reused [Main CI run $id, attempt $attempt]($url) for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Desktop / ${{ matrix.platform }} ${{ matrix.arch }}
